@@ -37,25 +37,12 @@
         "minute": { "kind": "number", "values": { "value": 5 } }
       }
     },
-    "each": {
-      "inputs": { "fruit": "list.value", "number": "list-2.value" },
+    "padded": {
+      "inputs": { "fruit": "text-3.text", "number": "number-2.value" },
       "values": { "text": "{number:000}  {fruit}" },
-      "item": 1,
       "nodes": {
-        "list": {
-          "kind": "list",
-          "inputs": { "in0": "text-2.text", "in1": "text-3.text", "in2": "text-4.text" }
-        },
-        "text-2": { "kind": "text", "values": { "text": "Pear" } },
         "text-3": { "kind": "text", "values": { "text": "Apple" } },
-        "text-4": { "kind": "text", "values": { "text": "Fig" } },
-        "list-2": {
-          "kind": "list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
-        },
-        "number": { "kind": "number", "values": { "value": 3 } },
-        "number-2": { "kind": "number", "values": { "value": 12 } },
-        "number-3": { "kind": "number", "values": { "value": 140 } }
+        "number-2": { "kind": "number", "values": { "value": 12 } }
       }
     }
   },
@@ -75,10 +62,11 @@
       }
     },
     "gap": {
-      "inputs": { "in0": "number.value", "in1": "math.result", "in2": "number-2.value" },
+      "inputs": { "in0": "number.value", "in1": "gap.data", "in2": "number-2.value" },
       "nodes": {
         "number": { "kind": "number", "values": { "value": 1 } },
-        "math": { "kind": "@gemma/math#math" },
+        "gap": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" }, "values": { "form": "JSON" } },
+        "text": { "kind": "text", "values": { "text": "null" } },
         "number-2": { "kind": "number", "values": { "value": -3 } }
       }
     },
@@ -149,15 +137,9 @@
       }
     },
     "spread": {
-      "inputs": { "in0": "list-2.value", "in1": "number-4.value" },
+      "inputs": { "in0": "number.value", "in1": "number-4.value" },
       "nodes": {
-        "list-2": {
-          "kind": "vector",
-          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
-        },
         "number": { "kind": "number", "values": { "value": 1 } },
-        "number-2": { "kind": "number", "values": { "value": 2 } },
-        "number-3": { "kind": "number", "values": { "value": 3 } },
         "number-4": { "kind": "number", "values": { "value": 5 } }
       }
     }
@@ -227,23 +209,8 @@
       }
     },
     "many": {
-      "inputs": { "list": "noise.value" },
-      "nodes": {
-        "noise": { "kind": "@gemma/motion#noise", "inputs": { "place": "total.soFar" } },
-        "total": {
-          "kind": "total",
-          "inputs": { "list": "repeat-2.repeated" },
-          "values": { "way": "Count" }
-        },
-        "repeat-2": {
-          "kind": "repeat",
-          "inputs": { "list": "list.value" },
-          "values": { "count": 100 }
-        },
-        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
-        "number": { "kind": "number", "values": { "value": 0 } },
-        "number-2": { "kind": "number", "values": { "value": 0 } }
-      }
+      "inputs": { "list": "series.numbers" },
+      "nodes": { "series": { "kind": "number-series", "values": { "from": 1, "to": 200, "count": 200 } } }
     },
     "limit": {
       "inputs": { "list": "list.value" },
@@ -275,6 +242,57 @@
         "number": { "kind": "number", "values": { "value": 1 } },
         "number-2": { "kind": "number", "values": { "value": 2 } },
         "number-3": { "kind": "number", "values": { "value": 3 } }
+      }
+    }
+  },
+  "map": {
+    "empty": {
+      "inputs": { "list": "numbers.numbers" },
+      "nodes": { "numbers": { "kind": "number-series", "values": { "from": 3, "to": 9, "count": 3 } } }
+    },
+    "numbers": {
+      "inputs": { "list": "numbers.numbers" },
+      "slots": { "step": { "node": "double", "inputs": { "item": "a" }, "outputs": { "result": "result" } } },
+      "nodes": {
+        "numbers": { "kind": "number-series", "values": { "from": 3, "to": 9, "count": 3 } },
+        "double": { "kind": "@gemma/math#math", "values": { "op": "Multiply", "b": 2 } }
+      }
+    },
+    "pictures": {
+      "inputs": { "list": "pictures.value" },
+      "slots": { "step": { "node": "blur", "inputs": { "item": "image" }, "outputs": { "result": "image" } } },
+      "nodes": {
+        "pictures": { "kind": "list", "inputs": { "in0": "first.image", "in1": "second.image", "in2": "third.image" } },
+        "first": { "kind": "@gemma/graphics#image", "values": { "file": "libraries/graphics/demos/shape.webp" } },
+        "second": { "kind": "@gemma/graphics#image", "values": { "file": "libraries/graphics/demos/gradient.webp" } },
+        "third": { "kind": "@gemma/graphics#image", "values": { "file": "libraries/graphics/demos/photo.webp" } },
+        "blur": { "kind": "@gemma/graphics#blur", "values": { "radius": 55 } }
+      }
+    },
+    "words": {
+      "inputs": { "list": "words.parts" },
+      "slots": { "step": { "node": "label", "inputs": { "item": "word" }, "outputs": { "result": "text" } } },
+      "nodes": {
+        "text": { "kind": "text", "values": { "text": "Hi Oh Go" } },
+        "words": { "kind": "split-text", "inputs": { "text": "text.text" } },
+        "label": { "kind": "text", "values": { "text": "{word}!" } }
+      }
+    },
+    "long": {
+      "inputs": { "list": "numbers.numbers" },
+      "slots": { "step": { "node": "add", "inputs": { "item": "a", "index": "b" }, "outputs": { "result": "result" } } },
+      "nodes": {
+        "numbers": { "kind": "number-series", "values": { "from": 1, "to": 100, "count": 100 } },
+        "add": { "kind": "@gemma/math#math" }
+      }
+    },
+    "fault": {
+      "inputs": { "list": "numbers.numbers" },
+      "slots": { "step": { "node": "divide", "inputs": { "item": "b" }, "outputs": { "result": "result" } } },
+      "error": "B must not be 0",
+      "nodes": {
+        "numbers": { "kind": "number-series", "values": { "from": 1, "to": -1, "count": 3 } },
+        "divide": { "kind": "@gemma/math#math", "values": { "op": "Divide", "a": 12 } }
       }
     }
   },
@@ -502,8 +520,8 @@
         "text": { "kind": "text", "values": { "text": "[6, null, 3, 1.5]" } }
       }
     },
-    "slice": {
-      "inputs": { "list": "few.value", "index": "list.value" },
+    "middle": {
+      "inputs": { "list": "few.value", "index": "number-6.value" },
       "nodes": {
         "few": {
           "kind": "list",
@@ -520,13 +538,7 @@
         "number-3": { "kind": "number", "values": { "value": 4 } },
         "number-4": { "kind": "number", "values": { "value": 1.5 } },
         "number-5": { "kind": "number", "values": { "value": 2 } },
-        "list": {
-          "kind": "list",
-          "inputs": { "in0": "number-6.value", "in1": "number-7.value", "in2": "number-8.value" }
-        },
-        "number-6": { "kind": "number", "values": { "value": 2 } },
-        "number-7": { "kind": "number", "values": { "value": 0 } },
-        "number-8": { "kind": "number", "values": { "value": 4 } }
+        "number-6": { "kind": "number", "values": { "value": 2 } }
       }
     },
     "many": {
@@ -702,23 +714,12 @@
         }
       }
     },
-    "several": {
-      "inputs": { "list": "words.value", "value": "list.value" },
+    "nested": {
+      "inputs": { "list": "pairs.data", "value": "pair.numbers" },
       "nodes": {
-        "words": {
-          "kind": "list",
-          "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" }
-        },
-        "text": { "kind": "text", "values": { "text": "Pear" } },
-        "text-2": { "kind": "text", "values": { "text": "apple" } },
-        "text-3": { "kind": "text", "values": { "text": "Fig" } },
-        "list": {
-          "kind": "list",
-          "inputs": { "in0": "text-4.text", "in1": "text-5.text", "in2": "text-6.text" }
-        },
-        "text-4": { "kind": "text", "values": { "text": "Fig" } },
-        "text-5": { "kind": "text", "values": { "text": "Pear" } },
-        "text-6": { "kind": "text", "values": { "text": "Kiwi" } }
+        "pairs": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
+        "text": { "kind": "text", "values": { "text": "[[1, 2], [3, 4], [5, 6]]" } },
+        "pair": { "kind": "number-series", "values": { "from": 3, "to": 4, "count": 2 } }
       }
     }
   },
@@ -890,29 +891,8 @@
       }
     },
     "many": {
-      "inputs": { "list": "many.value" },
-      "nodes": {
-        "many": { "kind": "@gemma/motion#noise", "inputs": { "place": "math.result" } },
-        "math": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "total.soFar", "b": "b.value" },
-          "values": { "op": "Divide" }
-        },
-        "total": {
-          "kind": "total",
-          "inputs": { "list": "repeat.repeated" },
-          "values": { "way": "Count" }
-        },
-        "repeat": {
-          "kind": "repeat",
-          "inputs": { "list": "list.value" },
-          "values": { "count": 100 }
-        },
-        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
-        "number": { "kind": "number", "values": { "value": 0 } },
-        "number-2": { "kind": "number", "values": { "value": 0 } },
-        "b": { "kind": "number", "values": { "value": 17.3 } }
-      }
+      "inputs": { "list": "series.numbers" },
+      "nodes": { "series": { "kind": "number-series", "values": { "from": 1, "to": 200, "count": 200 } } }
     },
     "long": {
       "inputs": { "list": "long.soFar" },
@@ -1162,29 +1142,8 @@
       }
     },
     "many": {
-      "inputs": { "list": "many.value" },
-      "nodes": {
-        "many": { "kind": "@gemma/motion#noise", "inputs": { "place": "math.result" } },
-        "math": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "total.soFar", "b": "b.value" },
-          "values": { "op": "Divide" }
-        },
-        "total": {
-          "kind": "total",
-          "inputs": { "list": "repeat.repeated" },
-          "values": { "way": "Count" }
-        },
-        "repeat": {
-          "kind": "repeat",
-          "inputs": { "list": "list.value" },
-          "values": { "count": 100 }
-        },
-        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
-        "number": { "kind": "number", "values": { "value": 0 } },
-        "number-2": { "kind": "number", "values": { "value": 0 } },
-        "b": { "kind": "number", "values": { "value": 17.3 } }
-      }
+      "inputs": { "list": "series.numbers" },
+      "nodes": { "series": { "kind": "number-series", "values": { "from": 200, "to": 1, "count": 200 } } }
     },
     "long": {
       "inputs": { "list": "long.soFar" },
@@ -1348,91 +1307,35 @@
       }
     },
     "many": {
-      "inputs": { "list": "many.value", "keep": "compare.result" },
+      "inputs": { "list": "series.numbers", "keep": "mask.repeated" },
       "nodes": {
-        "many": { "kind": "@gemma/motion#noise", "inputs": { "place": "math.result" } },
-        "math": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "total.soFar", "b": "b.value" },
-          "values": { "op": "Divide" }
+        "series": { "kind": "number-series", "values": { "from": 1, "to": 200, "count": 200 } },
+        "mask": { "kind": "repeat", "inputs": { "list": "choices.value" }, "values": { "count": 25 } },
+        "choices": {
+          "kind": "list",
+          "inputs": {
+            "in0": "on.on", "in1": "off.on", "in2": "on.on", "in3": "off.on",
+            "in4": "on.on", "in5": "off.on", "in6": "on.on", "in7": "off.on"
+          }
         },
-        "total": {
-          "kind": "total",
-          "inputs": { "list": "repeat.repeated" },
-          "values": { "way": "Count" }
-        },
-        "repeat": {
-          "kind": "repeat",
-          "inputs": { "list": "list.value" },
-          "values": { "count": 100 }
-        },
-        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
-        "number": { "kind": "number", "values": { "value": 0 } },
-        "number-2": { "kind": "number", "values": { "value": 0 } },
-        "b": { "kind": "number", "values": { "value": 17.3 } },
-        "compare": {
-          "kind": "@gemma/math#compare",
-          "inputs": { "a": "many-2.value", "b": "b-3.value" },
-          "values": { "op": ">" }
-        },
-        "many-2": { "kind": "@gemma/motion#noise", "inputs": { "place": "math-2.result" } },
-        "math-2": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "total-2.soFar", "b": "b-2.value" },
-          "values": { "op": "Divide" }
-        },
-        "total-2": {
-          "kind": "total",
-          "inputs": { "list": "repeat-2.repeated" },
-          "values": { "way": "Count" }
-        },
-        "repeat-2": {
-          "kind": "repeat",
-          "inputs": { "list": "list-2.value" },
-          "values": { "count": 100 }
-        },
-        "list-2": { "kind": "list", "inputs": { "in0": "number-3.value", "in1": "number-4.value" } },
-        "number-3": { "kind": "number", "values": { "value": 0 } },
-        "number-4": { "kind": "number", "values": { "value": 0 } },
-        "b-2": { "kind": "number", "values": { "value": 17.3 } },
-        "b-3": { "kind": "number", "values": { "value": 0.5 } }
+        "on": { "kind": "toggle", "values": { "on": true } },
+        "off": { "kind": "toggle" }
       }
     },
     "long": {
-      "inputs": { "list": "long.soFar", "keep": "compare.result" },
+      "inputs": { "list": "series.numbers", "keep": "mask.repeated" },
       "nodes": {
-        "long": {
-          "kind": "total",
-          "inputs": { "list": "repeat.repeated" },
-          "values": { "way": "Count" }
+        "series": { "kind": "number-series", "values": { "from": 1, "to": 100000, "count": 100000 } },
+        "mask": { "kind": "repeat", "inputs": { "list": "choices.value" }, "values": { "count": 12500 } },
+        "choices": {
+          "kind": "list",
+          "inputs": {
+            "in0": "on.on", "in1": "off.on", "in2": "on.on", "in3": "off.on",
+            "in4": "on.on", "in5": "off.on", "in6": "on.on", "in7": "off.on"
+          }
         },
-        "repeat": {
-          "kind": "repeat",
-          "inputs": { "list": "list.value" },
-          "values": { "count": 50000 }
-        },
-        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
-        "number": { "kind": "number", "values": { "value": 0 } },
-        "number-2": { "kind": "number", "values": { "value": 0 } },
-        "compare": {
-          "kind": "@gemma/math#compare",
-          "inputs": { "a": "long-2.soFar", "b": "b.value" },
-          "values": { "op": "<" }
-        },
-        "long-2": {
-          "kind": "total",
-          "inputs": { "list": "repeat-2.repeated" },
-          "values": { "way": "Count" }
-        },
-        "repeat-2": {
-          "kind": "repeat",
-          "inputs": { "list": "list-2.value" },
-          "values": { "count": 50000 }
-        },
-        "list-2": { "kind": "list", "inputs": { "in0": "number-3.value", "in1": "number-4.value" } },
-        "number-3": { "kind": "number", "values": { "value": 0 } },
-        "number-4": { "kind": "number", "values": { "value": 0 } },
-        "b": { "kind": "number", "values": { "value": 40000 } }
+        "on": { "kind": "toggle", "values": { "on": true } },
+        "off": { "kind": "toggle" }
       }
     }
   },
@@ -1500,30 +1403,9 @@
       }
     },
     "min": {
-      "inputs": { "list": "many.value" },
+      "inputs": { "list": "series.numbers" },
       "values": { "way": "Min" },
-      "nodes": {
-        "many": { "kind": "@gemma/motion#noise", "inputs": { "place": "math.result" } },
-        "math": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "total-2.soFar", "b": "b.value" },
-          "values": { "op": "Divide" }
-        },
-        "total-2": {
-          "kind": "total",
-          "inputs": { "list": "repeat.repeated" },
-          "values": { "way": "Count" }
-        },
-        "repeat": {
-          "kind": "repeat",
-          "inputs": { "list": "list.value" },
-          "values": { "count": 100 }
-        },
-        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
-        "number": { "kind": "number", "values": { "value": 0 } },
-        "number-2": { "kind": "number", "values": { "value": 0 } },
-        "b": { "kind": "number", "values": { "value": 17.3 } }
-      }
+      "nodes": { "series": { "kind": "number-series", "values": { "from": 1, "to": 200, "count": 200 } } }
     },
     "count": {
       "inputs": { "list": "words.value" },
@@ -1616,29 +1498,8 @@
       }
     },
     "many": {
-      "inputs": { "list": "many.value" },
-      "nodes": {
-        "many": { "kind": "@gemma/motion#noise", "inputs": { "place": "math.result" } },
-        "math": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "total-2.soFar", "b": "b.value" },
-          "values": { "op": "Divide" }
-        },
-        "total-2": {
-          "kind": "total",
-          "inputs": { "list": "repeat.repeated" },
-          "values": { "way": "Count" }
-        },
-        "repeat": {
-          "kind": "repeat",
-          "inputs": { "list": "list.value" },
-          "values": { "count": 100 }
-        },
-        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
-        "number": { "kind": "number", "values": { "value": 0 } },
-        "number-2": { "kind": "number", "values": { "value": 0 } },
-        "b": { "kind": "number", "values": { "value": 17.3 } }
-      }
+      "inputs": { "list": "series.numbers" },
+      "nodes": { "series": { "kind": "number-series", "values": { "from": 1, "to": 200, "count": 200 } } }
     },
     "long": {
       "inputs": { "list": "long.soFar" },
@@ -1920,13 +1781,9 @@
       }
     },
     "partly": {
-      "inputs": { "list0": "math.result", "list1": "list-2.value" },
+      "inputs": { "list0": "list.value", "list1": "list-2.value" },
       "nodes": {
-        "math": { "kind": "@gemma/math#math", "inputs": { "a": "list.value" } },
-        "list": {
-          "kind": "list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
-        },
+        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" } },
         "number": { "kind": "number", "values": { "value": 1 } },
         "number-2": { "kind": "number", "values": { "value": 2 } },
         "number-3": { "kind": "number", "values": { "value": 3 } },
@@ -1947,13 +1804,12 @@
       }
     },
     "gaps": {
-      "inputs": { "list0": "parse.data", "list1": "list.value" },
+      "inputs": { "list0": "parse.data", "list1": "more.data" },
       "nodes": {
         "parse": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
         "text": { "kind": "text", "values": { "text": "[6, null, 3, 1.5]" } },
-        "list": { "kind": "list", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
-        "number": { "kind": "number", "values": { "value": 7 } },
-        "number-2": { "kind": "number", "values": { "value": 8 } }
+        "more": { "kind": "@gemma/data#parse", "inputs": { "text": "digits.text" } },
+        "digits": { "kind": "text", "values": { "text": "[7, 8]" } }
       }
     },
     "many": {
@@ -2079,13 +1935,9 @@
         "mark": { "kind": "text", "values": { "text": " - " } }
       }
     },
-    "list": {
-      "inputs": { "text": "list.value" },
-      "nodes": {
-        "list": { "kind": "list", "inputs": { "in0": "text.text", "in1": "text-2.text" } },
-        "text": { "kind": "text", "values": { "text": "one two" } },
-        "text-2": { "kind": "text", "values": { "text": "three four five" } }
-      }
+    "two-words": {
+      "inputs": { "text": "text.text" },
+      "nodes": { "text": { "kind": "text", "values": { "text": "one two" } } }
     },
     "empty": {
       "inputs": { "text": "text.text" },

@@ -2,9 +2,11 @@ import { write } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { script, valueOf } from "./spoken.ts";
 
+type Item = number | boolean | string;
+
 type Row = {
   /** What to give to the page. */
-  value: number | boolean | string | readonly (number | boolean | string | readonly (number | boolean | string | null)[] | null)[] | null;
+  value: Item | readonly (Item | readonly Item[])[];
 };
 
 export default class PageOut {
@@ -21,15 +23,14 @@ export default class PageOut {
 
   wire = "";
 
-  execute(given: readonly Row[]) {
-    const wire = given.length && this.name.trim() ? valueOf(this.name) : "";
+  execute({ value }: Row) {
+    const wire = this.name.trim() ? valueOf(this.name) : "";
     if (this.wire && this.wire !== wire) write(this.wire, null);
     this.wire = wire;
-    if (wire) write(wire, given[given.length - 1].value);
-    return given.map(() => ({}));
+    if (wire) write(wire, value);
   }
 
-  display({ value }: Row) {
+  display({ value }: Partial<Row>) {
     return plate(script(value, this.name, "out"), field("name"));
   }
 }

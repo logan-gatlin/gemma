@@ -1,5 +1,5 @@
-import { gp, type Pull, type Handler, type Vector2, type Vector3, all, type Picture, type Range, type Step } from "@gemma/core";
-import { choice, clamp, filled, grid, loose, plugged, plural } from "@gemma/core/internal.ts";
+import { gp, type Pull, type Handler, type Vector2, type Vector3, type Picture, type Range, type Step } from "@gemma/core";
+import { choice, clamp, grid, loose, plugged, plural } from "@gemma/core/internal.ts";
 import { canvas, moved, plate, row, screen } from "@gemma/ui";
 import { handle } from "./board.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
@@ -44,9 +44,8 @@ fn draw(at: vec2f) -> vec4f {
 const colored = code("displayRGB(c.rgb / max(c.a, 1e-5))", "linearRGB"), counted = (tone: string) => code(`vec3f(${tone})`, "vec3f"), single = { format: "r32f" } as const;
 
 const straight: Line = [[0, 0], [1, 1]], gap = 0.004;
-function pointsOf(points: readonly (Vector2 | null)[]): Line {
-  const there = points.filter(point => point !== null);
-  return there.length ? there.sort((a, b) => a[0] - b[0]) : straight;
+function pointsOf(points: Line): Line {
+  return points.length ? points.toSorted((a, b) => a[0] - b[0]) : straight;
 }
 const plain = (points: Line) => points[0][0] <= 0 && points[points.length - 1][0] >= 1 && points.every(([x, y]) => x === y);
 
@@ -96,22 +95,22 @@ function added(key: Key, points: Line, select: (i: number) => void): Handler {
 
 type Row = {
   /** The picture to change. */
-  image: Picture | null;
+  image: Picture;
   /** The curve for all colors together, as points from 0 to 1. */
-  all: readonly (Vector2 | null)[] | null;
+  all: readonly Vector2[];
   /** The curve for red, as points from 0 to 1. */
-  red: readonly (Vector2 | null)[] | null;
+  red: readonly Vector2[];
   /** The curve for green, as points from 0 to 1. */
-  green: readonly (Vector2 | null)[] | null;
+  green: readonly Vector2[];
   /** The curve for blue, as points from 0 to 1. */
-  blue: readonly (Vector2 | null)[] | null;
+  blue: readonly Vector2[];
   /** The curve for alpha, as points from 0 to 1. */
-  alpha: readonly (Vector2 | null)[] | null;
+  alpha: readonly Vector2[];
 };
 
 type Result = {
   /** The changed picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Curves {
@@ -132,27 +131,24 @@ export default class Curves {
   blue: readonly Vector2[] = straight;
   alpha: readonly Vector2[] = straight;
 
-  execute(rows: readonly Row[]): Result[] {
+  execute(given: Row): Result {
     foreseePass(() => [colored]);
     for (const shape of [{}, single]) foreseePass(() => tonesOf().map(counted), shape);
-    return rows.map(given => {
-      if (!given.image || !filled(given, ...keys)) return { image: null };
-      const { image } = given, curves = keys.map(key => pointsOf(given[key]));
-      if (curves.every(plain)) return { image };
-      const knots: Vector3[] = [], lines: Vector2[] = [];
-      for (const points of curves) {
-        const ways = slopes(points);
-        lines.push([knots.length, knots.length + points.length]);
-        points.forEach(([x, y], i) => knots.push([x, y, ways[i]]));
-      }
-      const bend = { image, lines, knots };
-      return { image: later(image, [image], () => (holdsNumbers(kindOf(image))
-        ? shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {}) : pass(colored, bend)).image) };
-    });
+    const { image } = given, curves = keys.map(key => pointsOf(given[key]));
+    if (curves.every(plain)) return { image };
+    const knots: Vector3[] = [], lines: Vector2[] = [];
+    for (const points of curves) {
+      const ways = slopes(points);
+      lines.push([knots.length, knots.length + points.length]);
+      points.forEach(([x, y], i) => knots.push([x, y, ways[i]]));
+    }
+    const bend = { image, lines, knots };
+    return { image: later(image, [image], () => (holdsNumbers(kindOf(image))
+      ? shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {}) : pass(colored, bend)).image) };
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Curves>(), result = outputs[index]?.image;
+  display(given: Partial<Row>, made?: Result) {
+    const result = made?.image;
     const { channel, selected } = this, { image } = given, key = keyOf(channel), locked = plugged(key), free = loose(key);
     const points = given[key] && pointsOf(given[key]), chosen = points ? min(Math.floor(selected), points.length - 1) : 0;
     const counts = image && histogram(image, holdsNumbers(kindOf(image)) ? "Level" : channel);

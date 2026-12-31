@@ -1,4 +1,4 @@
-import { all, glance, gp, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { glance, gp, type Picture, type Vector2, type Vector3 } from "@gemma/core";
 import { memo, plugged } from "@gemma/core/internal.ts";
 import { pixelsAs } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
@@ -14,24 +14,13 @@ const states = {
   visible: "Visible", hidden: "Hidden", outside: "Outside", behind: "Behind camera", near: "Too near", far: "Too far",
 };
 
-const isClear = (camera: View, depthMap: Picture | null | undefined, margin: number | null) => depthMap === undefined || depthMap !== null && margin !== null && mapFits(camera, depthMap);
-
 const mapOf = memo((depthMap: Picture) => columnOf(depthMap, "r32f"));
+const projectorOf = memo(projector);
 
 const tidy = (n: number) => Math.round(n * 1e6) / 1e6;
-function survey(camera: View) {
-  const [width, height] = camera.frame, see = projector(camera);
-  return (point: Vector3, depthMap: Picture | null | undefined, margin: number | null) => {
-    const seen = see(point);
-    const position: Vector2 = [tidy(seen.position[0] - width / 2), tidy(height / 2 - seen.position[1])];
-    const visible = isClear(camera, depthMap, margin) ? seen.state === "visible" && !(depthMap && covered(camera, depthMap, mapOf(depthMap), seen, margin ?? 0)) : null;
-    return { position, depth: seen.depth, visible };
-  };
-}
+const shades = ["#223f3f", "#2f5553", "#3f6b67", "#52827c", "#689a92", "#83b4aa"];
 
-const dots = 600, shades = ["#223f3f", "#2f5553", "#3f6b67", "#52827c", "#689a92", "#83b4aa"];
-
-const judged = (camera: View, point: Vector3, visible: boolean | null): Seen => {
+const judged = (camera: View, point: Vector3, visible: boolean | undefined): Seen => {
   const seen = project(camera, point);
   return seen.state === "visible" && visible === false ? { ...seen, state: "hidden" } : seen;
 };
@@ -84,48 +73,40 @@ function relief(p: Pen, camera: View, depthMap: Picture, { left, top, w, h }: Mo
   paths.forEach((d, i) => d && p.path(d, shades[i]));
 }
 
-function mark(p: Pen, { at }: Mounted, seen: readonly Seen[], size: number) {
-  const cx = width / 2, cy = height / 2;
-  const marks = { visible: "", hidden: "", away: "", arrow: "" };
-  for (const { position, state } of seen) {
-    const [x, y] = at(position), dx = x - cx, dy = y - cy;
-    const reach = Math.min((width / 2 - 8) / Math.abs(dx), (height / 2 - 8) / Math.abs(dy));
-    if (reach < 1) {
-      const length = Math.hypot(dx, dy), [ux, uy] = [dx / length * size, dy / length * size], tip: Vector2 = [cx + dx * reach, cy + dy * reach];
-      const corner = (side: number): Vector2 => [tip[0] - 7 * ux - side * 4 * uy, tip[1] - 7 * uy + side * 4 * ux];
-      marks.arrow += gp.trail([tip, corner(1), corner(-1)], true);
-    } else {
-      const r = size * (state === "visible" ? 3 : 2.6);
-      marks[state === "visible" || state === "hidden" ? state : "away"] += gp.oval([x, y], r);
-    }
+function mark(p: Pen, { at }: Mounted, { position, state }: Seen) {
+  const cx = width / 2, cy = height / 2, size = 1.35;
+  const [x, y] = at(position), dx = x - cx, dy = y - cy;
+  const reach = Math.min((cx - 8) / Math.abs(dx), (cy - 8) / Math.abs(dy));
+  if (reach < 1) {
+    const length = Math.hypot(dx, dy), [ux, uy] = [dx / length * size, dy / length * size], tip: Vector2 = [cx + dx * reach, cy + dy * reach];
+    const corner = (side: number): Vector2 => [tip[0] - 7 * ux - side * 4 * uy, tip[1] - 7 * uy + side * 4 * ux];
+    return p.path(gp.trail([tip, corner(1), corner(-1)], true), "hand");
   }
-  if (marks.away) p.path(marks.away, "quiet");
-  if (marks.arrow) p.path(marks.arrow, "hand");
-  if (marks.hidden) {
-    p.path(marks.hidden, { stroke: "#0c1517", width: 3.4 });
-    p.path(marks.hidden, { stroke: "bright", width: 1.4 });
-  }
-  if (marks.visible) p.path(marks.visible, { stroke: "#0c1517", width: 1.4, fill: "cable" });
+  const dot = gp.oval([x, y], size * (state === "visible" ? 3 : 2.6));
+  if (state === "visible") return p.path(dot, { stroke: "#0c1517", width: 1.4, fill: "cable" });
+  if (state !== "hidden") return p.path(dot, "quiet");
+  p.path(dot, { stroke: "#0c1517", width: 3.4 });
+  p.path(dot, { stroke: "bright", width: 1.4 });
 }
 
 type Row = {
   /** The camera to look through. */
-  camera: Camera | null;
+  camera: Camera;
   /** The point in space to look for. */
-  place: Location | null;
+  place: Location;
   /** The depth map from Render, to notice things standing in front. */
-  depthMap?: Picture | null;
+  depthMap?: Picture;
   /** How far a point may lie behind a surface and still count as seen. */
-  depthMargin: number | null;
+  depthMargin: number;
 };
 
 type Result = {
   /** Where the point falls in the picture, in pixels right of and above the middle. */
-  position: Vector2 | null;
+  position: Vector2;
   /** How far it is from the camera. */
-  depth: number | null;
+  depth: number;
   /** Whether the camera sees it. */
-  visible: boolean | null;
+  visible: boolean | undefined;
 };
 
 export default class ProjectPoint {
@@ -141,45 +122,30 @@ export default class ProjectPoint {
   };
   depthMargin = 0;
 
-  execute(given: readonly Row[]): Result[] {
-    let previous: Camera | undefined, measure: ReturnType<typeof survey>;
-    return given.map(({ camera, place, depthMap, depthMargin }) => {
-      const point = positionOf(place);
-      if (!camera || !point) return { position: null, depth: null, visible: null };
-      if (camera !== previous) {
-        measure = survey(viewOf(camera));
-        previous = camera;
-      }
-      return measure(point, depthMap, depthMargin);
-    });
+  execute({ camera, place, depthMap, depthMargin }: Row): Result {
+    const point = positionOf(place);
+    if (!point) throw "The point is outside the range of coordinates";
+    const view = viewOf(camera), seen = projectorOf(view)(point), [width, height] = view.frame;
+    const position: Vector2 = [tidy(seen.position[0] - width / 2), tidy(height / 2 - seen.position[1])];
+    const visible = depthMap && !mapFits(view, depthMap) ? undefined
+      : seen.state === "visible" && !(depthMap && covered(view, depthMap, mapOf(depthMap), seen, depthMargin));
+    return { position, depth: seen.depth, visible };
   }
 
-  display({ camera: given, place, depthMap, depthMargin }: Row) {
-    const { inputs, outputs, index } = all<ProjectPoint>(), visible = outputs[index]?.visible;
+  display({ camera: given, place, depthMap, depthMargin }: Partial<Row>, result?: Result) {
+    const visible = result?.visible;
     const mapped = plugged("depthMap"), camera = given && viewOf(given), point = positionOf(place);
-    const clear = camera && (!mapped || isClear(camera, depthMap, depthMargin));
-    const seen = camera && point && judged(camera, point, visible ?? null);
+    const clear = camera && (!depthMap || mapFits(camera, depthMap));
+    const seen = camera && point && judged(camera, point, visible);
     const view = canvas(width, height, p => {
       if (!camera) return finder(p, null);
       const frame = mount(camera, { width, height });
       finder(p, camera, () => {
         if (clear && depthMap) relief(p, camera, depthMap, frame);
       });
-      const others: Seen[] = [], step = Math.max(1, Math.ceil(inputs.length / dots));
-      for (let i = 0; i < inputs.length; i += step) {
-        const at = i === index ? null : positionOf(inputs[i].place);
-        if (at) others.push(judged(camera, at, outputs[i]?.visible ?? null));
-      }
-      mark(p, frame, others, 1);
-      if (!seen) return;
-      mark(p, frame, [seen], 1.35);
-      if (others.length) {
-        const at = frame.at(seen.position);
-        p.circle(...at, 8, { stroke: "#0c1517", width: 3.4 });
-        p.circle(...at, 8, { stroke: "bright", width: 1.4 });
-      }
+      if (seen) mark(p, frame, seen);
     });
-    const state = seen && clear ? states[seen.state] : camera && !clear && depthMap && depthMargin !== null ? "Wrong map shape" : null;
+    const state = seen && clear ? states[seen.state] : camera && !clear && depthMap && depthMargin !== undefined ? "Wrong map shape" : null;
     const card = plate(
       view.ports({ input: "camera", at: 0.3 }).ports({ input: "place", at: 0.7 }),
       field(">position"), field(">depth"),

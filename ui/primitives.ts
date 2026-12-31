@@ -8,6 +8,7 @@ interface Edited {
 interface Area { readonly at?: Vector2; readonly size: Vector2; readonly d?: string; readonly reach?: number; readonly filled?: boolean }
 type Way = "press" | "rightPress" | "drag" | "scroll";
 interface Data {
+  mount?: { readonly field: string; readonly child?: string; readonly mode: "slot" | "box" | "grip" };
   id?: string;
   style?: Style;
   text?: string;

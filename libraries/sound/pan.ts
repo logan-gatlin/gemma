@@ -11,12 +11,12 @@ function gains(position: number) {
   return position < 0 ? [near, far] : [far, near];
 }
 
-function scene(position: number | null, sounding: boolean) {
+function scene(position: number | undefined, sounding: boolean) {
   const { x, y, r } = ear, color = sounding ? "cable" : "quiet";
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
     p.path(`M${x - reach} ${y}a${reach} ${reach} 0 0 1 ${2 * reach} 0M${x} ${y - reach - 4}v8`, { stroke: "faint", width: 1.4 });
-    if (position === null) return void p.show(null, 0, 0, width, height);
+    if (position === undefined) return void p.show(null, 0, 0, width, height);
     const angle = PI / 2 * position, at: Vector2 = [x + reach * sin(angle), y - reach * cos(angle)];
     gains(position).forEach((level, side) => {
       const sign = side ? 1 : -1, share = level / SQRT2;
@@ -42,14 +42,14 @@ function matrix(pan: number) {
 
 type Row = {
   /** The sound to move. */
-  sound: Sound | null;
+  sound: Sound;
   /** Where it is heard, from -1 for left to 1 for right. */
-  pan: Range<-1, 1> & Step<0.01> | null;
+  pan: Range<-1, 1> & Step<0.01>;
 };
 
 type Result = {
   /** The sound at its new place. */
-  sound: Sound | null;
+  sound: Sound;
 };
 
 export default class Pan {
@@ -61,32 +61,25 @@ export default class Pan {
       <path d="M1.5 9h15M4.5 6l-3 3 3 3M13.5 6l3 3-3 3"/><circle cx="9" cy="9" r="2.2" fill="currentColor" stroke="none"/>
     </svg>`,
   };
-  private gains: (Ramp[] | undefined)[] = [];
+  private gains?: Ramp[];
   pan: Range<-1, 1> & Step<0.01> = 0;
 
-  execute(given: readonly Row[]): Result[] {
-    this.gains.length = given.length;
-    return given.map(({ sound, pan }, index) => {
-      const last = this.gains[index];
-      if (!sound || pan === null) {
-        this.gains[index] = undefined;
-        return { sound: null };
-      }
-      delta();
-      const samples = stereo(sound.samples.length / 2);
-      const { frames, wait } = glide(sound.rate, period(), samples.length / 2, soundSpan(sound.rate).live);
-      const shares = matrix(pan).map((value, i) => ramp(last?.[i], value, frames, wait));
-      for (let i = 0; i < samples.length; i += 2) {
-        const left = sound.samples[i], right = sound.samples[i + 1];
-        samples[i] = next(shares[0]) * left + next(shares[1]) * right;
-        samples[i + 1] = next(shares[2]) * left + next(shares[3]) * right;
-      }
-      this.gains[index] = shares;
-      return { sound: { ...sound, samples } };
-    });
+  execute({ sound, pan }: Row): Result {
+    const last = this.gains;
+    delta();
+    const samples = stereo(sound.samples.length / 2);
+    const { frames, wait } = glide(sound.rate, period(), samples.length / 2, soundSpan(sound.rate).live);
+    const shares = matrix(pan).map((value, i) => ramp(last?.[i], value, frames, wait));
+    for (let i = 0; i < samples.length; i += 2) {
+      const left = sound.samples[i], right = sound.samples[i + 1];
+      samples[i] = next(shares[0]) * left + next(shares[1]) * right;
+      samples[i + 1] = next(shares[2]) * left + next(shares[3]) * right;
+    }
+    this.gains = shares;
+    return { sound: { ...sound, samples } };
   }
 
-  display({ sound, pan }: Row) {
-    return plate(scene(pan, sound !== null), field("pan"));
+  display({ sound, pan }: Partial<Row>) {
+    return plate(scene(pan, sound !== undefined), field("pan"));
   }
 }

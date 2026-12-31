@@ -125,9 +125,9 @@ export default (api: Reels & { readonly program: string; first(): boolean; stamp
     return reader.shown?.picture ?? null;
   }
 
-  function open(path: unknown, index = 0): Film | null {
+  function open(path: unknown): Film | null {
     if (typeof path !== "string" || !path.trim()) fail("openFilm", "expected the path of a film");
-    const spot = place(index) ?? fail("openFilm", "only execute can open a film, and not in the background");
+    const spot = place() ?? fail("openFilm", "only execute can open a film, and not in the background");
     const file = resolve(fileName(path)), stamp = api.stamp(file), key = JSON.stringify(spot), old = readers.get(key);
     if (old && old.what !== file) {
       close(old);

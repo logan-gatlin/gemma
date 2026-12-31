@@ -5,11 +5,11 @@ import { chip, jackets } from "./lists.ts";
 
 type Row<T> = {
   /** One item of the list. */
-  in: Several<T | null>;
+  in: Several<T>;
 };
 type Result<T> = {
   /** All items as one list, from top to bottom. */
-  value: readonly (T | null)[];
+  value: readonly T[];
 };
 
 const width = 212, pitch = 47;
@@ -40,11 +40,11 @@ export default class List<T> {
     accent: "#ffc476",
   };
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(({ in: items }) => ({ value: received("value", items.map(item => item ?? null)) }));
+  execute({ in: items }: Row<T>): Result<T> {
+    return { value: received("value", items) };
   }
 
-  display({ in: items }: Row<T>) {
+  display({ in: items = [] }: Partial<Row<T>>) {
     const types = typeOf("in") ?? {};
     const panel = loom(items, Object.values(types)).ports({ output: "value", label: "List" }).ports({ input: "in", at: 1 });
     items.forEach((_, i) => panel.ports({ input: "in" + i, label: items.length > 1 ? "Item " + i : "Item", at: (i + 0.5) / items.length }));

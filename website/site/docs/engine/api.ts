@@ -28,7 +28,7 @@ export interface Spec {
 }
 export interface Ports { interfaces: Record<string, Spec>; wrong: Record<string, Files>; signs: Record<string, Sign> }
 export type Mode = "live" | "advance" | "step";
-export type Note = Pick<Trace, "reads" | "parts" | "fell"> & { got: Files; gave: Files | null };
+export type Note = Pick<Trace, "reads" | "parts" | "fell"> & { got: Files; gave: Files };
 export interface Outside { controls: string[]; driven: [string, string][] }
 export interface Frame {
   displays: Record<string, Display>; parts: Record<string, unknown>; prints: Record<string, Uint8Array | null>;

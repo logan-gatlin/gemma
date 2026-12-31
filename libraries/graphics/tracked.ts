@@ -1,5 +1,5 @@
 import type { Numbers, Picture, Size, Vector2, Vector3 } from "@gemma/core";
-import { again, exporting, points, soon, vector } from "@gemma/core/internal.ts";
+import { exporting, points, soon, vector } from "@gemma/core/internal.ts";
 import { missing, parts, type Net } from "./onnx-runtime.ts";
 import { follow, nothing, settled, visible, type State, type Steps } from "./tracked-follow.ts";
 import { fromRecord } from "./pass.ts";
@@ -7,7 +7,7 @@ import { ready, told, type About, type Fetched } from "./model-card.ts";
 import type { Part, Report, Source } from "./onnx-files.ts";
 
 export interface Model<More = object> extends About, Fetched { parts(): readonly Part[]; open(report: Report): Promise<Steps<More>> }
-export interface Tracking { readonly image: Picture | null; readonly count: number | null }
+export interface Tracking { readonly image: Picture; readonly count: number }
 export type Followed<More> = State<More> & Size & { readonly mark: number; readonly count: number };
 const { floor, max } = Math;
 
@@ -28,9 +28,8 @@ export function modelOf<More>({ file, steps, ...about }: About & { readonly name
 }
 
 export async function tracked<More>({ image, count }: Tracking, previous: Followed<More> | undefined, model: Model<More>) {
-  if ((image && count !== null || again()) && !await ready(model)) return null;
+  if (!await ready(model)) return;
   told(null);
-  if (!image || count === null) return null;
   const thorough = exporting(), steps = await model.open(() => {}), { look } = await import("./tracked-look.ts");
   const { width, height } = image, view = look(image), { mark } = view, known = previous?.width === width && previous.height === height ? previous : null;
   const fresh = mark !== known?.mark || count !== known.count;

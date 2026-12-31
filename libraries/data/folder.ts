@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { all, signal, read, type Address } from "@gemma/core";
+import { signal, read, type Address } from "@gemma/core";
 import { busy, endings, fileAddress, fileName, unescapeName } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
@@ -10,14 +10,14 @@ const passes = (name: string, kind: Kind) => kind === "All" || endings[kind].inc
 
 type Row = {
   /** The path of the folder. */
-  folder: Address<"/"> | null;
+  folder: Address<"/">;
 };
 
 type Result = {
   /** The paths of the files in the folder. */
-  files: readonly (string | null)[] | null;
+  files: readonly string[];
   /** The paths of the folders in it. */
-  folders: readonly (string | null)[] | null;
+  folders: readonly string[];
 };
 
 export default class Folder {
@@ -33,27 +33,25 @@ export default class Folder {
   folder: Address<"/"> = "";
   kind: "All" | "Images" | "Films" | "Sounds" | "Models" | "Texts" = "All";
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
+  async execute({ folder: path }: Row): Promise<Result | undefined> {
     const { kind } = this;
-    return given.map(({ folder: path }) => {
-      signal();
-      if (!path) return { files: null, folders: null };
-      const folder = `${path.replace(/\/$/, "")}/` as const, names = read(folder);
-      if (!names) return { files: null, folders: null };
-      const files: string[] = [], folders: string[] = [], root = fileName(path);
-      for (const name of names) {
-        if (/^(?:thumbs\.db|desktop\.ini)$/i.test(name)) continue;
-        const child = name.replace(/\/$/, ""), directory = name.endsWith("/");
-        const own = fileAddress(join(root, child), directory);
-        if (directory) folders.push(own);
-        else if (passes(name, kind)) files.push(own);
-      }
-      return { files, folders };
-    });
+    signal();
+    if (!path) return;
+    const folder = `${path.replace(/\/$/, "")}/` as const, names = read(folder);
+    if (!names) return;
+    const files: string[] = [], folders: string[] = [], root = fileName(path);
+    for (const name of names) {
+      if (/^(?:thumbs\.db|desktop\.ini)$/i.test(name)) continue;
+      const child = name.replace(/\/$/, ""), directory = name.endsWith("/");
+      const own = fileAddress(join(root, child), directory);
+      if (directory) folders.push(own);
+      else if (passes(name, kind)) files.push(own);
+    }
+    return { files, folders };
   }
 
-  display() {
-    const view = all<Folder>(), { files, folders } = view.outputs[view.index] ?? {};
+  display(_row: Partial<Row>, output?: Result) {
+    const { files, folders } = output ?? {};
     const waiting = busy(), split = 5 * pitch;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
@@ -62,7 +60,7 @@ export default class Folder {
       const list = (names: NonNullable<typeof files>, top: number, bottom: number, folder: boolean) => {
         const rows = (bottom - top) / pitch - 1, y = (top + bottom) / 2, color = folder ? "quiet" : "cable";
         names.slice(0, rows).forEach((path, i) => {
-          const name = path && nameOf(path);
+          const name = nameOf(path);
           p.show(folder ? name + "/" : name, 12, top + 10 + i * pitch, width - 98, pitch,
             { align: "start", size: 13, color, opacity: i === rows - 1 && names.length > rows ? 0.55 : 1 });
         });

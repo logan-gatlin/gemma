@@ -23,7 +23,7 @@ function dashes(x: number, y: number, w: number, h: number) {
 
 type Row = {
   /** The picture to show. */
-  image: Picture | null;
+  image: Picture | undefined;
 };
 
 export default class Screen {
@@ -38,16 +38,12 @@ export default class Screen {
   };
   monitor: Address<"screen:", "save"> = "";
 
-  execute(given: readonly Row[]) {
+  execute({ image }: Row) {
     const target = monitor();
-    if (target && !given.length) write(target, null);
-    return given.map(({ image }) => {
-      if (target) write(target, image);
-      return {};
-    });
+    if (target) write(target, image ?? null);
   }
 
-  display({ image }: Row) {
+  display({ image }: Partial<Row>) {
     const saved = this.monitor, error = nodeError();
     const { monitors, open } = windows(), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];
     const desk = canvas(width, height, p => {

@@ -1,4 +1,4 @@
-import { all, warn, type Table } from "@gemma/core";
+import type { Sound, Table } from "@gemma/core";
 import type { Channels } from "@gemma/core/blocks.ts";
 import { plugged, withFallback } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
@@ -55,11 +55,10 @@ const sounding: Partial<Record<Op, (a: Either, b: Either, previous?: Channels) =
 
 const plain = (value: Either) => isSound(value) ? NaN : value;
 
-const defaultNote = () => plugged("a") ? null : 69;
+const defaultNote = () => plugged("a") ? undefined : 69;
 
-function calculate(op: Op, a: Either | null, second: Either | null, previous?: Channels) {
+function calculate(op: Op, a: Either, second: Either, previous?: Channels) {
   const alone = unary(op), b = alone ? 0 : second;
-  if (a === null || b === null) return { result: null };
   const { of, fault }: Operation = operations[op], heard = isSound(a) || isSound(b), play = sounding[op];
   if (heard && !play) throw `${op} needs ${alone ? "a number" : "numbers"}`;
   const reason = fault?.(plain(a), plain(b));
@@ -79,19 +78,19 @@ const keypad = (now: Op) => canvas(width, 161, p => {
   }
 });
 
-type Row<T> = {
+type Row<A, B> = {
   /** The first number or sound, or for Hertz a note where 60 is middle C. */
-  a: T | null;
-  /** The second number or sound; without it, A goes through unchanged. */
-  b?: T | null;
+  a: A | undefined;
+  /** Leave B blank and unconnected to pass A through. */
+  b?: B;
 };
 
-type Result<T> = {
+type Result<A, B, O> = {
   /** What comes out of the calculation. */
-  result: T | null;
+  result: A extends Sound ? Sound : O extends keyof typeof singles ? number : B extends Sound ? Sound : number;
 };
 
-export default class Arithmetic<T extends Either> {
+export default class Arithmetic<A extends Either = number, B extends Either = number, O extends Op = "Add"> {
   static meta = {
     name: "Math", accent: "#61e3c2",
     description: "Arithmetic, powers and rounding on one or two numbers. Also mixes sounds, makes them louder and turns notes into hertz",
@@ -103,43 +102,30 @@ export default class Arithmetic<T extends Either> {
       <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
     </svg>`,
   };
-  op: Op = "Add";
-  a: number | null = null;
-  b?: number;
-  private channels?: (Channels | undefined)[];
+  op = "Add" as O;
+  a?: A;
+  b?: B;
+  private channels?: Channels;
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    const { op } = this, alone = unary(op), fallback = op === "Hertz" ? defaultNote() : null;
-    let channels: Arithmetic<T>["channels"];
-    const operation: Operation = operations[op];
-    const results = given.map((row, i) => {
-      const a = row.a ?? fallback, b = alone ? undefined : row.b;
-      if (typeof a === "number" && typeof b === "number" && !operation.fault) {
-        const result = operation.of(a, b);
-        if (!Number.isFinite(result)) throw "The result is too large";
-        return { result: result === 0 ? 0 : result };
-      }
-      if (b === undefined && !alone) return { result: a };
-      const answer = calculate(op, a, b ?? null, this.channels?.[i]);
-      if ("channels" in answer) {
-        (channels ??= [])[i] = answer.channels;
-        if (answer.error) warn(answer.error);
-      }
-      return { result: answer.result };
-    });
-    this.channels = channels;
-    return results as Result<T>[];
+  execute({ a, b }: Row<A, B>): Result<A, B, O> | undefined {
+    const { op } = this;
+    const first = a ?? (op === "Hertz" ? defaultNote() : undefined);
+    if (first === undefined) return;
+    if (b === undefined && !unary(op)) return plugged("b") ? undefined : { result: first as Result<A, B, O>["result"] };
+    const answer = calculate(op, first, b ?? 0, this.channels);
+    this.channels = "channels" in answer ? answer.channels : undefined;
+    return { result: answer.result as Result<A, B, O>["result"] };
   }
 
-  display({ a, b }: Row<T>) {
-    const { op } = this, { outputs, index } = all<Arithmetic<T>>(), result = outputs[index]?.result;
+  display({ a, b }: Partial<Row<A, B>>, output?: Result<A, B, O>) {
+    const { op } = this, result = output?.result;
     const { print, sign = print }: Operation = operations[op], alone = unary(op);
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       p.path([[12, rule], [width - 12, rule]], { stroke: "faint", width: 1.4 });
       const [x, , span] = p.show(sign, 12, (alone ? first : second) - 16, 58, 32, { color: "hand", size: sign.length > 1 ? 15 : 20, align: "start" }).box;
       const left = alone && isSound(a) ? x + span : 58;
-      if (op === "Hertz") p.show(a, 54, first - 14, 154, 28, withFallback(defaultNote(), { type: "a", step: 1, size: 18 }));
+      if (op === "Hertz") p.show(a, 54, first - 14, 154, 28, withFallback(defaultNote() ?? null, { type: "a", step: 1, size: 18 }));
       else p.show(a, left, first - 14, width - left - 12, 28, { size: 18, align: "end" });
       if (!alone && isSound(b)) p.show(b, 58, second - 14, width - 70, 28);
       else if (!alone) p.show(b, 54, second - 14, 154, 28, { type: "b", size: 18 });

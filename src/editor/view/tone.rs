@@ -6,9 +6,11 @@ pub(super) const CHOOSE: &str = "Choose channel";
 
 pub(super) fn tone(shape: &Shape) -> u32 {
     match shape {
+        Shape::Undefined => DEAD,
         Shape::Number => YELLOW,
         Shape::Boolean => GREEN,
-        Shape::String | Shape::Address => CREAM,
+        Shape::String | Shape::Address | Shape::Template { .. } => CREAM,
+        Shape::Recursive { body, .. } => tone(body),
         Shape::Sound => SKY,
         Shape::Texture => RED,
         Shape::Mesh { .. } => VIOLET,
@@ -26,10 +28,7 @@ pub(super) fn tone(shape: &Shape) -> u32 {
         Shape::Array { items, .. } | Shape::Vector { items, .. } => tone(items),
         Shape::Optional { optional } => tone(optional),
         Shape::Union { union } => {
-            let mut tones = union
-                .iter()
-                .filter(|shape| **shape != Shape::NULL)
-                .map(tone);
+            let mut tones = union.iter().filter(|shape| !shape.nullish()).map(tone);
             let first = tones.next().unwrap_or(ORANGE);
             if tones.all(|tone| tone == first) {
                 first
@@ -43,6 +42,15 @@ pub(super) fn tone(shape: &Shape) -> u32 {
             Literal::String(_) => CREAM,
             Literal::Null => DEAD,
         },
-        Shape::Any | Shape::One | Shape::Record { .. } => ORANGE,
+        Shape::Any
+        | Shape::Record { .. }
+        | Shape::Reference { .. }
+        | Shape::Tuple { .. }
+        | Shape::Set { .. }
+        | Shape::Map { .. }
+        | Shape::Date
+        | Shape::Typed { .. }
+        | Shape::Buffer { .. }
+        | Shape::Bigint => ORANGE,
     }
 }

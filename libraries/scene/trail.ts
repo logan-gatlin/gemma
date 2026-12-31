@@ -1,12 +1,12 @@
-import { all, type Points, type Vector2, type Vector3, type Range, type Step, type Seconds } from "@gemma/core";
+import type { Range, Step, Seconds } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { number, period, plugged, points, vector } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { preview } from "./copies-screen.ts";
 import { home } from "./orbit.ts";
-import { type Place } from "./places.ts";
+import type { Spots } from "./places.ts";
 import { portrait } from "./portrait.ts";
-import { type Lines } from "./shapes.ts";
+import type { Lines } from "./shapes.ts";
 import { bare, trailed, type Tail } from "./tails.ts";
 
 const { cos, min, sin } = Math, few = 48, tails = 5;
@@ -26,16 +26,16 @@ function sample(life: number, thickness: number): Lines {
 
 type Row = {
   /** The moving points to follow. */
-  points: Points<Place> | readonly (number | Vector2 | Vector3 | Place | null)[] | null;
+  points: Spots | undefined;
   /** How long each piece of the line stays, in seconds. */
-  life: Seconds<0, 60> | null;
+  life: Seconds<0, 60>;
   /** How thick the lines are. */
-  thickness: Range<0> & Step<0.1> | null;
+  thickness: Range<0> & Step<0.1>;
 };
 
 type Result = {
   /** The lines, for Render or Object. */
-  lines: Lines | null;
+  lines: Lines;
 };
 
 export default class Trail {
@@ -53,23 +53,22 @@ export default class Trail {
   life: Seconds<0, 60> = 0.5;
   thickness: Range<0> & Step<0.1> = 5;
 
-  private trails: { span: number; tail: Tail }[] = [];
+  private tail: Tail = bare;
 
-  execute(given: readonly Row[]): Result[] {
-    const wired = plugged("points"), tick = period();
-    this.trails.length = given.length;
-    return given.map(({ points, life, thickness }, i) => {
-      const past = this.trails[i], old = wired && past ? past.tail : bare, span = life ?? past?.span ?? 0;
-      const time = points || old.rows ? performance.now() / 1000 : 0;
-      const { lines, state } = trailed(span ? points ?? nobody : nobody, old, { span, width: thickness ?? 0, time, period: tick });
-      this.trails[i] = { span, tail: state };
-      return { lines: wired && life !== null && thickness !== null ? lines : null };
-    });
+  execute({ points, life, thickness }: Row): Result | undefined {
+    if (!plugged("points")) {
+      this.tail = bare;
+      return;
+    }
+    const time = points || this.tail.rows ? performance.now() / 1000 : 0;
+    const { lines, state } = trailed(life && points ? points : nobody, this.tail, { span: life, width: thickness, time, period: period() });
+    this.tail = state;
+    return { lines };
   }
 
-  display({ life, thickness }: Row) {
-    const { outputs, index } = all<Trail>(), unwired = !plugged("points");
-    const drawn = outputs[index] && (unwired && life !== null && thickness !== null ? sample(life, thickness) : outputs[index].lines);
+  display({ life, thickness }: Partial<Row>, result?: Result) {
+    const unwired = !plugged("points");
+    const drawn = unwired && life !== undefined && thickness !== undefined ? sample(life, thickness) : result?.lines;
     return plate(
       preview(this, drawn && portrait([drawn], this.view), unwired).ports({ input: "points", output: "lines" }),
       field("life"), field("thickness"),

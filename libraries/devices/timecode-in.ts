@@ -1,4 +1,4 @@
-import { all, delta, read, warn, type Sound, type Address, type Seconds } from "@gemma/core";
+import { delta, read, warn, type Sound, type Address, type Seconds } from "@gemma/core";
 import { connection, elapsed, soundKey, soundSpan, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { follow, label, ltc, mtc } from "./timecode.ts";
@@ -7,18 +7,18 @@ const width = 266, height = 96, dark = "#283b3c";
 const bars = ["m2 0h13", "m17 2v13", "m17 19v13", "m2 34h13", "m0 19v13", "m0 2v13", "m2 17h13"];
 const digits = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
 type Reader = ReturnType<typeof ltc> | ReturnType<typeof mtc>;
-interface Clock { reader: Reader; wire: string; session?: number; now: number; rate?: string; seconds: number | null; coasting: boolean }
+interface Clock { reader: Reader; wire: string; session?: number; now: number; rate?: string; seconds: number | undefined; coasting: boolean }
 
 type Row = {
   /** LTC on either channel of Sound Input or a sound file, taking priority over MIDI. */
-  sound: Sound | null;
+  sound: Sound | undefined;
 };
 
 type Result = {
   /** Time in seconds, running on for half a second after losing lock, then holding. */
-  seconds: Seconds | null;
+  seconds: Seconds | undefined;
   /** On while valid timecode is arriving. */
-  locked: boolean | null;
+  locked: boolean;
 };
 
 export default class TimecodeIn {
@@ -33,46 +33,42 @@ export default class TimecodeIn {
   };
   device: Address<"midi:"> = "";
 
-  private clocks: Clock[] = [];
+  private clock?: Clock;
   rate: "Auto" | "24" | "25" | "29.97" | "30" = "Auto";
 
-  execute(given: readonly Row[]): Result[] {
-    this.clocks.length = given.length;
+  execute({ sound }: Row): Result {
     const audio = plugged("sound"), wire = audio ? soundKey("sound") : this.device;
-    const { rate } = this;
-    return given.map(({ sound }, i) => {
-      if (!audio && !wire) {
-        delete this.clocks[i];
-        return { seconds: null, locked: false };
+    if (!audio && !wire) {
+      this.clock = undefined;
+      return { seconds: undefined, locked: false };
+    }
+    const { clock, rate } = this, before = clock?.wire === wire && (!audio || rate === clock.rate) ? clock : undefined;
+    let reader: Reader, now: number, session: number | undefined;
+    if (audio) {
+      const prior = before && "tracks" in before.reader ? before.reader : undefined;
+      const hz = sound?.rate ?? (prior?.rate || 48000), span = soundSpan(hz);
+      now = span.live ? (clock?.now ?? 0) + delta() : elapsed();
+      reader = ltc(prior, sound, now, rate, span.live ? undefined : span.first / hz);
+    } else {
+      now = (clock?.now ?? 0) + delta();
+      let messages: readonly Uint8Array[] = [];
+      try {
+        messages = read<readonly Uint8Array[]>(wire) ?? [];
+        session = connection(wire);
+      } catch (fault) {
+        warn(String(fault));
       }
-      const clock = this.clocks[i], before = clock?.wire === wire && (!audio || rate === clock.rate) ? clock : undefined;
-      let reader: Reader, now: number, session: number | undefined;
-      if (audio) {
-        const prior = before && "tracks" in before.reader ? before.reader : undefined;
-        const hz = sound?.rate ?? (prior?.rate || 48000), span = soundSpan(hz);
-        now = span.live ? (clock?.now ?? 0) + delta() : elapsed();
-        reader = ltc(prior, sound, now, rate, span.live ? undefined : span.first / hz);
-      } else {
-        now = (clock?.now ?? 0) + delta();
-        let messages: readonly Uint8Array[] = [];
-        try {
-          messages = read<readonly Uint8Array[]>(wire) ?? [];
-          session = connection(wire);
-        } catch (fault) {
-          warn(String(fault));
-        }
-        const midi = before && "parts" in before.reader ? before.reader : undefined;
-        reader = mtc(midi, messages, now, session !== undefined && session === before?.session);
-      }
-      const { seconds, locked, coasting } = follow(reader.anchor, now, before);
-      this.clocks[i] = { reader, wire, session, now, rate, seconds, coasting };
-      return { seconds, locked };
-    });
+      const midi = before && "parts" in before.reader ? before.reader : undefined;
+      reader = mtc(midi, messages, now, session !== undefined && session === before?.session);
+    }
+    const { seconds, locked, coasting } = follow(reader.anchor, now, before);
+    this.clock = { reader, wire, session, now, rate, seconds, coasting };
+    return { seconds, locked };
   }
 
-  display() {
-    const view = all<TimecodeIn>(), { seconds, locked } = view.outputs[view.index] ?? {};
-    const audio = plugged("sound"), clock = this.clocks[view.index], anchor = clock?.reader.anchor, coasting = clock?.coasting;
+  display(_: Partial<Row>, result?: Result) {
+    const { seconds, locked } = result ?? {};
+    const audio = plugged("sound"), clock = this.clock, anchor = clock?.reader.anchor, coasting = clock?.coasting;
     const pairs = anchor && seconds != null ? label(seconds, anchor) : null;
     const ink = locked ? "cable" : coasting ? "hand" : "quiet";
     const panel = canvas(width, height, p => {

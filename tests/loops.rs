@@ -4,41 +4,33 @@ use gemma::{Engine, Graph, LiveGraph};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const NODES: [(&str, &str); 8] = [
+const NODES: [(&str, &str); 6] = [
     (
         "plus",
-        "export default class { static test = 'in x:number; out y:number'; execute(rows) { return rows.map(({ x }) => ({ y: (x ?? 0) + 1 })); } }",
+        "export default class { static test = 'in x?:number; out y:number'; execute({ x }) { return { y: (x ?? 0) + 1 }; } }",
     ),
     (
         "told",
-        "export default class { static test = 'in x:number; out was:string'; execute(rows) { return rows.map(({ x }) => ({ was: String(x) })); } }",
+        "export default class { static test = 'in x?:number; out was:string'; execute({ x }) { return { was: String(x) }; } }",
     ),
     (
         "adds",
         "export default class {
-        static test = 'in x:number step:number; out y:number';
-        execute(rows) { return rows.map(({ x, step }) => ({ y: (x ?? 0) + (step ?? 0) })); }
+        static test = 'in x?:number|null step?:number|null; out y:number';
+        execute({ x, step }) { return { y: (x ?? 0) + (step ?? 0) }; }
     }",
     ),
     (
-        "list",
-        "export default class { list = []; static test = 'fields list:number[]; in list before:number[]; out list:number'; execute([{ list }]) { return list.map(list => ({ list })); } }",
-    ),
-    (
-        "same",
-        "export default class { static test = 'in x:number; out y:number'; execute(rows) { return rows.map(({ x }) => ({ y: x })); } }",
-    ),
-    (
         "slow",
-        "export default class { static test = 'in x:number; out y:number'; async execute([{ x }]) { return [{ y: (x ?? 0) + 1 }]; } }",
+        "export default class { static test = 'in x?:number; out y:number'; async execute({ x }) { return { y: (x ?? 0) + 1 }; } }",
     ),
     (
         gemma::TRANSMITTER,
-        "import { write } from '@gemma/core'; export default class { transmits = ''; static test = 'fields transmits:string; in transmits value:unknown'; execute([{ transmits, value }]) { write(transmits, value); return [{}]; } }",
+        "import { write } from '@gemma/core'; export default class { transmits = ''; static test = 'fields transmits:string; in transmits value:unknown'; execute({ transmits, value }) { write(transmits, value); return {}; } }",
     ),
     (
         gemma::RECEIVER,
-        "import { read } from '@gemma/core'; export default class { receives = ''; static test = 'fields receives:string; in receives; out value:unknown'; execute(rows) { return rows.map(({ receives }) => ({ value: read(receives) })); } }",
+        "import { read } from '@gemma/core'; export default class { receives = ''; static test = 'fields receives:string; in receives; out value:unknown'; execute({ receives }) { return { value: read(receives) ?? undefined }; } }",
     ),
 ];
 
@@ -58,14 +50,7 @@ fn play(live: &mut LiveGraph, ports: &[&str]) -> Value {
         live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
         assert!(live.errors().is_empty(), "{tick}: {:?}", live.errors());
         let results = live.results();
-        let read = ports.iter().map(|(node, port)| {
-            let column = &results[*node][*port];
-            if column.as_array().is_some_and(|items| items.len() == 1) {
-                &column[0]
-            } else {
-                column
-            }
-        });
+        let read = ports.iter().map(|(node, port)| results[*node].get(*port));
         seen.push(json!(read.collect::<Vec<_>>()));
     }
     json!(seen)
@@ -84,7 +69,7 @@ fn the_cable_that_closes_a_loop_brings_what_was_there_a_tick_ago() {
             "a.y",
             "~b.y",
             true,
-            &json!([[1, 2, "null"], [3, 4, "2"], [5, 6, "4"]]),
+            &json!([[1, 2, "undefined"], [3, 4, "2"], [5, 6, "4"]]),
         ),
     ] {
         let mut graph = every_ms(json!({
@@ -107,7 +92,11 @@ fn the_cable_that_closes_a_loop_brings_what_was_there_a_tick_ago() {
 fn a_loop_closes_at_the_edge_of_a_group_and_on_a_channel() {
     for (into, out, expected) in [
         ("", "", json!([[1, 2, "1"], [3, 4, "3"], [5, 6, "5"]])),
-        ("~", "", json!([[2, 1, "null"], [4, 3, "2"], [6, 5, "4"]])),
+        (
+            "~",
+            "",
+            json!([[2, 1, "undefined"], [4, 3, "2"], [6, 5, "4"]]),
+        ),
         ("", "~", json!([[1, 2, "1"], [3, 4, "3"], [5, 6, "5"]])),
     ] {
         let graph = every_ms(json!({
@@ -128,7 +117,10 @@ fn a_loop_closes_at_the_edge_of_a_group_and_on_a_channel() {
     }
     for (into, expected) in [
         ("", json!([[1, null, "1"], [2, 1, "2"], [3, 2, "3"]])),
-        ("~", json!([[1, null, "null"], [2, 1, "1"], [3, 2, "2"]])),
+        (
+            "~",
+            json!([[1, null, "undefined"], [2, 1, "1"], [3, 2, "2"]]),
+        ),
     ] {
         let graph = every_ms(json!({
             "send": {"kind": gemma::TRANSMITTER, "values": {"transmits": "channel:Air"}, "inputs": {"value": format!("{into}a.y")}},
@@ -143,24 +135,6 @@ fn a_loop_closes_at_the_edge_of_a_group_and_on_a_channel() {
             "{into}"
         );
     }
-}
-
-#[test]
-fn items_of_a_list_go_round_a_loop_in_step() {
-    let nodes = json!({
-        "list": {"kind": "list", "values": {"list": [1, 2, null, 4]}},
-        "adds": {"kind": "adds", "inputs": {"step": "list.list", "x": "adds.y"}},
-        "told": {"kind": "told", "inputs": {"x": "~adds.y"}},
-        "single": {"kind": "list", "values": {"list": [1]}, "inputs": {"before": "more.y"}},
-        "more": {"kind": "adds", "inputs": {"x": "list.list", "step": "~single.list"}}
-    });
-    let graph = every_ms(nodes);
-    let seen = play(&mut live(&graph), &["adds.y", "more.y"]);
-    let round = |n: i32| {
-        let add = i32::from(n > 1);
-        json!([[n, 2 * n, 0, 4 * n], [1 + add, 2 + add, add, 4 + add]])
-    };
-    assert_eq!(seen, json!([round(1), round(2), round(3)]));
 }
 
 #[test]
@@ -182,39 +156,6 @@ fn a_ring_of_channels_starts_at_the_same_card_in_any_order_of_the_file() {
 }
 
 #[test]
-fn an_item_that_is_new_in_a_loop_starts_with_nothing_and_the_others_go_on() {
-    for (cables, expected) in [
-        (
-            ["adds.y", "~same.y"],
-            json!([[[4, 8, 3], 0], [[5, 10, 6], 0], [[6, 12, 9], 0]]),
-        ),
-        (
-            ["~adds.y", "same.y"],
-            json!([[null, 1], [[1, 2, 3], 0], [[2, 4, 6], 0]]),
-        ),
-    ] {
-        let of = |list: Value| {
-            let nodes = json!({
-                "rows": {"kind": "list", "values": {"list": list}},
-                "adds": {"kind": "adds", "inputs": {"step": "rows.list", "x": cables[1]}},
-                "same": {"kind": "same", "inputs": {"x": cables[0]}}
-            });
-            every_ms(nodes)
-        };
-        let mut live = live(&of(json!([1, 2])));
-        play(&mut live, &["adds.y"]);
-        live.update(&of(json!([1, 2, 3]))).unwrap();
-        let mut seen = vec![];
-        for tick in 3..6 {
-            live.refresh_at(&["adds".into()], Duration::from_millis(tick))
-                .unwrap();
-            seen.push(json!([live.results()["adds"]["y"], live.errors().len()]));
-        }
-        assert_eq!(json!(seen), expected, "{cables:?}");
-    }
-}
-
-#[test]
 fn what_a_background_run_brings_crosses_the_closing_cable_a_tick_later() {
     let nodes = json!({
         "slow": {"kind": "slow", "inputs": {"x": "b.y"}},
@@ -227,10 +168,7 @@ fn what_a_background_run_brings_crosses_the_closing_cable_a_tick_later() {
     for tick in 0..3 {
         live.step().unwrap();
         live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
-        seen.push(json!([
-            live.results()["a"]["y"][0],
-            live.results()["b"]["y"][0]
-        ]));
+        seen.push(json!([live.results()["a"]["y"], live.results()["b"]["y"]]));
     }
     assert_eq!(json!(seen), json!([[3, 1], [5, 3], [7, 5]]));
 }

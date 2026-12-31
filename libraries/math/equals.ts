@@ -1,4 +1,3 @@
-import { all } from "@gemma/core";
 import { equalValues } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
@@ -13,7 +12,7 @@ type Row = {
 
 type Result = {
   /** Whether both are the same. */
-  result: boolean | null;
+  result: boolean;
 };
 
 export default class Equals {
@@ -26,12 +25,12 @@ export default class Equals {
     tags: ["equal", "compare", "condition", "empty", "has value", "choice", "same", "exactly", "identical"],
   };
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ a, b }) => ({ result: equalValues(a, b) }));
+  execute({ a, b }: Row): Result {
+    return { result: equalValues(a, b) };
   }
 
-  display({ a, b }: Row) {
-    const { outputs, index } = all<Equals>(), result = outputs[index]?.result;
+  display({ a, b }: Partial<Row>, output?: Result) {
+    const result = output?.result;
     return plate(
       canvas(width, height, p => {
         p.rect(0, 0, width, height, "glass");

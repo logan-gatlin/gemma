@@ -11,7 +11,7 @@ export interface Faces extends ReadonlyArray<Built["faces"][number]> {}
 export interface Spot { readonly cell: number; readonly point: Vector2; readonly turn: Vector4; readonly lost?: boolean }
 export type Seat = NonNullable<ReturnType<typeof locate>>;
 export type Turned = Pick<Spot, "turn">;
-export interface Asked { readonly face: number | null; readonly u: number | null; readonly v: number | null }
+export interface Asked { readonly face?: number; readonly u?: number; readonly v?: number }
 interface Joint { readonly face: number; readonly edge: number; readonly map: Matrix }
 interface Link { readonly cell: number; readonly side: number; readonly map: Matrix; readonly inside?: boolean }
 interface Cell { readonly face: number; readonly points: readonly Vector2[]; readonly lines: readonly (Line | null)[]; readonly links: readonly (Link | null)[]; readonly area: number }
@@ -151,7 +151,7 @@ export function nearest({ points, lines, links }: Pick<Cell, "points" | "lines" 
 }
 
 export function locate(faces: Faces, { face, u, v }: Asked) {
-  if (face === null || u === null || v === null) return null;
+  if (face === undefined || u === undefined || v === undefined) return null;
   const surface = plan(faces), { cells, sheets, slack } = surface, home = surface.index.get(floor(face));
   if (home === undefined || !sheets[home].points.length) return null;
   const goal: Vector2 = [u * sheets[home].size[0], v * sheets[home].size[1]];

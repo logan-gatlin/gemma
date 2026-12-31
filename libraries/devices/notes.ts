@@ -1,7 +1,6 @@
-import { all, type Range, type Step } from "@gemma/core";
-import { cabled, connection, noteName } from "@gemma/core/internal.ts";
+import type { Range, Step } from "@gemma/core";
+import { connection, noteName } from "@gemma/core/internal.ts";
 import { canvas, field, piano, plate } from "@gemma/ui";
-import { Changes } from "./arrivals.ts";
 import { midi, played } from "./midi.ts";
 import { binding, listen, parted, width } from "./learn.ts";
 
@@ -14,18 +13,18 @@ const earlier = (a: Voice, b: Voice) => (Number(a.pressed) - Number(b.pressed) |
 
 type Row = {
   /** How many notes can sound at the same time. */
-  count: Range<1, 64> & Step<1> | null;
+  count: Range<1, 64> & Step<1>;
 };
 
 type Result = {
   /** The pitch of each note, where 60 is middle C. */
-  pitch: readonly number[] | null;
+  pitch: readonly number[];
   /** How hard each note was struck, from 0 to 1. */
-  velocity: readonly number[] | null;
+  velocity: readonly number[];
   /** Whether each note is still held. */
-  pressed: readonly boolean[] | null;
+  pressed: readonly boolean[];
   /** Every key press and release since the last picture, in order. */
-  arrived: readonly Note[] | null;
+  arrived: readonly Note[];
 };
 
 export default class Notes {
@@ -39,56 +38,47 @@ export default class Notes {
     tags: ["midi", "piano", "synth", "velocity", "chord", "melody", "pitch", "music", "voice", "polyphony", "learn", "drum", "pad", "input", "keyboard"],
   };
   keyboard = "";
-  private listening = "";
 
   count: Range<1, 64> & Step<1> = 8;
-  private players: { session: number; voices: Voice[]; held: Set<number>; time: number }[] = [];
+  private listening = "";
+  private session = 0;
+  private voices: Voice[] = [];
+  private held = new Set<number>();
+  private time = 0;
 
-  execute(given: readonly Row[]): Result[] {
-    if (this.listening !== this.keyboard) {
-      this.players = [];
-      this.listening = this.keyboard;
-    }
-    this.players.length = given.length;
+  execute({ count }: Row): Result {
     const [part, device] = parted(this.keyboard), session = device ? connection(midi(device)) : 0;
-    const listenToVoices = cabled("pitch") || cabled("velocity") || cabled("pressed");
-    const changes = new Changes();
-    const rows = given.map(({ count }, i) => {
-      if (count === null) {
-        delete this.players[i];
-        return { pitch: null, velocity: null, pressed: null, arrived: null };
+    if (this.listening !== this.keyboard || this.session !== session) {
+      this.listening = this.keyboard;
+      this.session = session;
+      this.voices = [];
+      this.held.clear();
+      this.time = 0;
+    }
+    const { held, voices } = this, arrived: Note[] = [];
+    voices.length = Math.min(voices.length, Math.floor(count));
+    while (voices.length < Math.floor(count)) voices.push(still());
+    if (device && voices.length) played(part, device, (_, kind, pitch, velocity) => {
+      const all = kind === 11 && (pitch === 120 || pitch === 123);
+      if (all) {
+        for (const pitch of held) arrived.push({ pitch, velocity: 0, pressed: false });
+        held.clear();
+        for (const voice of voices) if (voice.pressed) Object.assign(voice, { pressed: false, velocity: 0, since: ++this.time });
+      } else if (kind === 8 || kind === 9) {
+        const pressed = kind === 9 && velocity > 0, note = { pitch, velocity: pressed ? velocity / 127 : 0, pressed };
+        arrived.push(note);
+        if (pressed) held.add(pitch);
+        else held.delete(pitch);
+        const voice = voices.find(voice => voice.pressed && voice.pitch === pitch) ?? (pressed ? voices.reduce(earlier) : null);
+        if (voice) Object.assign(voice, note, { since: ++this.time });
       }
-      const arrived: Note[] = [];
-      let event = 0;
-      if (this.players[i]?.session !== session) this.players[i] = { session, voices: [], held: new Set(), time: 0 };
-      const player = this.players[i], { held, voices } = player;
-      voices.length = Math.min(voices.length, Math.floor(count));
-      while (voices.length < Math.floor(count)) voices.push(still());
-      if (device && voices.length) played(part, device, (_, kind, pitch, velocity) => {
-        const all = kind === 11 && (pitch === 120 || pitch === 123);
-        if (all) {
-          for (const pitch of held) arrived.push({ pitch, velocity: 0, pressed: false });
-          held.clear();
-          for (const voice of voices) if (voice.pressed) Object.assign(voice, { pressed: false, velocity: 0, since: ++player.time });
-        } else if (kind === 8 || kind === 9) {
-          const pressed = kind === 9 && velocity > 0, note = { pitch, velocity: pressed ? velocity / 127 : 0, pressed };
-          arrived.push(note);
-          if (pressed) held.add(pitch);
-          else held.delete(pitch);
-          const voice = voices.find(voice => voice.pressed && voice.pitch === pitch) ?? (pressed ? voices.reduce(earlier) : null);
-          if (voice) Object.assign(voice, note, { since: ++player.time });
-        } else return;
-        if (listenToVoices) changes.add(event++, i, lists(voices));
-      });
-      return { ...lists(voices), arrived };
     });
-    return changes.send(rows, "pitch", "velocity", "pressed");
+    return { ...lists(voices), arrived };
   }
 
-  display() {
+  display(_: Partial<Row>, result?: Result) {
     const { keyboard } = this;
-    const view = all<Notes>(), outputs = view.outputs[view.index] ?? {};
-    const pitch = outputs.pitch ?? [], velocity = outputs.velocity ?? [], pressed = outputs.pressed ?? [];
+    const { pitch = [], velocity = [], pressed = [] } = result ?? {};
     const keys = piano(width, pitch.flatMap((note, i) => pressed[i] ? [note] : []));
     const rows = ["pitch", "velocity", "pressed"] as const, line = 50, height = rows.length * line;
     const voices = canvas(width, height, p => {

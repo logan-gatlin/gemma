@@ -1,25 +1,22 @@
 import { plugged } from "@gemma/core/internal.ts";
-import { all, read, warn, type Step } from "@gemma/core";
+import { read, type Step } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
-import { Changes } from "./arrivals.ts";
 import { listen } from "./learn.ts";
 import { isPort, noPort, ports, slashed } from "./network.ts";
 import { unpack, words } from "./osc-message.ts";
 
-const portOf = (n: number | null) => n === null ? null : Math.floor(n);
-
 type Row = {
   /** The name of the messages to listen for, such as /value. */
-  address: string | null;
+  address: string;
   /** The network port to listen on. */
-  port: Step<1> | null;
+  port: Step<1>;
 };
 
 type Result = {
   /** What the last message said. */
   value: unknown;
   /** Every matching message since the last picture, in order. */
-  arrived: readonly unknown[] | null;
+  arrived: readonly unknown[];
 };
 
 export default class Osc {
@@ -33,43 +30,29 @@ export default class Osc {
     tags: ["osc", "network", "udp", "touchosc", "message", "receive", "remote", "phone", "tablet", "learn", "input"],
   };
   port: Step<1> = 8000;
-  private listeners: { address: string; port: number; value: unknown; pulse: boolean }[] = [];
+  private listener?: { address: string; port: number; value: unknown; pulse: boolean };
   address = "/value";
 
-  execute(given: readonly Row[]): Result[] {
-    this.listeners.length = given.length;
-    const changes = new Changes();
-    const rows = given.map(({ address, port: number }, i) => {
-      const port = portOf(number), arrived: unknown[] = [];
-      if (address === null || port === null || !isPort(port)) {
-        if (port !== null && !isPort(port)) warn(noPort);
-        delete this.listeners[i];
-        return { value: null, arrived };
-      }
-      const before = this.listeners[i], same = before?.address === address && before.port === number;
-      let value = same ? before.value : null, pulse = same && before.pulse, offset = 0;
-      changes.initial[i] = { value: pulse ? false : value };
-      for (const packet of read(`udp:${port}`) ?? []) {
-        unpack(packet, slashed(address), (parts, tapped, start) => {
-          const next = parts.length === 1 ? parts[0] : parts, at = offset + start - packet.byteOffset;
-          if (value === true && next === true && (pulse || tapped)) changes.add(at - 1, i, { value: false });
-          value = next;
-          pulse = tapped;
-          arrived.push(value);
-          changes.add(at, i, { value });
-        });
-        offset += packet.length;
-      }
-      if (!arrived.length && pulse) value = false;
-      this.listeners[i] = { address, port, value, pulse: !!arrived.length && pulse };
-      return { value, arrived };
-    });
-    return changes.send(rows, "value");
+  execute({ address, port: number }: Row): Result {
+    const port = Math.floor(number);
+    if (!isPort(port)) throw noPort;
+    const before = this.listener;
+    const arrived: unknown[] = [], name = slashed(address);
+    let pulse = false;
+    for (const packet of read(`udp:${port}`) ?? []) {
+      unpack(packet, name, (parts, tapped) => {
+        arrived.push(parts.length === 1 ? parts[0] : parts);
+        pulse = tapped;
+      });
+    }
+    let value = arrived.at(-1);
+    if (!arrived.length && before?.address === address && before.port === port) value = before.pulse ? false : before.value;
+    this.listener = { address, port, value, pulse };
+    return { value, arrived };
   }
 
-  display(given: Row) {
-    const view = all<Osc>(), { value } = view.outputs[view.index] ?? {};
-    const port = portOf(given.port);
+  display(given: Partial<Row>, result?: Result) {
+    const value = result?.value, port = given.port === undefined ? undefined : Math.floor(given.port);
     return plate(
       readout(value == null ? null : words(value), { align: "center", size: 20, color: "cable" }).height(50).ports({ output: "value" }),
       listen("address", { device: `port ${port}` }, plugged("address") || !isPort(port)).ports({ output: "arrived" }),

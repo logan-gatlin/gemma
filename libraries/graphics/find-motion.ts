@@ -1,4 +1,4 @@
-import { gp, type Picture, type Size, type Table, type Vector2, type Vector4, all } from "@gemma/core";
+import { gp, type Picture, type Size, type Table, type Vector2, type Vector4 } from "@gemma/core";
 import { canvas, plate } from "@gemma/ui";
 import { sampled } from "./monitor.ts";
 import { foresee } from "./foresee.ts";
@@ -200,12 +200,12 @@ interface Frame {
 
 type Row = {
   /** The moving picture to watch. */
-  image: Picture | null;
+  image: Picture;
 };
 
 type Result = {
   /** Offset to the previous picture in pixels, with red pointing right and green down. */
-  motionMap: Picture | null;
+  motionMap: Picture;
 };
 
 export default class FindMotion {
@@ -218,33 +218,26 @@ export default class FindMotion {
       <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>
     </svg>`,
   };
-  private frames: (Frame | undefined)[] = [];
+  private frame?: Frame;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ image }: Row): Result {
     foreseePass(() => [...tonesOf().map(shrink), ...Object.values(steps), agree]);
     foresee(() => [nothing, spread]);
-    this.frames.length = given.length;
     const now = performance.now() / 1000;
-    return given.map(({ image }, i) => {
-      let frame = this.frames[i];
-      if (!image) {
-        this.frames[i] = undefined;
-        return { motionMap: null };
-      }
-      if (image !== frame?.image) {
-        const older = frame && alike(frame.image, image) ? frame.levels : null, levels = levelsOf(image);
-        const { motionMap } = motionOf(levels, older, image);
-        this.frames[i] = frame = { image, levels, at: now, moving: !!older, motionMap };
-      } else if (frame.moving && now - frame.at >= patience - near) {
-        frame.motionMap = motionOf(frame.levels, null, image).motionMap;
-        frame.moving = false;
-      }
-      return { motionMap: frame.motionMap };
-    });
+    let frame = this.frame;
+    if (image !== frame?.image) {
+      const older = frame && alike(frame.image, image) ? frame.levels : null, levels = levelsOf(image);
+      const { motionMap } = motionOf(levels, older, image);
+      this.frame = frame = { image, levels, at: now, moving: !!older, motionMap };
+    } else if (frame.moving && now - frame.at >= patience - near) {
+      frame.motionMap = motionOf(frame.levels, null, image).motionMap;
+      frame.moving = false;
+    }
+    return { motionMap: frame.motionMap };
   }
 
-  display({ image }: Row) {
-    const { outputs, index } = all<FindMotion>(), motionMap = outputs[index]?.motionMap;
+  display({ image }: Partial<Row>, result?: Result) {
+    const motionMap = result?.motionMap;
     const seen = motionMap && sampled(motionMap);
     return plate(canvas(266, 154, p => {
       p.rect(0, 0, 266, 154, "glass");

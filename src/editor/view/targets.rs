@@ -176,7 +176,8 @@ impl HitboxTest for Targets {
 
 impl Editor {
     pub(super) fn targets(&self, id: &str, dropping: bool) -> Targets {
-        let card = self.card_data(id);
+        let mut card = self.card_data(id);
+        card.scale *= self.card_scale(id);
         let spec = card.spec;
         let layout = &card.layout.ports;
         let mut targets = Targets::default();
@@ -188,6 +189,14 @@ impl Editor {
                 let Some(seat) = layout.seat(input, i) else {
                     continue;
                 };
+                let snapshot = &self.worker.snapshot;
+                if dropping
+                    && input
+                    && snapshot.parents.contains_key(id)
+                    && snapshot.graph.clipped(&snapshot.interfaces, id, port)
+                {
+                    continue;
+                }
                 let attached = self.worker.snapshot.graph.connections.iter().any(|link| {
                     let end = if input { &link.to } else { &link.from };
                     end.node == id && end.port == port
@@ -211,7 +220,12 @@ impl Editor {
                     let range = cable::Port::new(input, attached).hit_span(holding);
                     seat.way.span(range, PORT_RADIUS) + seat.at
                 };
-                let bounds = scaled(room, card.scale);
+                let bounds = if snapshot.parents.contains_key(id) && !attached {
+                    let span = px((34. * card.scale).max(22.));
+                    Bounds::centered_at(seat.at * card.scale, size(span, span))
+                } else {
+                    scaled(room, card.scale)
+                };
                 targets.items.push(Target {
                     bounds,
                     kind: Kind::Port(input, i),
@@ -244,6 +258,17 @@ impl Editor {
         for placed in self.covering(&plan, at).rev() {
             let id = &self.order[placed.card];
             let seat = self.seat(placed.extent);
+            for (socket, berth) in &self.shown(id)?.hidden_ports {
+                let pose = self.screen_pose(id)?;
+                let d = pose.port(*berth).way.ahead(at - pose.port(*berth).at) / pose.scale;
+                if d.x >= px(-17.)
+                    && d.x <= px(42.)
+                    && d.y.abs() <= px(17.)
+                    && !self.floats(&socket.endpoint.node)
+                {
+                    return Some((id, Some(socket.clone())));
+                }
+            }
             let hit = match self.canvas.targets(id, seat) {
                 Some(live) if self.wire_source.is_none() => live.port(at, button),
                 _ => self

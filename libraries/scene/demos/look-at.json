@@ -28,10 +28,7 @@
       "inputs": { "drawing0": "instance.copies", "drawing1": "sun.copies" },
       "values": { "size": [1020, 680] }
     },
-    "instance": {
-      "kind": "instance",
-      "inputs": { "original": "paint.drawing", "places": "look-at.transforms" }
-    },
+    "instance": { "kind": "instance", "inputs": {"original": "paint.drawing", "places": "facing.list"} },
     "paint": {
       "kind": "@gemma/graphics#paint",
       "inputs": { "path": "path.path" },
@@ -45,10 +42,7 @@
         "ends": "Closed"
       }
     },
-    "look-at": {
-      "kind": "look-at",
-      "inputs": { "places": "distribute.places", "target": "point-on-path.position" }
-    },
+    "look-at": { "kind": "look-at", "inputs": {"target": "point-on-path.position"} },
     "distribute": {
       "kind": "distribute",
       "values": { "count": 9, "rows": 6, "spacing": [108, 108] }
@@ -91,6 +85,11 @@
       "inputs": { "a": "clock.elapsed" },
       "values": { "op": "Divide", "b": 4 }
     },
-    "clock": { "kind": "@gemma/motion#clock" }
+    "clock": { "kind": "@gemma/motion#clock" },
+    "facing": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "distribute.places" },
+      "slots": { "step": {"node": "look-at", "inputs": {"item": "place"}, "outputs": {"result": "transform"}} }
+    }
   }
 }

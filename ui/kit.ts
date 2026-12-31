@@ -1,4 +1,29 @@
 const GAP = 7;
+
+function slotBox(field: string, child: string) {
+  return new Element({ mount: { field, child, mode: "box" } });
+}
+
+function grips(parts: readonly Data[]) {
+  const { slots } = currentCard();
+  if (!slots) return [];
+  const shown = new Set<string>(), children = new Set<string>();
+  function visit(part: Data) {
+    if (part.mount) {
+      if (part.mount.child) children.add(part.mount.child);
+      else shown.add(part.mount.field);
+    }
+    part.children?.forEach(visit);
+  }
+  parts.forEach(visit);
+  const missing: Data[] = [];
+  for (const [field, slot] of Object.entries(slots)) {
+    for (const { node } of slot.items) if (!children.has(node)) missing.push({ mount: { field, child: node, mode: "grip" } });
+    if (!slot.items.length && !shown.has(field)) missing.push({ mount: { field, mode: "grip" } });
+  }
+  return missing;
+}
+
 function naturalOf({ data: { style, holds }, seat, room, items }: Element): number {
   const own = pixelsOf((style?.size as { readonly width?: string } | undefined)?.width) ?? room ?? seat?.width;
   if (own !== undefined || !holds) return own ?? 0;
@@ -94,7 +119,7 @@ const { kit, whole, standard } = (() => {
   }
 
   const shells = new Map<string, Shell>();
-  function cased(sides: readonly (readonly string[])[]): Shell {
+  function cased(sides: readonly (readonly string[])[], pocket: boolean): Shell {
     const rails = sides.map(names => names.length ? RAIL : BARE), hubs = rails.map(rail => 35.5 - (RAIL - rail) / 2), [left, right] = rails.map(rail => rail + GAP);
     const layer = (inset: number, bottom: number, from: string, to: string) => gp.div().absolute().inset(inset).bottom(bottom).rounded(16 - inset).bg(linear(from, to));
     const socketed = sides.flatMap((names, side) => names.map(name => {
@@ -107,7 +132,7 @@ const { kit, whole, standard } = (() => {
       layer(0, 2, "#ffffff", "#767d80"),
       layer(1, 3.5, "#f8f9f6", "#9ca2a4").border(0.75, "#22283060"),
       layer(3, 6, "#e9eae7", "#c1c6c7").border(0.8, "#ffffff74"),
-      groove().left(rails[0]), groove().right(rails[1]),
+      ...pocket ? [] : [groove().left(rails[0]), groove().right(rails[1])],
       gp.row().relative().height(HEAD).shrink(0).gap(6.5).style({ mouse_cursor: "OpenHand", padding: { top: "9px", left: length(hubs[0] - RING), right: length(hubs[1] - RING) } }).children([
         gp.row().justifyCenter().width(2 * RING).shrink(0).style({ margin: { right: length(left - hubs[0] - RING - 6.5) } }).child(icon()),
         headed([grip()], right - hubs[1] + RING - 6.5),
@@ -140,10 +165,18 @@ const { kit, whole, standard } = (() => {
     currentCard().sizeOutputs?.();
     const { hidden } = currentCard();
     const sides = [[...Object.keys(inputs), ...groups], [...outputs, ...gone]].map((names, side) => names.filter(name => !own[side].has(name) && hidden[side].get(name) !== false && (side || !vacant.includes(name) || ends.has("input:" + name))));
-    const key = JSON.stringify([sides[0].map(name => [name, inputs[name]]), sides[1], ...hidden.map(side => [...side.keys()])]), shell = shells.get(key) ?? cased(sides);
+    const pocket = children.some(child => child.mount?.mode === "slot");
+    if (pocket) {
+      const [left, right] = sides.map(names => length(15 - GAP - (names.length ? RAIL : BARE)));
+      for (const child of children) {
+        if (child.mount?.mode !== "slot") continue;
+        child.style = addStyle(child.style ?? {}, { margin: { left, right, top: "10px" } });
+      }
+    }
+    const key = JSON.stringify([pocket, sides[0].map(name => [name, inputs[name]]), sides[1], ...hidden.map(side => [...side.keys()])]), shell = shells.get(key) ?? cased(sides, pocket);
     card.data.style = card.data.style ? addStyle({ ...shell.look }, card.data.style) : shell.look;
     shells.set(key, card.shell = shell);
-    body.built = { ...shell.body, children };
+    body.built = { ...shell.body, children: [...children, ...grips(children)] };
     card.items = [...shell.before, body, ...shell.after, ...card.items];
   }
 
@@ -185,7 +218,8 @@ const { kit, whole, standard } = (() => {
     const root = standing({}, () => face.build()), { children = [] } = root, at = children.findIndex(child => child.holds === "face"), body = children[at], { shell } = face;
     if (!shell || !body) {
       currentCard().sizeOutputs?.();
-      return { root };
+      const missing = grips([root]);
+      return { root: missing.length ? { children: [root, ...missing] } : root };
     }
     const untouched = root.style === shell.look && Object.keys(root).length === 2 && children.length === shell.before.length + 1 + shell.after.length;
     if (untouched && current().motion && !current().motion?.moving) currentCard().refresh = refresh(body);
@@ -210,7 +244,6 @@ const { kit, whole, standard } = (() => {
     } satisfies Kit),
   };
 })();
-interface Many { readonly value: unknown; readonly kind: Kind }
 function onPaper(part: Data): Data {
   const { canvas, children, style } = part, ink = "#143452";
   const strip = (look: Style): Style => {
@@ -265,8 +298,8 @@ function controlsIn(face: Data) {
   indexed.set(face, index);
   return index;
 }
-function lineIn(card: { readonly root: Data; readonly face?: Data }, port: string, many: () => Many | undefined): Surface {
-  const now = currentCard(), { value, kind } = now, face = card.face ?? card.root;
+function lineIn(card: { readonly root: Data; readonly face?: Data }, port: string): Surface {
+  const now = currentCard(), face = card.face ?? card.root;
   const { keys, found } = indexed.get(face) ?? controlsIn(face), button = keys.get(port), first = button ? undefined : found.get(port), seat = first && seats.get(first);
   const built = ({ make }: Pick<NonNullable<Element["seat"]>, "make">): Surface => {
     const { width, height, root } = make(fieldSize.width, fieldSize.height, "none");
@@ -282,14 +315,7 @@ function lineIn(card: { readonly root: Data; readonly face?: Data }, port: strin
     }
     return { width, height, root: data };
   };
-  const whole = button || !now.wired(port) || screenOf(value(port)) ? undefined : many();
-  if (!whole) return built(button ?? (seat?.lines ? seat : lineOf(port)));
-  Object.assign(now, { value: () => whole.value, kind: () => whole.kind });
-  try {
-    return built(lineOf(port));
-  } finally {
-    Object.assign(now, { value, kind });
-  }
+  return built(button ?? (seat?.lines ? seat : lineOf(port)));
 }
 function inkTrace(port: string, value: number) {
   const frame = current().motion;
@@ -325,11 +351,12 @@ function inkTrace(port: string, value: number) {
     });
   }
 }
-function printed(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain: true; readonly trace?: readonly Vector2[] } | null {
+function printed(port: string, value: unknown): Surface & { readonly plain: true; readonly trace?: readonly Vector2[] } | null {
   const own = currentCard().kind(port, true), sound = screenOf(value) === "sound" ? value as Sound : undefined;
-  const whole = sound || value && typeof value === "object" && screenOf(value) ? undefined : many(), shown = whole ? whole.value : value, shape = whole?.kind ?? own;
+  const shown = value, shape = own;
   const list = Array.isArray(shown);
-  if (!sound && !list && !isNumber(shown) && typeof shown !== "boolean" && !(typeof shown === "string" && shown.trim()) && !isColored(shown, shape)) return null;
+  const native = shown instanceof Date || shown instanceof Set || shown instanceof Map || ArrayBuffer.isView(shown);
+  if (!sound && !list && !native && !isNumber(shown) && typeof shown !== "boolean" && !(typeof shown === "string" && shown.trim()) && !isColored(shown, shape)) return null;
   const bars = list && !isColored(shown, shape) && shown.length > 4 && shown.slice(0, 20).every(isNumber) ? shown.slice(0, 20) as number[] : undefined;
   const ink = "#172237", trace = isNumber(shown) && inkTrace(port, shown);
   const width = trace ? 182 : isColored(shown, shape) || typeof shown === "boolean" ? 54 : isNumber(shown) ? 120 : 188, height = sound || trace || bars ? 48 : 34, size = trace ? 22 : 26, { unit } = members(own).find(({ type }) => type === "number") ?? {}, format = formatFor(unit), look = { key: "=" + port, y: height / 2, x: trace ? 95 : 0, width: trace ? width - 95 : width, size, color: ink };
@@ -358,9 +385,9 @@ function printed(port: string, value: unknown, many: () => Many | undefined): Su
   const root = face.size(width, height).build(undefined, undefined, 1, "=" + port);
   return { width, height, plain: true, root, ...trace && { trace: trace.map(({ x, y }): Vector2 => [x, y]) } };
 }
-function showing(port: string, value: unknown, many: () => Many | undefined): Surface & { readonly plain?: boolean } | null {
+function showing(port: string, value: unknown): Surface & { readonly plain?: boolean } | null {
   const sort = screenOf(value), sheet = { width: 270, height: 180 }, fault = sort === "texture" && media().mediaError(value as Picture);
-  if (!sort || sort === "sound") return printed(port, value, many);
+  if (!sort || sort === "sound") return printed(port, value);
   if (fault) return null;
   const drawing = sort === "drawing" ? media().sketch(value) : null, picture = sort === "mesh" ? media().model(value as Mesh) : value as Picture;
   if (drawing && !(drawing.width > 0 || drawing.height > 0)) return null;

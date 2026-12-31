@@ -809,7 +809,7 @@ mod tests {
             static meta = { name: "Scale" };
             n = 2;
             static test = 'fields n:number; in n; out scaled:number';
-            execute(given) { return given.map(({ n }) => ({ scaled: twice(n) })); }
+            execute({ n }) { return { scaled: twice(n) }; }
             display() { return gp.text(this.n); }
           }
         "#,
@@ -841,7 +841,7 @@ mod tests {
         doc.live.refresh(&[doc.graph.nodes[0].id.clone()]).unwrap();
         assert_eq!(
             doc.live.results()[&doc.graph.nodes[0].id]["scaled"],
-            json!([4])
+            json!(4)
         );
         assert!(
             library
@@ -877,7 +877,7 @@ mod tests {
             export default class {
               static meta = { name: "Triple" };
               static test = 'out n:number';
-              execute() { return [{ n: triple(10) }]; }
+              execute() { return { n: triple(10) }; }
             }
         "#
                 .into(),
@@ -903,7 +903,7 @@ mod tests {
             export default class {
               static meta = { name: "Scale" };
               static test = 'out n:number';
-              execute() { return [{ n: twice(2) }]; }
+              execute() { return { n: twice(2) }; }
             }
         "#;
         library
@@ -1036,7 +1036,7 @@ mod tests {
             export default class {
               static meta = { name: "Answer" };
               static test = 'out value:number';
-              execute() { return [{ value: answer }]; }
+              execute() { return { value: answer }; }
             }
         "#
             .into(),
@@ -1139,13 +1139,13 @@ mod tests {
                 static meta = { name: "Source" };
                 n = 0;
                 static test = 'fields n:number; in n; out value:number';
-                execute(given) { return given.map(({ n }) => ({ value: n })); }
+                execute({ n }) { return { value: n }; }
               }"#,
             r#"export default class {
                 static meta = { name: "Sink" };
                 caption = "";
                 static test = 'fields caption:string; in caption n:number; out result:number';
-                execute(given) { return given.map(({ n }) => ({ result: n })); }
+                execute({ n }) { return { result: n }; }
               }"#,
         ] {
             library
@@ -1158,7 +1158,7 @@ mod tests {
         }
         captured.apply(&mut doc, &mut library).unwrap();
         doc.live.refresh(&["b".into()]).unwrap();
-        assert_eq!(doc.live.results()["b"]["result"], json!([42]));
+        assert_eq!(doc.live.results()["b"]["result"], json!(42));
     }
 
     #[test]
@@ -1172,7 +1172,7 @@ mod tests {
             export default class {
                 n = 0;
                 static test = 'fields n:number; in n; out value:number';
-                execute(given) { return given.map(({ n }) => ({ value: work(n) })); }
+                execute({ n }) { return { value: work(n) }; }
               }"#;
         fs::write(library.join("source.ts"), source).unwrap();
         fs::write(
@@ -1187,8 +1187,8 @@ mod tests {
             paths.root.join("nodes/sink.js"),
             r#"
             export default class {
-                static test = 'in n:number; out result:number';
-                execute(given) { return given.map(({ n }) => ({ result: n ?? 7 })); }
+                static test = 'in n?:number; out result:number';
+                execute({ n }) { return { result: n ?? 7 }; }
               }"#,
         )
         .unwrap();
@@ -1204,7 +1204,7 @@ mod tests {
         assert!(entry.rejected.as_ref().unwrap().trace.contains("lost.ts"));
         assert_eq!(entry.source.as_ref(), source);
         doc.live.refresh(&["b".into()]).unwrap();
-        assert_eq!(doc.live.results()["b"]["result"], json!([7]));
+        assert_eq!(doc.live.results()["b"]["result"], json!(7));
         let captured = Workspace::capture(
             &doc.graph,
             &lib.entries,
@@ -1221,7 +1221,7 @@ mod tests {
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
         captured.apply(&mut doc, &mut lib).unwrap();
         doc.live.refresh(&["b".into()]).unwrap();
-        assert_eq!(doc.live.results()["b"]["result"], json!([42]));
+        assert_eq!(doc.live.results()["b"]["result"], json!(42));
     }
 
     #[test]
@@ -1314,7 +1314,7 @@ mod tests {
               export default class {
                 static meta = { name: "Test " + value };
                 static test = 'out n:number';
-                execute() { return [{ n: value }]; }
+                execute() { return { n: value }; }
               }
             "#,
             )
@@ -1333,7 +1333,7 @@ mod tests {
         assert!(error.contains("value"), "{error}");
         assert_eq!(fs::read_to_string(&module).unwrap(), original);
         doc.live.refresh(std::slice::from_ref(&id)).unwrap();
-        assert_eq!(doc.live.results()[&id]["n"], json!([2]));
+        assert_eq!(doc.live.results()[&id]["n"], json!(2));
         catalog
             .apply(
                 &mut doc,
@@ -1363,8 +1363,8 @@ mod tests {
             paths.root.join("nodes/sink.ts"),
             r#"
           export default class {
-            static test = 'in n:number; out value:number';
-            execute(given) { return given.map(({ n }) => ({ value: n === null ? 0 : n + 1 })); }
+            static test = 'in n?:number; out value:number';
+            execute({ n }) { return { value: n === undefined ? 0 : n + 1 }; }
           }
         "#,
         )
@@ -1381,7 +1381,7 @@ mod tests {
               static meta = { name: "Start" };
               n = 1;
               static test = 'fields n:number; in n; out n:number';
-              execute(given) { return given.map(({ n }) => ({ n })); }
+              execute({ n }) { return { n }; }
             }
         "#
             .into(),
@@ -1412,7 +1412,7 @@ mod tests {
         assert!(!lib.entries.contains_key("numbers#start"));
         workspace.apply(&mut doc, &mut lib).unwrap();
         doc.live.refresh(&["sink".into()]).unwrap();
-        assert_eq!(doc.live.results()["sink"]["value"], json!([0]));
+        assert_eq!(doc.live.results()["sink"]["value"], json!(0));
         let saved = Workspace::capture(
             &doc.graph,
             &lib.entries,
@@ -1430,6 +1430,6 @@ mod tests {
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
         saved.apply(&mut doc, &mut lib).unwrap();
         doc.live.refresh(&["sink".into()]).unwrap();
-        assert_eq!(doc.live.results()["sink"]["value"], json!([42]));
+        assert_eq!(doc.live.results()["sink"]["value"], json!(42));
     }
 }

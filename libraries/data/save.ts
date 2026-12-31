@@ -1,4 +1,4 @@
-import { all, type Address, type Picture, type Range, type Sound, type Step, type Table } from "@gemma/core";
+import { type Address, type Picture, type Range, type Sound, type Step, type Table } from "@gemma/core";
 import { asClock, plugged, filePicker, mediaIn, recordKey, soon, saver as openSaver, internal, type Saver } from "@gemma/core/internal.ts";
 import { canvas, field, plate, row } from "@gemma/ui";
 import { written } from "./formats.ts";
@@ -7,12 +7,12 @@ type Thing = "image" | "sound" | "data";
 const uses: Table<readonly Thing[]> = { png: ["image"], jpg: ["image"], exr: ["image"], mp4: ["image", "sound"], wav: ["sound"], csv: ["data"], json: ["data"] }, things: readonly Thing[] = ["image", "sound", "data"];
 const endings = Object.keys(uses), rows = [...things, "save"];
 
-const endingOf = (file: string | null) => /\.(\w+)$/.exec(file?.trim() ?? "")?.[1].toLowerCase() ?? "";
+const endingOf = (file: string | null | undefined) => /\.(\w+)$/.exec(file?.trim() ?? "")?.[1].toLowerCase() ?? "";
 const lasts = (ending: string) => ending === "mp4" || ending === "wav";
 const density = (ppi: number | null) => ppi === null ? null : Math.round(ppi);
 const named = (thing: Thing) => thing[0].toUpperCase() + thing.slice(1);
 
-const stemOf = (file: string | null) => file?.trim().replace(/\.\w+$/, "") || "take";
+const stemOf = (file: string | null | undefined) => file?.trim().replace(/\.\w+$/, "") || "take";
 
 const usual = (has: (thing: Thing) => boolean) => has("image") ? has("sound") ? "mp4" : "png" : has("sound") ? "wav" : "json";
 
@@ -23,17 +23,17 @@ interface Given extends Row<unknown> {
 }
 
 function fileOf({ file }: Given, selected: boolean) {
-  if (file?.trim() || plugged("file")) return file ?? "";
+  if (file.trim() || plugged("file")) return file;
   return `take.${selected && plugged("image") ? "mp4" : usual(plugged)}`;
 }
 
 function hindrance(given: Given, saver: Saver, file: string) {
   const ending = endingOf(file), needed = uses[ending]?.[0];
   if (saver.selected && !lasts(ending)) return "The name has to end in .mp4 or .wav.";
-  if (!given.file?.trim() && !things.some(plugged)) return "Connect a cable to Image, Sound or Data.";
+  if (!given.file.trim() && !things.some(plugged)) return "Connect a cable to Image, Sound or Data.";
   if (!file) return "Give the file a name first.";
   if (!needed) return "The name has to end in .png, .jpg, .exr, .mp4, .wav, .csv or .json.";
-  if (given[needed] == null) {
+  if (given[needed] === undefined) {
     if (!plugged(needed)) return `Connect a cable to ${named(needed)}.`;
     if (needed !== "sound" && !saver.selected) return `There is no ${needed} yet.`;
   }
@@ -60,7 +60,7 @@ function record(given: Given, saver: Saver) {
   }
   const ending = endingOf(file), media = uses[ending], audio = media.includes("sound") && plugged("sound");
   const text = media.includes("data") ? written(ending, given.data) : undefined;
-  saver.start(file, given.file?.trim() ? undefined : "file", audio);
+  saver.start(file, given.file.trim() ? undefined : "file", audio);
   if (text !== undefined) saver.text(text);
   if (media.includes("image")) {
     const paper = ending === "png" || ending === "jpg" ? { sixteen: ending === "png" && given.depth === "16 bit", ppi: density(given.ppi) } : undefined;
@@ -74,20 +74,20 @@ const width = 266, glass = width - 76, pitch = 27, height = 14 + pitch * endings
 
 type Row<T> = {
   /** The picture to save, or to film. */
-  image?: Picture | null;
+  image?: Picture;
   /** The sound to save, or to put in the film. */
-  sound?: Sound | null;
+  sound?: Sound;
   /** The rows or values to save. */
-  data?: T | readonly (T | null)[] | null;
+  data?: T;
   /** Saves when this turns on; a film or a sound records until it turns off. */
-  save?: boolean | null;
+  save?: boolean;
   /** The path of the file to write; its ending decides what is saved. */
-  file: Target | null;
+  file: Target;
 };
 
 type Result = {
   /** The path of the file, once it is written. */
-  savedFile: string | null;
+  savedFile: string;
 };
 
 export default class Save<T> {
@@ -101,34 +101,32 @@ export default class Save<T> {
     accent: "#9bd3a6",
   };
   static [internal] = { saves: true };
-  pressed = new Set<number>();
-  pending = new Set<number>();
+  private pressed = false;
+  private pending = false;
   depth: "8 bit" | "16 bit" = "8 bit";
   ppi: Range<1, 65535> & Step<1> | null = null;
   file: Target = "";
-  states: { seconds: number | null; busy: boolean; name: string | null; error: boolean }[] = [];
+  private seconds: number | null = null;
+  private busy = false;
+  private name: string | null = null;
+  private error = false;
 
-  execute(given: readonly Row<T>[]): Result[] {
-    for (const set of [this.pressed, this.pending]) for (const index of set) if (index >= given.length) set.delete(index);
-    this.states.length = given.length;
-    return given.map((row, index) => {
-      const saver = openSaver(index), state = this.states[index] ??= { seconds: null, busy: false, name: null, error: false };
-      const held = this.pressed.has(index), pending = this.pending.delete(index);
-      if (pending && !held) soon();
-      state.error = true;
-      record({ ...row, depth: this.depth, ppi: this.ppi, savePressed: held || pending }, saver);
-      state.error = false;
-      state.seconds = saver.seconds === null ? null : Math.floor(saver.seconds);
-      state.busy = saver.busy;
-      state.name = saver.name;
-      return { savedFile: saver.saved };
-    });
+  execute(row: Row<T>): Result | undefined {
+    const saver = openSaver(), { pressed, pending } = this;
+    this.pending = false;
+    if (pending && !pressed) soon();
+    this.error = true;
+    record({ ...row, depth: this.depth, ppi: this.ppi, savePressed: pressed || pending }, saver);
+    this.error = false;
+    this.seconds = saver.seconds === null ? null : Math.floor(saver.seconds);
+    this.busy = saver.busy;
+    this.name = saver.name;
+    if (saver.saved !== null) return { savedFile: saver.saved };
   }
 
-  display(given: Row<T>) {
-    const { outputs, index } = all<Save<T>>(), savedFile = outputs[index]?.savedFile;
-    const { seconds = null, busy = false, name = null, error = false } = this.states[index] ?? {};
-    const savePressed = this.pressed.has(index);
+  display(given: Partial<Row<T>>, output?: Result) {
+    const savedFile = output?.savedFile;
+    const { seconds, busy, name, error, pressed: savePressed } = this;
     const { file, save } = given, chosen = endingOf(file), wired = plugged("file"), first = usual(plugged);
     const trouble = error && (wired || !file && !things.some(plugged) || uses[chosen]?.some(plugged));
     const on = seconds !== null, down = savePressed || save === true && !on && busy;
@@ -158,10 +156,8 @@ export default class Save<T> {
       });
     });
     const key = recordKey("save", width - 34, middle, on, down, held => {
-      if (held) {
-        if (!this.pressed.has(index)) this.pending.add(index);
-        this.pressed.add(index);
-      } else this.pressed.delete(index);
+      if (held && !this.pressed) this.pending = true;
+      this.pressed = held;
     });
     rows.forEach((input, i) => panel.ports({ input, at: (i + 0.5) / rows.length }));
     if (!wired && uses[chosen]) for (const name of things) if (!uses[chosen].includes(name)) panel.hide(name);

@@ -1,4 +1,4 @@
-import { dense, type Bounds, type Gappy, type Kind, type Mesh, type Table, type Transform, type ValueOf, type Vector3 } from "@gemma/core";
+import type { Bounds, Kind, Mesh, Table, Transform, ValueOf, Vector3 } from "@gemma/core";
 import { atMost, itemOf, kindsOf, memo, mustMatch, spaces, struct, union, vector } from "@gemma/core/internal.ts";
 import { bounds } from "@gemma/graphics";
 import { about, lateMesh } from "@gemma/graphics/pass.ts";
@@ -21,11 +21,11 @@ export { isMesh };
 export type Geometry = Mesh | Listed | Lines;
 interface Placed { readonly geometry: Geometry; readonly placement: Transform; readonly material?: Material }
 export type Solid = Geometry | Placed;
-type Original = Drawing | Solid | readonly (Solid | null)[];
+type Original = Drawing | Solid | readonly Solid[];
 interface Making { broken?: boolean; extent?: Bounds | null }
 interface Copied<T> extends Making { readonly copies: T; readonly held: string }
 export const piece = struct({ position: union(vector(2), vector(3)), drawing: drawingShape }, "text piece");
-export type Drawn = Gappy<Drawing | ValueOf<typeof piece>>;
+export type Drawn = Drawing | ValueOf<typeof piece>;
 export type Drawings = readonly (Drawing | null)[];
 export const formsOf = (shape?: Kind) => kindsOf(shape).flatMap(one => one.fields ? [one] : kindsOf(itemOf(one)));
 export const isDrawn = (shape: Kind) => formsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
@@ -82,10 +82,7 @@ function flatCopies(original: Drawing, places: Seats, held: string) {
   return { copies: { layers }, extent: spanned(recipe) };
 }
 
-export const drawingsIn = memo((list: readonly (Drawn | null)[]): Drawings => list.map(item => {
-  const own = item && ("layers" in item ? item : item.drawing);
-  return own && dense(own);
-}));
+export const drawingsIn = memo((list: readonly (Drawn | null)[]): Drawings => list.map(item => item && ("layers" in item ? item : item.drawing)));
 
 function dealtCopies(originals: Drawings, places: Seats, held: string) {
   const { rows } = recipeFor(originals, null, places, () => [0, 0, 0]).laid, layers: Layer[] = [], spans: (Bounds | null)[] = [];
@@ -124,8 +121,8 @@ function tableCopies(table: Listed | Lines, places: Seats, anchor: () => Vector3
   return "links" in table ? copiedLines(table, laid, count) : copiedDots(table, laid, count);
 }
 
-function solidCopies(original: Solid | readonly (Solid | null)[], places: Seats, held: string) {
-  const list = Array.isArray(original) as boolean ? original as readonly (Solid | null)[] : [original as Solid], things = list.filter(thing => thing !== null), made: Making = {}, times = places.length;
+function solidCopies(original: Solid | readonly Solid[], places: Seats, held: string) {
+  const things = Array.isArray(original) as boolean ? original as readonly Solid[] : [original as Solid], made: Making = {}, times = places.length;
   const geometries = things.map(geometryOf), meshes = geometries.filter(isMesh), tables = geometries.filter((geometry): geometry is Listed | Lines => !isMesh(geometry));
   const count = times * meshes.reduce((sum, mesh) => sum + (recipeOf(mesh)?.count ?? 1), 0);
   atMost(count, most, "copies");
@@ -142,7 +139,7 @@ function solidCopies(original: Solid | readonly (Solid | null)[], places: Seats,
     if (!isObject(thing)) return geometry;
     const { placement, rig, ...rest } = thing as typeof thing & { readonly rig?: unknown };
     return objects.from({ ...rest, geometry });
-  }, copies = list.map(thing => thing && copy(thing));
+  }, copies = things.map(copy);
   return Object.assign(made, { copies: Array.isArray(original) ? copies : copies[0] });
 }
 

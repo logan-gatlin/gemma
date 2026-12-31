@@ -10,7 +10,7 @@ use std::{fs, path::Path, time::Duration};
 const HZ: u32 = 20;
 const HAND: &str = "export default class { static test = 'out value:unknown'; execute() {
     const tick = Math.round(performance.now() / 50);
-    return [{ value: { place: [tick, tick * tick], down: tick % 8 === 5 } }];
+    return { value: { place: [tick, tick * tick], down: tick % 8 === 5 } };
 } }";
 
 fn hand(tick: u64) -> Value {
@@ -36,7 +36,7 @@ impl Deck {
             .unwrap();
         let time =
             "export default class { at = 0; static test = 'fields at:number; in at; out at:number';
-            execute(given) { return given } }";
+            execute(row) { return row } }";
         engine.fixture("time", time).unwrap();
         let config = json!({"file": ""});
         let live = engine.live(&graph(&config, None)).unwrap();
@@ -57,7 +57,7 @@ impl Deck {
         self.live.rehearse_to(time, None).unwrap();
         self.live.refresh_at(&["tape".into()], time).unwrap();
         assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
-        self.live.results()["tape"]["value"][0].clone()
+        json!(self.live.results()["tape"])["value"].clone()
     }
 
     fn set(&mut self, key: &str, value: Value) {

@@ -1,4 +1,4 @@
-import { all, dense, gp, type Numbers, type Pull, type Handler, type Vector2, type Vector4, type View, type Step, type Range } from "@gemma/core";
+import { gp, type Numbers, type Pull, type Handler, type Vector2, type Vector4, type View, type Step, type Range } from "@gemma/core";
 import { choice, loose, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, view } from "./board.ts";
@@ -136,12 +136,12 @@ function without(config: Written, points: readonly Vector2[], i: number) {
 
 type Row = {
   /** The points the curve runs through. */
-  points: readonly (readonly [Step<10>, Step<10>] | null)[] | null;
+  points: readonly (readonly [Step<10>, Step<10>] | null)[];
 };
 
 type Result = {
   /** The curve. */
-  path: PathValue | null;
+  path: PathValue;
 };
 
 export default class Path {
@@ -163,19 +163,15 @@ export default class Path {
   ends: "Open" | "Closed" = "Open";
   square: Range<0.000001> | null = null;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ points }) => {
-      if (!points) return { path: null };
-      const { points: known, own } = present(points, this);
-      return { path: draw(own, known) };
-    });
+  execute({ points }: Row): Result {
+    const known = present(points, this);
+    return { path: draw(known.own, known.points) };
   }
 
-  display({ points: list }: Row) {
+  display({ points: list = [] }: Partial<Row>, result?: Result) {
     const { bend: mode, bends, handles, ends } = this, config = { bend: mode, bends, handles, ends };
-    const { outputs, index } = all<Path>(), result = outputs[index];
-    const wired = plugged("points"), known = present(list ?? [], config), { order, points, own } = known;
-    const selected = order.indexOf(this.selected ?? -1), together = selected < 0, path = dense(result?.path ?? null) ?? draw(own, points), contour = path.contours[0];
+    const wired = plugged("points"), known = present(list, config), { order, points, own } = known;
+    const selected = order.indexOf(this.selected ?? -1), together = selected < 0, path = result?.path ?? draw(own, points), contour = path.contours[0];
     const sheet = fitBoard(paper, boxOf(path), this.square), at = view(sheet);
     const inside = ([x, y]: Vector2) => x > -8 && x < paper.width + 8 && y > -8 && y < paper.height + 8;
     const hands = contour && own.bends[selected] !== "Sharp"

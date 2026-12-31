@@ -8,71 +8,59 @@
       "name": "Pad",
       "inputs": { "Start": null, "Pitch": null, "Filter": null },
       "outputs": { "Sound": "swelling.result" },
-      "ends": [[-480, 300], [3360, 300]],
+      "ends": [[-480, 200], [3500, 200]],
       "nodes": {
-        "root": {
-          "kind": "@gemma/math#math",
-          "at": [0, 480],
-          "values": { "op": "Hertz", "a": 45 },
-          "inputs": { "a": "in.Pitch" }
-        },
-        "ratios": {
-          "kind": "@gemma/basics#list",
-          "at": [0, 0],
-          "values": { "in0": 0.997, "in1": 1.003, "in2": 1.495, "in3": 1.501, "in4": 1.994, "in5": 2.005 }
-        },
-        "pitches": {
-          "kind": "@gemma/math#math",
-          "at": [480, 0],
-          "values": { "op": "Multiply" },
-          "inputs": { "a": "ratios.value", "b": "root.result" }
-        },
-        "tones": {
-          "kind": "tone",
-          "at": [960, 0],
-          "values": { "wave": "Saw" },
-          "inputs": { "frequency": "pitches.result" }
-        },
-        "sides": {
-          "kind": "@gemma/basics#list",
-          "at": [480, 480],
-          "values": { "in0": -0.7, "in1": 0.7, "in2": 0.5, "in3": -0.5, "in4": -0.9, "in5": 0.9 }
-        },
-        "wide": {
-          "kind": "pan",
-          "at": [1440, 0],
-          "inputs": { "sound": "tones.sound", "pan": "sides.value" }
-        },
+        "root": { "kind": "@gemma/math#math", "at": [0, 0], "values": {"op": "Hertz", "a": 45}, "inputs": {"a": "in.Pitch"} },
+        "pitch-1": { "kind": "@gemma/math#math", "at": [480, 0], "values": {"op": "Multiply", "b": 0.997}, "inputs": {"a": "root.result"} },
+        "tone-1": { "kind": "tone", "at": [960, 0], "values": {"wave": "Saw"}, "inputs": {"frequency": "pitch-1.result"} },
+        "pan-1": { "kind": "pan", "at": [1440, 0], "values": {"pan": -0.7}, "inputs": {"sound": "tone-1.sound"} },
+        "pitch-2": { "kind": "@gemma/math#math", "at": [480, 570], "values": {"op": "Multiply", "b": 1.003}, "inputs": {"a": "root.result"} },
+        "tone-2": { "kind": "tone", "at": [960, 570], "values": {"wave": "Saw"}, "inputs": {"frequency": "pitch-2.result"} },
+        "pan-2": { "kind": "pan", "at": [1440, 570], "values": {"pan": 0.7}, "inputs": {"sound": "tone-2.sound"} },
+        "pitch-3": { "kind": "@gemma/math#math", "at": [480, 1140], "values": {"op": "Multiply", "b": 1.495}, "inputs": {"a": "root.result"} },
+        "tone-3": { "kind": "tone", "at": [960, 1140], "values": {"wave": "Saw"}, "inputs": {"frequency": "pitch-3.result"} },
+        "pan-3": { "kind": "pan", "at": [1440, 1140], "values": {"pan": 0.5}, "inputs": {"sound": "tone-3.sound"} },
+        "pitch-4": { "kind": "@gemma/math#math", "at": [480, 1710], "values": {"op": "Multiply", "b": 1.501}, "inputs": {"a": "root.result"} },
+        "tone-4": { "kind": "tone", "at": [960, 1710], "values": {"wave": "Saw"}, "inputs": {"frequency": "pitch-4.result"} },
+        "pan-4": { "kind": "pan", "at": [1440, 1710], "values": {"pan": -0.5}, "inputs": {"sound": "tone-4.sound"} },
+        "pitch-5": { "kind": "@gemma/math#math", "at": [480, 2280], "values": {"op": "Multiply", "b": 1.994}, "inputs": {"a": "root.result"} },
+        "tone-5": { "kind": "tone", "at": [960, 2280], "values": {"wave": "Saw"}, "inputs": {"frequency": "pitch-5.result"} },
+        "pan-5": { "kind": "pan", "at": [1440, 2280], "values": {"pan": -0.9}, "inputs": {"sound": "tone-5.sound"} },
+        "pitch-6": { "kind": "@gemma/math#math", "at": [480, 2850], "values": {"op": "Multiply", "b": 2.005}, "inputs": {"a": "root.result"} },
+        "tone-6": { "kind": "tone", "at": [960, 2850], "values": {"wave": "Saw"}, "inputs": {"frequency": "pitch-6.result"} },
+        "pan-6": { "kind": "pan", "at": [1440, 2850], "values": {"pan": 0.9}, "inputs": {"sound": "tone-6.sound"} },
         "together": {
           "kind": "sound-mix",
-          "at": [1920, 0],
-          "values": { "faders": { "sound0": 0.2 } },
-          "inputs": { "sound0": "wide.sound" }
+          "at": [1930, 0],
+          "values": { "faders": {"sound0": 0.2, "sound1": 0.2, "sound2": 0.2, "sound3": 0.2, "sound4": 0.2, "sound5": 0.2} },
+          "inputs": {
+            "sound0": "pan-1.sound",
+            "sound1": "pan-2.sound",
+            "sound2": "pan-3.sound",
+            "sound3": "pan-4.sound",
+            "sound4": "pan-5.sound",
+            "sound5": "pan-6.sound"
+          }
         },
         "swell": {
           "kind": "@gemma/motion#envelope",
-          "at": [1440, 480],
+          "at": [1920, 1120],
           "values": { "attack": 0.8, "decay": 0.5, "sustain": 0.9, "release": 1.5 },
           "inputs": { "start": "in.Start" }
         },
         "open": {
           "kind": "@gemma/math#math",
-          "at": [1920, 480],
+          "at": [2440, 1120],
           "values": { "op": "Multiply", "b": 1100 },
           "inputs": { "a": "swell.value", "b": "in.Filter" }
         },
         "soft": {
           "kind": "sound-filter",
-          "at": [2400, 0],
+          "at": [2440, 0],
           "values": { "pass": "Low", "resonance": 0.7 },
           "inputs": { "sound": "together.mixed", "frequency": "open.result" }
         },
-        "swelling": {
-          "kind": "@gemma/math#math",
-          "at": [2880, 0],
-          "values": { "op": "Multiply" },
-          "inputs": { "a": "soft.sound", "b": "swell.value" }
-        }
+        "swelling": { "kind": "@gemma/math#math", "at": [3000, 0], "values": {"op": "Multiply"}, "inputs": {"a": "soft.sound", "b": "swell.value"} }
       }
     }
   }

@@ -5,7 +5,7 @@ import audio from "./audio.ts";
 import { LIMIT, NETWORKS, Visitors, type Turn } from "./visitors.ts";
 import type { Plate } from "./porch.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
-import type { Active, Draft, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Schemes, Shared, Shown, Spot, Step, Told, Trail, Values } from "./types.ts";
+import type { Active, Draft, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Schemes, Shared, Shown, Spot, Step, Told, Values } from "./types.ts";
 
 type News = readonly [control: string, value: unknown, trouble?: string | null];
 interface Shape { readonly buttons?: readonly (string | { readonly pressed: boolean })[]; readonly wheel?: number }
@@ -34,7 +34,7 @@ interface Surroundings extends Pick<Shared, "closing">, Pick<Given, "clocks" | "
   readonly radio: Radio;
   readonly schemes: Schemes;
   announce(id: string): void;
-  again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(index?: number): Spot | undefined; monitor(id: string): string | undefined; readonly eyes: ReturnType<Given["make"]["live"]>; trouble(address: string): string | null | undefined; useDevice(): void;
+  again(id: string): void; mode(): Mode; news(): void; note(act: () => void): void; place(): Spot | undefined; monitor(id: string): string | undefined; readonly eyes: ReturnType<Given["make"]["live"]>; trouble(address: string): string | null | undefined; useDevice(): void;
 }
 
 export default (api: Surroundings) => {
@@ -471,10 +471,10 @@ export default (api: Surroundings) => {
     requests.clear();
   }
 
-  function request(address: string, prepare?: () => ServiceCall, index = 0): ServiceReply {
+  function request(address: string, prepare?: () => ServiceCall): ServiceReply {
     const node = watch.node, draft = node?.draft, idle = { text: null, waiting: false, error: null };
     if (!node || !draft || api.inputs || draft.film || node.clock?.look !== undefined || api.mode() !== "live") return idle;
-    const { id } = node, spot = here(index), item = JSON.stringify(spot), old = requests.get(item), current = old?.address === address ? old : undefined;
+    const { id } = node, spot = here(), item = JSON.stringify(spot), old = requests.get(item), current = old?.address === address ? old : undefined;
     (draft.requests ??= new Map()).set(item, address);
     const sending = draft.ticking && prepare && (playing || draft.play !== undefined);
     if (current && !sending) return current;
@@ -765,8 +765,8 @@ export default (api: Surroundings) => {
 
   const isOpen = ({ name, open }: Goal) => !name.startsWith(SCREEN) || !!open;
 
-  function release(prefix: Spot, stays?: (item: unknown) => boolean) {
-    const gone = (spot: Spot) => under(spot, prefix) && !(stays && (spot.length === prefix.length || stays(spot[prefix.length])));
+  function release(prefix: Spot) {
+    const gone = (spot: Spot) => under(spot, prefix);
     samples.release(gone);
     radio.forget(gone);
     radio.release(gone, changed);
@@ -776,11 +776,6 @@ export default (api: Surroundings) => {
   function lost(spot: Spot, fault?: string, mode = api.mode()) {
     if (mode === "exact") radio.fail(spot, fault);
     release(spot);
-  }
-
-  function stay(prefix: Spot, count: number, ids: ArrayLike<unknown> | null) {
-    const all = ids && new Set(Array.from(ids));
-    release(prefix, item => all ? all.has(item) : Number(item) < count);
   }
 
   function notes(id: string) {
@@ -862,11 +857,7 @@ export default (api: Surroundings) => {
     taken.set(path, { name, ids: ids.add(id) });
   }
 
-  const here = (items?: Trail | number): Spot => {
-    if (typeof items === "number") return place(items) ?? [watch.node?.id ?? "", items];
-    const [id = watch.node?.id ?? "", ...trail] = place() ?? [];
-    return [id, ...items ?? trail];
-  };
+  const here = (): Spot => place() ?? [watch.node?.id ?? ""];
 
   function keep(name: string, value?: unknown) {
     const source = labelled(name);
@@ -1172,7 +1163,7 @@ export default (api: Surroundings) => {
     turned = undefined;
   }
 
-  function write(address: string, value: unknown, index?: number) {
+  function write(address: string, value: unknown) {
     if (!watch.node?.draft) fail("write", "only execute can write");
     const mode = api.mode(), goal = parse(address, watch.node.id, "write", mode);
     if (!goal) return false;
@@ -1185,23 +1176,20 @@ export default (api: Surroundings) => {
     }
     const cargo = mode === "rehearsal" ? null : cast(source, value);
     if (sight(source) && mode === "live") useDevice();
-    return put(here(index), source, cargo, more, mode, watch.node.draft.errand);
+    return put(here(), source, cargo, more, mode, watch.node.draft.errand);
   }
 
   const outside: Outside = {
-    read: read as Outside["read"], keep: keep as Outside["keep"], download, fits, saw, within: (_, __, work) => work(),
-    speaker(device, block, index) {
+    read: read as Outside["read"], keep: keep as Outside["keep"], download, fits, saw,
+    speaker(device, block) {
       if (!watch.node?.draft) fail("Speaker", "only execute can play sound");
       const mode = api.mode(), source = api.schemes.speaker(device, watch.node.id, mode);
-      put(here(index), source, mode === "rehearsal" ? null : cast(source, block), true, mode, watch.node.draft.errand);
+      put(here(), source, mode === "rehearsal" ? null : cast(source, block), true, mode, watch.node.draft.errand);
     },
-    write: (address, value) => write(address, value),
-    stays(items, count, ids) {
-      const spot = here(items);
-      if (known.has(spot[0])) stay(spot, count, ids);
-    },
-    lost(items, fault) {
-      const spot = here(items);
+    write,
+    releaseChild(id) { if (known.has(id)) lost([id]); },
+    lost(fault) {
+      const spot = here();
       if (known.has(spot[0])) lost(spot, fault);
     },
   };
@@ -1227,7 +1215,7 @@ export default (api: Surroundings) => {
       const { name } = parse(device, watch.node?.id ?? "", "read");
       return name.startsWith("midi:") ? open({ name: name.replace(/^midi:/, "clock:"), kind: "list" }) : null;
     },
-    sendLights: (index: number, messages: readonly Uint8Array[] | null) => write("lights:", messages, index),
+    sendLights: (messages: readonly Uint8Array[] | null) => write("lights:", messages),
     lightLevels: (protocol: string, universe: number) => open({ name: `lights:${protocol}:${universe}`, kind: "list" }),
     clockFor, connection: (address: string) => entries.get(address)?.connection ?? 0,
     density: () => density, outside, radio, samples, mode: api.mode, request, cancelRequests,

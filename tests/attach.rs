@@ -52,7 +52,7 @@ const TOOLS: &str = r#"
     }, 0), 0);
     const attach = (faces, art, pin, { angle = 0, scale = 1 } = {}) =>
         pieces(faces, spread(faces, [art].flat(), locate(faces, pin), { angle, scale }));
-    export default class { static test = 'out result:unknown'; execute() { return [{ result: (() => { CODE })() }]; } };"#;
+    export default class { static test = 'out result:unknown'; execute() { return { result: (() => { CODE })() }; } };"#;
 
 fn library(code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
@@ -63,7 +63,7 @@ fn library(code: &str) -> Value {
         .replace("CODE", code);
     engine.fixture("probe", source).unwrap();
     let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"][0].clone()
+    engine.execute("probe", &none, &none).unwrap()["result"].clone()
 }
 
 #[test]

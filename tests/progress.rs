@@ -10,7 +10,7 @@ fn check_at(live: &mut LiveGraph, graph: &Graph, at: u64, expected: f64) {
     live.refresh_at(&["p".into()], Duration::from_millis(at))
         .unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
-    let progress = live.results()["p"]["progress"][0].as_f64().unwrap();
+    let progress = live.results()["p"]["progress"].as_f64().unwrap();
     assert!((progress - expected).abs() < 1e-9, "at {at}: {progress}");
 }
 

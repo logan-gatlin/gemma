@@ -1,8 +1,8 @@
-import { all, dense, rgba, type Degrees, type Kind, type Mesh, type Range, type Several, type Span, type Step, type Unit, type Vector2, type Vector3 } from "@gemma/core";
+import { rgba, type Degrees, type Kind, type Mesh, type Range, type Several, type Span, type Step, type Unit, type Vector2, type Vector3 } from "@gemma/core";
 import { column, field, plate, readout, row, words } from "@gemma/ui";
 import { nodeError, plugged, plural } from "@gemma/core/internal.ts";
 import { ellipse, polygon } from "@gemma/graphics";
-import { stacked, type Drawing } from "@gemma/graphics/drawing.ts";
+import type { Drawing } from "@gemma/graphics/drawing.ts";
 import { locate, pieces, spread, type Faces, type Pieces } from "./attachment.ts";
 import { mat } from "./net-view.ts";
 import { home } from "./orbit.ts";
@@ -33,26 +33,26 @@ function covered(faces: Faces | undefined, pieces: Pieces | null | undefined) {
 
 type Row = {
   /** The mesh to wrap. */
-  mesh: Mesh<{ position: Kind<Vector3>, normal: Kind<Vector3>, uv: Kind<Vector2>, face: Kind<number> }> | null;
+  mesh: Mesh<{ position: Kind<Vector3>, normal: Kind<Vector3>, uv: Kind<Vector2>, face: Kind<number> }>;
   /** A drawing to stick on, from back to front. */
-  drawing: Several<readonly (Drawing | null)[] | null>;
+  drawing: Several<Drawing | readonly Drawing[] | undefined>;
   /** Which face the drawing is centered on, by its number. */
-  face: Step<1> | null;
+  face: Step<1>;
   /** How far across the face its middle lies, from 0 to 1. */
-  across: Unit<"%"> & Span<0, 1> | null;
+  across: Unit<"%"> & Span<0, 1>;
   /** How far up the face its middle lies, from 0 to 1. */
-  up: Unit<"%"> & Span<0, 1> | null;
+  up: Unit<"%"> & Span<0, 1>;
   /** How far the drawing is turned, in degrees. */
-  rotation: Degrees | null;
+  rotation: Degrees;
   /** How large the drawing is, where 1 is unchanged. */
-  scale: Range<0.001> & Step<0.01> | null;
+  scale: Range<0.001> & Step<0.01>;
 };
 
 type Result = {
   /** The part of the drawing on each face. */
-  drawingPieces: Pieces | null;
+  drawingPieces: Pieces;
   /** The mesh unfolded flat with the drawing on it. */
-  flatNet: Drawing | null;
+  flatNet: Drawing;
 };
 
 export default class WrapDrawing {
@@ -73,30 +73,25 @@ export default class WrapDrawing {
   up: Unit<"%"> & Span<0, 1> = 0.5;
   rotation: Degrees = 0;
   scale: Range<0.001> & Step<0.01> = 1;
-  execute(given: readonly Row[]): Result[] {
-    const { sheet } = this;
-    return given.map(({ mesh, face, across, up, rotation, scale, drawing }) => {
-      if (!mesh || face === null || across === null || up === null || rotation === null || scale === null) return { drawingPieces: null, flatNet: null };
-      return wrapped(mesh.faces ?? [], face, across, up, rotation, 1 / scale, sheet, ...dense(stacked(drawing)));
-    });
+  execute({ mesh, face, across, up, rotation, scale, drawing }: Row): Result {
+    return wrapped(mesh.faces ?? [], face, across, up, rotation, 1 / scale, this.sheet, ...drawing.flat().filter(item => !!item));
   }
 
-  display({ mesh: given, face, across: u, up: v, rotation, scale, drawing }: Row) {
+  display({ mesh: given, face, across: u, up: v, rotation, scale, drawing = [] }: Partial<Row>, result?: Result) {
     const { sheet } = this;
-    const { outputs, index } = all<WrapDrawing>(), shown = outputs[index];
     const preview = !plugged("mesh"), mesh = preview ? previewBox() : given, faces = mesh?.faces ?? [], unit = 1 / (scale ?? 1);
     const spot = mesh && locate(faces, { face, u, v });
-    let drawingPieces = dense(shown?.drawingPieces ?? null), flatNet = dense(shown?.flatNet ?? null), error = nodeError();
-    if (preview && mesh && face !== null && u !== null && v !== null && rotation !== null && scale !== null) {
+    let drawingPieces = result?.drawingPieces ?? null, flatNet = result?.flatNet ?? null, error = nodeError();
+    if (preview && mesh && face !== undefined && u !== undefined && v !== undefined && rotation !== undefined && scale !== undefined) {
       try {
-        const drawings = dense(stacked(drawing));
+        const drawings = drawing.flat().filter(item => !!item);
         ({ drawingPieces, flatNet } = wrapped(faces, face, u, v, rotation, unit, sheet, ...drawings.length ? drawings : [sticker]));
       } catch (fault) { error = String(fault); }
     }
     const inputs = ["mesh", ...drawing.map((_, i) => "drawing" + i), "drawing"], height = Math.max(low, 47 * inputs.length);
     const board = solid(this, { preview, mesh, chosen: spot?.face, height, pieces: drawingPieces });
     inputs.forEach((input, i) => board.ports({ input, at: (20 + 47 * i) / height }));
-    const size = shown?.flatNet && faces.length ? unfold(faces).size.map(n => words(n * unit)).join(" × ") + " px" : null;
+    const size = result?.flatNet && faces.length ? unfold(faces).size.map(n => words(n * unit)).join(" × ") + " px" : null;
     return plate(row(
       column(
         board, field("face"), field("across"), field("up"), field("rotation", { step: 1 }), field("scale"),

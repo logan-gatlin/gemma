@@ -1,4 +1,4 @@
-import { type Picture, all, warn, type Range, type Step } from "@gemma/core";
+import { type Picture, warn, type Range, type Step } from "@gemma/core";
 import { clamp, memo } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { foresee } from "./foresee.ts";
@@ -70,16 +70,14 @@ const against = memo((reference: Picture) => {
   });
 });
 
-const misses = new WeakMap<Align, Set<number>[]>();
-
 type Row = {
   /** Photos of the same size with overlapping detail. */
-  images: readonly (Picture | null)[] | null;
+  images: readonly Picture[];
 };
 
 type Result = {
   /** Photos in order, with missing edges clear and unmatched frames left unchanged. */
-  images: readonly (Picture | null)[] | null;
+  images: readonly Picture[];
 };
 
 export default class Align {
@@ -94,33 +92,32 @@ export default class Align {
   reference: Range<0> & Step<1> = 0;
   inspect: Range<0, 1> = 0;
 
-  execute(rows: readonly Row[]): Result[] {
+  private missed = new Set<number>();
+
+  execute({ images }: Row): Result {
     foresee(() => [reduce]);
     foreseePass(() => [warp]);
-    const faults: Set<number>[] = [];
-    misses.set(this, faults);
+    this.missed.clear();
     const reference = round(this.reference);
-    return rows.map(({ images }, index) => {
-      if (!images?.length) return { images };
-      const anchor = images[reference];
-      if (!anchor) throw "Choose an existing picture as the reference, counting from 0";
-      const missed: number[] = [], match = against(anchor);
-      const aligned = images.map((image, i) => {
-        const found = image && match(image);
-        if (!found) missed.push(i);
-        return found ?? image;
-      });
-      if (missed.length) {
-        faults[index] = new Set(missed);
-        warn("Could not align " + missed.join(", ") + ". Left unchanged");
-      }
-      return { images: aligned };
+    if (!images.length) return { images };
+    const anchor = images[reference];
+    if (!anchor) throw "Choose an existing picture as the reference, counting from 0";
+    const missed: number[] = [], match = against(anchor);
+    const aligned = images.map((image, i) => {
+      const found = match(image);
+      if (!found) missed.push(i);
+      return found ?? image;
     });
+    if (missed.length) {
+      this.missed = new Set(missed);
+      warn("Could not align " + missed.join(", ") + ". Left unchanged");
+    }
+    return { images: aligned };
   }
 
-  display() {
-    const { outputs, index } = all<Align>(), images = outputs[index]?.images;
-    const missed = misses.get(this)?.[index];
+  display(_row: Partial<Row>, result?: Result) {
+    const images = result?.images;
+    const missed = this.missed;
     const count = images?.length ?? 0, i = clamp(floor(this.inspect * count), 0, count - 1);
     const view = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");

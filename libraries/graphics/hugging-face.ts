@@ -1,5 +1,5 @@
-import { all, signal, warn, type Handler, type Percent, type Picture, type Seconds, type Sets, type Sound, type Vector2 } from "@gemma/core";
-import { internal, keysOf, kindOf, plugged, reported, runOnPress } from "@gemma/core/internal.ts";
+import { signal, type Handler, type Percent, type Picture, type Seconds, type Sets, type Sound, type Vector2 } from "@gemma/core";
+import { internal, kindOf, plugged, reported, runOnPress } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
 import { licence, listens, nameOf, sounds, sources, speech, tasks, type Revision, type Task } from "./hub.ts";
 import { run, tooLarge, type Given, type Seen } from "./hub-run.ts";
@@ -12,46 +12,43 @@ const web = "Runs locally  ·  Unavailable in web exports";
 const match = "zero-shot-image-classification";
 export type Row = {
   /** The picture for the model to look at. */
-  image: Picture | null;
+  image: Picture | undefined;
   /** The sound for the model to listen to. */
-  sound: Sound | null;
+  sound: Sound | undefined;
   /** Words or phrases to compare with the picture, separated by commas or supplied as a list. */
-  words: readonly (string | null)[] | null;
+  words: readonly string[] | undefined;
 };
 
 type Result = {
   /** The transcript so far, with the last phrase still open to change. */
-  text: string | null;
+  text: string | undefined;
   /** The words or phrases in order, one per time range. */
-  pieces: readonly string[] | null;
+  pieces: readonly string[] | undefined;
   /** When each piece starts, in seconds from the start of the project. */
-  starts: readonly Seconds[] | null;
+  starts: readonly Seconds[] | undefined;
   /** When each piece ends, in seconds from the start of the project. */
-  ends: readonly Seconds[] | null;
+  ends: readonly Seconds[] | undefined;
   /** Relative depth with near parts white and far parts black. */
-  depth: Picture | null;
+  depth: Picture | undefined;
   /** The foreground in white on a black background. */
-  mask: Picture | null;
+  mask: Picture | undefined;
   /** The picture at the model’s higher resolution. */
-  enlarged: Picture | null;
+  enlarged: Picture | undefined;
   /** The matches in order of confidence, or in the order of the words you gave. */
-  names: readonly string[] | null;
+  names: readonly string[] | undefined;
   /** How sure the model is of each name, from 0 to 1. */
-  scores: readonly Percent[] | null;
+  scores: readonly Percent[] | undefined;
   /** The centers in pixels right of and above the middle of the picture. */
-  positions: readonly Vector2[] | null;
+  positions: readonly Vector2[] | undefined;
   /** How wide each box is, in pixels. */
-  widths: readonly number[] | null;
+  widths: readonly number[] | undefined;
   /** How tall each box is, in pixels. */
-  heights: readonly number[] | null;
+  heights: readonly number[] | undefined;
   /** The original picture these boxes belong to, without any marks. */
-  picture: Picture | null;
+  picture: Picture | undefined;
 };
 
-const empty: Result = {
-  text: null, pieces: null, starts: null, ends: null, depth: null, mask: null, enlarged: null,
-  names: null, scores: null, positions: null, widths: null, heights: null, picture: null,
-};
+const outputs: (keyof Result)[] = ["text", "pieces", "starts", "ends", "depth", "mask", "enlarged", "names", "scores", "positions", "widths", "heights", "picture"];
 
 function ports(task?: string): (keyof Result)[] {
   if (!task) return [];
@@ -160,7 +157,7 @@ export function face({ model, revision, image, words, sound }: Given, last: Seen
   }).ports({ input: audio ? "sound" : "image" });
   const sockets = ports(revision?.task);
   view.hide(audio ? "image" : "sound");
-  for (const name of keysOf(empty)) if (!sockets.includes(name)) view.hide(name);
+  for (const name of outputs) if (!sockets.includes(name)) view.hide(name);
   const screen = sockets.reduce((box, output, i) => box.ports({ output, label: output === "picture" ? "Original" : undefined, at: (i + 0.5) / sockets.length }), view);
   if (revision?.task !== match) return plate(field, screen.hide("words"));
   const wired = plugged("words");
@@ -186,8 +183,7 @@ export default class HuggingFace {
   words = ["cat", "person", "blue sky"];
   model = "";
   revision: Revision | null = null;
-  protected history: Seen[] = [];
-  private batch = 0;
+  protected history: Seen = {};
 
   protected selected() {
     return this.revision;
@@ -197,24 +193,18 @@ export default class HuggingFace {
     return run(given, prior);
   }
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    const { model, history } = this, revision = this.selected(), task = revision?.task, keys = ports(task);
-    const batch = ++this.batch, active = signal();
-    const answers = await Promise.allSettled(given.map(({ sound, image, words }, i) => {
-      const input = listens(task) ? { sound } : { image, ...task === match && { words } };
-      return this.infer({ ...input, model, revision }, history[i] ?? {});
-    }));
-    if (active.aborted || batch !== this.batch) return [];
-    this.history = answers.map((answer, i) => {
-      const seen = answer.status === "fulfilled" ? { ...history[i], ...answer.value, model, revision }
-        : { model, revision, error: String(answer.reason) };
-      if (seen.error) warn(`Item ${i + 1}: ${seen.error}`);
-      return seen;
-    });
-    return this.history.map(seen => ({ ...empty, ...Object.fromEntries(keys.map(key => [key, seen[key] ?? null])) }));
+  async execute({ sound, image, words }: Row): Promise<Result | undefined> {
+    const { model, history } = this, revision = this.selected(), task = revision?.task;
+    const active = signal(), input = listens(task) ? { sound } : { image, ...task === match && { words } };
+    const next = await this.infer({ ...input, model, revision }, history);
+    if (active.aborted) return;
+    const seen = this.history = { ...history, ...next, model, revision };
+    if (seen.error) throw seen.error;
+    const entries = ports(task).flatMap(key => seen[key] == null ? [] : [[key, seen[key]]]);
+    if (entries.length) return Object.fromEntries(entries) as Result;
   }
 
-  display(given: Row) {
-    return face({ ...given, model: this.model, revision: this.selected() }, { ...this.history[all<HuggingFace>().index], ...reported() });
+  display(given: Partial<Row>) {
+    return face({ ...given, model: this.model, revision: this.selected() }, { ...this.history, ...reported() });
   }
 }

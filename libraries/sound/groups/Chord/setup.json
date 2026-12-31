@@ -8,67 +8,49 @@
       "name": "Chord",
       "inputs": { "Start": null, "Pitch": null, "Third": null },
       "outputs": { "Sound": "struck.result" },
-      "ends": [[-480, 300], [2880, 300]],
+      "ends": [[-480, 200], [3500, 200]],
       "nodes": {
-        "semitone": {
-          "kind": "@gemma/basics#number",
-          "at": [0, 0],
-          "values": { "value": 1.05946 }
-        },
-        "steps": {
-          "kind": "@gemma/basics#vector",
-          "at": [0, 480],
-          "values": { "in0": 0, "in1": 4, "in2": 7, "in3": 12 },
-          "inputs": { "in1": "in.Third" }
-        },
-        "ratios": {
+        "root": { "kind": "@gemma/math#math", "at": [0, 0], "values": {"op": "Hertz", "a": 57}, "inputs": {"a": "in.Pitch"} },
+        "semitone": { "kind": "@gemma/basics#number", "at": [0, 620], "values": {"value": 1.05946} },
+        "tone-1": { "kind": "tone", "at": [1440, 0], "values": {"wave": "Triangle"}, "inputs": {"frequency": "root.result"} },
+        "ratio-2": {
           "kind": "@gemma/math#math",
-          "at": [480, 0],
-          "values": { "op": "Power" },
-          "inputs": { "a": "semitone.value", "b": "steps.value" }
+          "at": [480, 570],
+          "values": { "op": "Power", "b": 4 },
+          "inputs": { "a": "semitone.value", "b": "in.Third" }
         },
-        "root": {
+        "pitch-2": { "kind": "@gemma/math#math", "at": [960, 570], "values": {"op": "Multiply"}, "inputs": {"a": "root.result", "b": "ratio-2.result"} },
+        "tone-2": { "kind": "tone", "at": [1440, 570], "values": {"wave": "Triangle"}, "inputs": {"frequency": "pitch-2.result"} },
+        "ratio-3": { "kind": "@gemma/math#math", "at": [480, 1140], "values": {"op": "Power", "b": 7}, "inputs": {"a": "semitone.value"} },
+        "pitch-3": {
           "kind": "@gemma/math#math",
-          "at": [480, 480],
-          "values": { "op": "Hertz", "a": 57 },
-          "inputs": { "a": "in.Pitch" }
-        },
-        "pitches": {
-          "kind": "@gemma/math#math",
-          "at": [960, 0],
+          "at": [960, 1140],
           "values": { "op": "Multiply" },
-          "inputs": { "a": "ratios.result", "b": "root.result" }
+          "inputs": { "a": "root.result", "b": "ratio-3.result" }
         },
-        "tones": {
-          "kind": "tone",
-          "at": [1440, 0],
-          "values": { "wave": "Triangle" },
-          "inputs": { "frequency": "pitches.result" }
+        "tone-3": { "kind": "tone", "at": [1440, 1140], "values": {"wave": "Triangle"}, "inputs": {"frequency": "pitch-3.result"} },
+        "ratio-4": { "kind": "@gemma/math#math", "at": [480, 1710], "values": {"op": "Power", "b": 12}, "inputs": {"a": "semitone.value"} },
+        "pitch-4": {
+          "kind": "@gemma/math#math",
+          "at": [960, 1710],
+          "values": { "op": "Multiply" },
+          "inputs": { "a": "root.result", "b": "ratio-4.result" }
         },
+        "tone-4": { "kind": "tone", "at": [1440, 1710], "values": {"wave": "Triangle"}, "inputs": {"frequency": "pitch-4.result"} },
         "together": {
           "kind": "sound-mix",
-          "at": [1920, 0],
-          "values": { "faders": { "sound0": 0.35 } },
-          "inputs": { "sound0": "tones.sound" }
+          "at": [1930, 0],
+          "values": { "faders": {"sound0": 0.35, "sound1": 0.35, "sound2": 0.35, "sound3": 0.35} },
+          "inputs": { "sound0": "tone-1.sound", "sound1": "tone-2.sound", "sound2": "tone-3.sound", "sound3": "tone-4.sound" }
         },
         "strike": {
           "kind": "@gemma/motion#envelope",
-          "at": [1440, 480],
+          "at": [1920, 900],
           "values": { "attack": 0.005, "decay": 1.2, "sustain": 0.35, "release": 0.35 },
           "inputs": { "start": "in.Start" }
         },
-        "fade": {
-          "kind": "@gemma/math#math",
-          "at": [1920, 480],
-          "values": { "op": "Power", "b": 2 },
-          "inputs": { "a": "strike.value" }
-        },
-        "struck": {
-          "kind": "@gemma/math#math",
-          "at": [2400, 0],
-          "values": { "op": "Multiply" },
-          "inputs": { "a": "together.mixed", "b": "fade.result" }
-        }
+        "fade": { "kind": "@gemma/math#math", "at": [2440, 900], "values": {"op": "Power", "b": 2}, "inputs": {"a": "strike.value"} },
+        "struck": { "kind": "@gemma/math#math", "at": [2940, 0], "values": {"op": "Multiply"}, "inputs": {"a": "together.mixed", "b": "fade.result"} }
       }
     }
   }

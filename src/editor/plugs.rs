@@ -25,28 +25,21 @@ pub struct Whole {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Fit {
     Same,
-    Gathers,
     Form,
-    Each,
     Bends,
     Any,
     Turns,
-    Could,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Grade {
     Same,
-    Gathers,
     Any,
-    Each,
     SideSame,
-    SideGathers,
     Form,
     Bends,
     Side,
     Turns,
-    Could,
 }
 
 const MOST: usize = 5;
@@ -67,29 +60,21 @@ impl Grade {
     fn new(fit: Fit, side: bool) -> Self {
         match (fit, side) {
             (Fit::Same, false) => Self::Same,
-            (Fit::Gathers, false) => Self::Gathers,
             (Fit::Form, false) => Self::Form,
             (Fit::Any, false) => Self::Any,
-            (Fit::Each, false) => Self::Each,
             (Fit::Same, true) => Self::SideSame,
-            (Fit::Gathers, true) => Self::SideGathers,
             (Fit::Bends, false) => Self::Bends,
             (Fit::Turns, _) => Self::Turns,
-            (Fit::Could, _) => Self::Could,
             (_, true) => Self::Side,
         }
     }
 
     pub fn sure(self) -> bool {
-        matches!(self, Self::Same | Self::Gathers)
+        matches!(self, Self::Same)
     }
 
     pub fn likely(self) -> bool {
-        self.sure()
-            || matches!(
-                self,
-                Self::Form | Self::Each | Self::SideSame | Self::SideGathers
-            )
+        self.sure() || matches!(self, Self::Form | Self::SideSame)
     }
 }
 
@@ -117,7 +102,7 @@ fn members(shape: &Shape) -> Vec<&Shape> {
     match shape {
         Shape::Union { union } => union.iter().flat_map(members).collect(),
         Shape::Optional { optional } => members(optional),
-        &Shape::NULL => vec![],
+        Shape::Undefined => vec![],
         _ => vec![shape],
     }
 }
@@ -133,10 +118,6 @@ fn media(shape: &Shape) -> bool {
 fn is_bare(shape: &Shape) -> bool {
     use Shape::{Address, Boolean, Literal, Number, String};
     matches!(shape, Address | Boolean | Literal { .. } | Number | String)
-}
-
-fn is_vector(shape: &Shape) -> bool {
-    matches!(shape, Shape::Vector { .. })
 }
 
 fn is_thing(shape: &Shape) -> bool {
@@ -244,33 +225,16 @@ fn place_in(wanted: &Shape, given: &Shape) -> usize {
     place.unwrap_or(usize::MAX)
 }
 
-fn has_rows(shape: &Shape) -> bool {
-    let gaps =
-        |item: &Shape| matches!(item, Shape::Union { union } if union.contains(&Shape::NULL));
-    members(shape).into_iter().filter_map(Shape::item).any(gaps)
-}
-
 pub fn seats(wanted: &Shape, given: &Shape) -> bool {
-    matches!(fit(wanted, given), Some(Fit::Same | Fit::Gathers))
+    matches!(fit(wanted, given), Some(Fit::Same))
 }
 
 fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
     if !wanted.takes(given) {
-        return wanted.connects(given).then_some(Fit::Could);
+        return None;
     }
     if wanted.rewrites(given) {
         return Some(Fit::Turns);
-    }
-    let gathers = || {
-        let mut lists = members(wanted).into_iter().filter_map(Shape::item);
-        lists.any(|item| related(item, given))
-            && (!members(given).into_iter().all(is_vector) || place_in(wanted, given) == 0)
-    };
-    let lone = !given.is_list() && !vague(given);
-    let mut kinds = members(wanted).into_iter();
-    let lists = |kind: &Shape| kind.item().is_some() || is_vector(kind) && !related(kind, given);
-    if lone && vague(wanted) && kinds.all(lists) {
-        return Some(Fit::Bends);
     }
     let named = !vague(given) && (!vague(wanted) || given.item().is_some());
     Some(if named && related(wanted, given) {
@@ -279,10 +243,6 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
         Fit::Form
     } else if vague(wanted) || vague(given) {
         Fit::Any
-    } else if gathers() {
-        Fit::Gathers
-    } else if given.item().is_some_and(|item| related(wanted, item)) {
-        Fit::Each
     } else {
         Fit::Bends
     })
@@ -434,10 +394,7 @@ impl Want {
         let rich = |given: &Shape| {
             let kinds = members(given);
             kinds.into_iter().any(|kind| !bare(kind))
-                && !matches!(
-                    fit(wanted, given),
-                    None | Some(Fit::Bends | Fit::Each | Fit::Turns)
-                )
+                && !matches!(fit(wanted, given), None | Some(Fit::Bends | Fit::Turns))
         };
         members(wanted).into_iter().any(more) && !spec.outputs.values().any(rich)
     }
@@ -455,18 +412,13 @@ impl Want {
         let bare = members(&self.shape).into_iter().all(is_bare);
         let namesake = self.is_namesake(&spec.name(!self.input, port), row);
         let grade = match grade {
-            Grade::SideSame | Grade::SideGathers if bare && row > 0 => Grade::Side,
+            Grade::SideSame if bare && row > 0 => Grade::Side,
             _ => grade,
         };
         let rows = spec.groups.values().map(|group| &group.shape);
         let mut inputs = spec.inputs.values().chain(rows);
         if self.input {
             let given = spec.outputs.get(port)?;
-            let class = match grade {
-                Grade::Gathers if has_rows(&self.shape) => Grade::Same,
-                Grade::SideGathers if has_rows(&self.shape) => Grade::SideSame,
-                _ => grade,
-            };
             let place = place_in(&self.shape, given);
             let things = members(&self.shape).into_iter().any(is_thing);
             if things && place > 0 && leaves(given).into_iter().all(is_bare) {
@@ -474,7 +426,7 @@ impl Want {
             }
             let near = Near {
                 strange: grade == Grade::Turns || !knows(&self.shape, given),
-                class: if namesake { 0 } else { 1 + class as usize },
+                class: if namesake { 0 } else { 1 + grade as usize },
                 late: media(given) && inputs.any(|input| related(input, given)),
                 place,
                 dull: false,
@@ -488,25 +440,19 @@ impl Want {
             _ => place_in(wanted, &self.shape),
         };
         let subject = row == 0 && needs(spec).next().is_none();
-        let plain = leaves(wanted).first().is_some_and(|kind| is_bare(kind));
         let class = match grade {
             _ if namesake => 0,
             Grade::Same if place == 0 => 1,
-            Grade::Gathers if place == 0 && has_rows(wanted) && !plain => 1,
-            Grade::Each if place == 0 && !subject => 1,
-            Grade::Each | Grade::SideSame if place == 0 && subject => 2,
+            Grade::SideSame if place == 0 && subject => 2,
             Grade::SideSame if place == 0 => 3,
             Grade::Same => 4,
             _ => 5 + grade as usize,
         };
-        let one = self.shape.item().unwrap_or(&self.shape);
-        let flat = is_vector(one) && !wanted.accepts(&self.shape) && !wanted.accepts(one);
         let first = spec.outputs.values().next();
         let near = Near {
-            strange: flat || grade == Grade::Turns || !knows(wanted, &self.shape),
+            strange: grade == Grade::Turns || !knows(wanted, &self.shape),
             class,
-            late: (grade.sure() || grade == Grade::Each)
-                && needs(spec).any(|name| name != port && !self.fills(spec, name)),
+            late: grade.sure() && needs(spec).any(|name| name != port && !self.fills(spec, name)),
             place,
             dull: !first.is_some_and(|shape| media(shape) || is_thing(shape)),
         };
@@ -521,7 +467,7 @@ impl Want {
     pub fn suits(&self, given: &Shape) -> bool {
         !matches!(
             fit(&self.shape, given),
-            None | Some(Fit::Bends | Fit::Each | Fit::Turns)
+            None | Some(Fit::Bends | Fit::Turns)
         )
     }
 
@@ -558,10 +504,7 @@ impl Want {
         let mut steps = self.steps(other, nodes).into_iter();
         let (place, kind, spec) = steps.next()?;
         let (_, near) = given.near(spec)?;
-        let names = |grade| {
-            use Grade::{Gathers, Same, SideGathers, SideSame};
-            matches!(grade, Same | Gathers | SideSame | SideGathers)
-        };
+        let names = |grade| matches!(grade, Grade::Same | Grade::SideSame);
         let main = wanted
             .seats(spec)
             .first()
@@ -642,11 +585,9 @@ impl Want {
         };
         let exits = spec.outputs.keys().zip(spec.fed(port, given));
         let exits = exits.filter(|(port, _)| !spec.covers(false, port));
-        let exits = exits.filter(|(_, given)| on.connects(given));
+        let exits = exits.filter(|(_, given)| on.takes(given));
         let exits = exits.map(|(_, given)| {
-            if !on.takes(&given) {
-                Fit::Could
-            } else if on.rewrites(&given) {
+            if on.rewrites(&given) {
                 Fit::Turns
             } else if vague(on) || vague(&given) {
                 Fit::Any
@@ -704,17 +645,16 @@ impl Want {
                     Some(needy) => role != Role::Required && row > needy,
                     None => role != Role::Optional || !self.is_media(),
                 };
-                let subject = needy.is_none() && row == 0;
                 let other = spec.name(!self.input, name);
                 let namesake = self.is_namesake(&other, row);
-                let side = side && !(namesake || subject && matches!(fit, Fit::Each));
+                let side = side && !namesake;
                 let breadth = members(shape).len();
                 let fit = match exit {
                     Fit::Same => fit,
                     exit => exit.max(fit),
                 };
                 let switches = leaves(given).iter().all(|kind| **kind == Shape::Boolean);
-                let made = switches && matches!(fit, Fit::Same | Fit::Gathers);
+                let made = switches && matches!(fit, Fit::Same);
                 let grade = Grade::new(fit, side);
                 let first = made || namesake && grade.sure();
                 let away = [!first, !(grade.sure() || grade == Grade::Form)];
@@ -888,7 +828,7 @@ mod tests {
 
     #[test]
     fn a_card_put_into_a_late_cable_leaves_the_part_behind_it_late() {
-        let plus = "export default class { static test = 'in x:number; out y:number'; execute(rows) { return rows.map(({x}) => ({y:x})); } }";
+        let plus = "export default class { static test = 'in x:number; out y:number'; execute({x}) { return {y:x}; } }";
         let mut engine = gemma::Engine::new().unwrap();
         engine.fixture("plus", plus).unwrap();
         let mut doc = Document::new(engine.live(&Graph::default()).unwrap());
@@ -926,10 +866,7 @@ mod tests {
             let seats = want.seats(&node);
             seats.into_iter().map(|(_, port)| port).collect()
         };
-        assert_eq!(
-            ports(want(color, false)),
-            ["many", "all", "tint", "at", "size"]
-        );
+        assert_eq!(ports(want(color, false)), ["all", "tint", "at"]);
         assert_eq!(ports(want(json!({"type": "number"}), false))[0], "all");
         assert_eq!(
             ports(want(json!({"type": "string"}), true)),
@@ -972,7 +909,7 @@ mod tests {
     #[test]
     fn named_parameters_prefer_the_control_that_takes_the_cable() {
         let mut spec = node(
-            json!({"gain":{"type":"one"},"mask":{"type":"one"}}),
+            json!({"gain":{"type":"any"},"mask":{"type":"any"}}),
             json!({}),
             json!({}),
         );
@@ -1090,17 +1027,18 @@ mod tests {
         assert_eq!(between(text(), want(json!({"type": "any"}), true)), "");
         let mut insert = text();
         insert.onward = Some(Shape::Texture);
-        let grade = |output| {
+        let fits = |output| {
             let spec = node(
                 json!({"text":{"type":"string"}}),
                 json!({}),
                 json!({"image":output}),
             );
-            insert.seats(&spec)[0].0.0
+            !insert.seats(&spec).is_empty()
         };
         let image = json!({"type":"texture"});
-        assert!(
-            grade(image.clone()) < grade(json!({"type":"union","union":[image,{"type":"number"}]}))
-        );
+        assert!(fits(image.clone()));
+        assert!(!fits(
+            json!({"type":"union","union":[image,{"type":"number"}]})
+        ));
     }
 }

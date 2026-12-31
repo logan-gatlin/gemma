@@ -1,6 +1,6 @@
-import { gp, type Handler, type Vector2, delta, all, type Span, type Seconds, type Percent } from "@gemma/core";
+import { gp, type Handler, type Vector2, delta, type Span, type Seconds, type Percent } from "@gemma/core";
 import { canvas, field, moved, plate } from "@gemma/ui";
-import { controlDrag, clamp, filled, grid, internal } from "@gemma/core/internal.ts";
+import { controlDrag, clamp, grid, internal } from "@gemma/core/internal.ts";
 import { Button } from "./transport.ts";
 
 const width = 236, height = 124, lane = 58, plateau = 34, left = 13, top = 18, bottom = height - 16, tall = bottom - top;
@@ -50,11 +50,12 @@ function bead({ stage, level = 0, from = 0 }: Partial<Phase>, { start, attack, d
   return stage === "sustain" ? [(decay[0] + sustain[0]) / 2, y] : [between(sustain, release, 1 - level / from), y];
 }
 
-function screen(values: Record<Name, number | null>, state: Partial<Phase>) {
+function screen({ attack, decay, sustain, release }: Partial<Record<Name, number>>, state: Partial<Phase>) {
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
     grid(p, left, top, width - left, bottom, 6);
-    if (!filled(values)) return void p.show(null, 0, 0, width, height);
+    if (attack === undefined || decay === undefined || sustain === undefined || release === undefined) return void p.show(null, 0, 0, width, height);
+    const values = { attack, decay, sustain, release };
     const at = corners(values), line = gp.trail(Object.values(at));
     p.path(line + "Z", { fill: "cable", opacity: 0.12 });
     p.path(line, { stroke: "cable", width: 2.2, glow: 3 });
@@ -81,20 +82,20 @@ function screen(values: Record<Name, number | null>, state: Partial<Phase>) {
 
 type Row = {
   /** Rises when this turns on, and falls when it turns off. */
-  start?: boolean | null;
+  start?: boolean;
   /** How long it takes to rise to 1, in seconds. */
-  attack: Seconds<0> | null;
+  attack: Seconds<0>;
   /** How long it takes to sink from 1 to the held level, in seconds. */
-  decay: Seconds<0> | null;
+  decay: Seconds<0>;
   /** The level it holds while Start stays on, from 0 to 1. */
-  sustain: Percent & Span<0, 1> | null;
+  sustain: Percent & Span<0, 1>;
   /** How long it takes to fall to 0 after Start turns off, in seconds. */
-  release: Seconds<0> | null;
+  release: Seconds<0>;
 };
 
 type Result = {
   /** The rising and falling number, from 0 to 1. */
-  value: number | null;
+  value: number;
 };
 
 export default class Envelope {
@@ -108,28 +109,20 @@ export default class Envelope {
   };
   static [internal] = { starts: "start" };
   button = new Button();
-  private stages: Phase[] = [];
+  private phase = idle;
   attack: Seconds<0> = 0.1;
   decay: Seconds<0> = 0.2;
   sustain: Percent & Span<0, 1> = 0.6;
   release: Seconds<0> = 0.5;
 
-  execute(given: readonly Row[]): Result[] {
-    const down = this.button.read() || this.button.down;
-    this.stages.length = given.length;
-    return given.map(({ start, ...values }, i) => {
-      if (!filled(values)) {
-        this.stages[i] = idle;
-        return { value: null };
-      }
-      const previous = this.stages[i] ?? idle, on = !!start || down;
-      const next = advance(previous, on, values, previous.stage === (on ? "sustain" : "idle") ? 0 : delta());
-      this.stages[i] = next;
-      return { value: next.level };
-    });
+  execute({ start, ...values }: Row): Result {
+    const on = this.button.read() || this.button.down || !!start;
+    const elapsed = this.phase.stage === (on ? "sustain" : "idle") ? 0 : delta();
+    this.phase = advance(this.phase, on, values, elapsed);
+    return { value: this.phase.level };
   }
 
-  display({ start, ...values }: Row) {
-    return plate(screen(values, this.stages[all<Envelope>().index] ?? idle), this.button.key("start", start, width), ...names.map(name => field(name)));
+  display({ start, ...values }: Partial<Row>) {
+    return plate(screen(values, this.phase), this.button.key("start", start, width), ...names.map(name => field(name)));
   }
 }

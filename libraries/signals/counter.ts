@@ -1,17 +1,16 @@
-import { all } from "@gemma/core";
 import { resetKey, rises, plugged } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
 type Row = {
   /** Adds one each time this turns on. */
-  trigger: boolean | null;
+  trigger: boolean;
   /** Goes back to 0 and stays there while this is on. */
-  reset?: boolean | null;
+  reset?: boolean;
 };
 
 type Result = {
   /** The count so far. */
-  total: number | null;
+  total: number;
 };
 
 export default class Counter {
@@ -24,17 +23,18 @@ export default class Counter {
     tags: ["add", "rise", "count", "pulse count", "reset", "increment", "tally", "clicks", "how many times", "presses"],
   };
   reset = false;
-  private totals: number[] = [];
-  private triggers: (boolean | null)[] = [];
+  private total = 0;
+  private triggerBefore?: boolean;
 
-  execute(given: readonly Row[]): Result[] {
-    this.totals = given.map((row, i) => row.reset ? 0 : (this.totals[i] ?? 0) + Number(rises(row, { trigger: this.triggers[i] }, "trigger")));
-    this.triggers = given.map(({ trigger }) => trigger);
-    return this.totals.map(total => ({ total }));
+  execute(row: Row): Result {
+    if (row.reset) this.total = 0;
+    else if (rises(row, { trigger: this.triggerBefore }, "trigger")) this.total++;
+    this.triggerBefore = row.trigger;
+    return { total: this.total };
   }
 
-  display({ trigger, reset }: Row) {
-    const total = this.totals[all().index] ?? 0;
+  display({ trigger, reset }: Partial<Row>) {
+    const { total } = this;
     return plate(canvas(180, 80, p => {
       p.show(trigger ?? false, 0, 0, 36, 34);
       if (plugged("reset")) p.show(reset, 0, 44, 36, 36);

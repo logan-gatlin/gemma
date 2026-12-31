@@ -48,7 +48,7 @@ async fn probe(kind: &str, fixture: &str) -> Option<Engine> {
         export default class {{
             values = {{}};
             subject = new Subject();
-            execute(rows) {{ return this.subject.execute(rows.map(({{ values }}) => prepare(values))); }}
+            execute({{ values }}) {{ return this.subject.execute(prepare(values)); }}
         }};",
         node_file(kind),
     );
@@ -1018,39 +1018,35 @@ async fn a_mesh_brings_a_color_for_each_corner_and_zero_alpha_hides_the_face() {
 }
 
 #[tokio::test]
-async fn a_missing_input_gives_no_picture_and_a_fault_names_its_row() {
+async fn render_uses_default_lighting_and_names_the_faulty_object() {
     let Some(mut engine) = library("render").await else {
         return;
     };
     let cube = Mesh::cube([100.; 3]).record([1.; 4]);
     let whole = json!({
         "camera": {"position": [500, 400, 700], "target": [0, 0, 0], "frame": [64, 36]},
-        "object0": [{"geometry": cube}, null], "light0": lit(sun(-20., 50.), 0.15),
+        "object0": {"geometry": cube}, "light0": lit(sun(-20., 50.), 0.15),
     });
-    let mut drawn = |port: &str, value: Option<Value>| {
-        let mut values = whole.clone();
-        match value {
-            Some(value) => values[port] = value,
-            None => drop(values.as_object_mut().unwrap().remove(port)),
-        }
-        let made = engine.compile(&alone("render", values)).unwrap().run();
-        made.map(|made| {
-            let given = ["image", "depthMap", "objectMap", "scene"]
-                .map(|name| !made[NODE][name][0].is_null());
-            assert_eq!(given, [given[0]; 4]);
-            given[0]
-        })
-    };
     for port in ["camera", "object0", "light0"] {
-        assert!(!drawn(port, Some(Value::Null)).unwrap(), "{port}");
-        assert_eq!(drawn(port, None).unwrap(), port != "object0", "{port}");
+        let mut values = whole.clone();
+        values.as_object_mut().unwrap().remove(port);
+        let made = engine
+            .compile(&alone("render", values))
+            .unwrap()
+            .run()
+            .unwrap();
+        for name in ["image", "depthMap", "objectMap", "scene"] {
+            assert_eq!(made[NODE].contains_key(name), port != "object0", "{port}");
+        }
     }
-    assert!(drawn("light1", Some(Value::Null)).unwrap());
     let shader = "fn shade(s: Surface) -> vec3f { return vec3f(s.uv, 0.0); }";
     let shader = json!({"source": shader, "numbers": [], "images": [], "lists": []});
-    let painted =
-        json!([null, {"geometry": cube, "material": {"tint": [1, 1, 1, 1], "shader": shader}}]);
-    let found = drawn("object1", Some(painted)).unwrap_err().to_string();
+    let painted = json!([{"geometry": cube}, {"geometry": cube, "material": {"tint": [1, 1, 1, 1], "shader": shader}}]);
+    let mut values = whole;
+    values["object1"] = painted;
+    let mut live = engine.live(&alone("render", values)).unwrap();
+    live.refresh(&[NODE.into()]).unwrap();
+    let found = &live.errors()[NODE];
     assert!(found.contains("Item 1 of Object 2 needs UVs"), "{found}");
 }
 
@@ -1117,7 +1113,7 @@ async fn extreme_inputs_give_an_empty_picture_or_a_right_one() {
 }
 
 fn places(live: &LiveGraph) -> BTreeMap<u64, f64> {
-    let places = json!(live.results()[NODE]["places"][0]);
+    let places = json!(live.results()[NODE]["places"]);
     let found: Vec<_> = places
         .as_array()
         .unwrap()

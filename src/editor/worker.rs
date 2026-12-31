@@ -36,7 +36,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::{Display, Source},
-    document::{Document, Misplaced, Radio, Refusal, Starting, fresh_id},
+    document::{Document, Insertion, Misplaced, Radio, Refusal, Starting, fresh_id},
     groups::Inside,
     guests::Luggage,
     history::{Goal as Past, Parts, Way},
@@ -58,6 +58,7 @@ use super::{
 pub(super) use file::{Arrival, FOREIGN, Fate};
 
 pub(super) struct Wiring {
+    parents: Arc<HashMap<String, String>>,
     nodes: Arc<HashMap<String, usize>>,
     routes: Arc<Routes>,
     insides: Arc<HashMap<String, Inside>>,
@@ -65,6 +66,7 @@ pub(super) struct Wiring {
 
 #[derive(Default)]
 pub struct Snapshot {
+    pub parents: Arc<HashMap<String, String>>,
     pub project: Arc<gemma::Project>,
     pub outdated: bool,
     shared: Arc<Code>,
@@ -85,6 +87,7 @@ impl Snapshot {
         let wiring = doc.wiring.get_or_init(|| {
             let routes = doc.routes();
             Wiring {
+                parents: Self::parents(&doc.graph),
                 nodes: Arc::new(Self::places(&doc.graph)),
                 insides: Arc::new(Inside::of_all(&doc.graph, &routes)),
                 routes: Arc::new(routes),
@@ -99,6 +102,7 @@ impl Snapshot {
             graph: doc.graph.clone(),
             broadcasts: doc.live.broadcasts.clone(),
             nodes: wiring.nodes.clone(),
+            parents: wiring.parents.clone(),
             brought: doc.untouched(),
             misfits: doc.misfits(&routes),
             insides: wiring.insides.clone(),
@@ -118,6 +122,22 @@ impl Snapshot {
                 card.ports.size_outputs(Arc::make_mut(spec));
             }
         }
+    }
+
+    fn parents(graph: &Graph) -> Arc<HashMap<String, String>> {
+        let mut parents = HashMap::new();
+        for node in &graph.nodes {
+            for item in node.slots.values().flat_map(gemma::Slot::items) {
+                parents.insert(item.node.clone(), node.id.clone());
+            }
+        }
+        Arc::new(parents)
+    }
+
+    pub fn ancestors<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a str> {
+        std::iter::successors(self.parents.get(id).map(String::as_str), |id| {
+            self.parents.get(*id).map(String::as_str)
+        })
     }
 
     fn places(graph: &Graph) -> HashMap<String, usize> {
@@ -184,6 +204,7 @@ impl Snapshot {
             port_cap,
             interfaces,
             routes: Arc::new(routes),
+            parents: Self::parents(&graph),
             nodes: Arc::new(Self::places(&graph)),
             graph,
             ..Self::default()
@@ -203,6 +224,7 @@ enum Submission {
 }
 
 pub enum Edit {
+    Insert(Box<(Edit, Insertion)>),
     Package(Action),
     Transport(Command),
     Ticks(u32),
@@ -219,6 +241,16 @@ pub enum Edit {
     Trash(String),
     Publish(Destination, String),
     Delete(HashSet<String>),
+    Mount(Insertion),
+    Unmount {
+        child: String,
+        at: Pos,
+    },
+    Reclip {
+        child: String,
+        inputs: gemma::Clips,
+        outputs: gemma::Clips,
+    },
     Connect(WireSource, Endpoint),
     Disconnect(super::Socket),
     Close(super::Socket),
@@ -302,6 +334,7 @@ impl Edit {
 
     fn name(&self) -> Option<&'static str> {
         Some(match self {
+            Self::Insert(_) => "fill slot",
             Self::Plug(edit, _) => return edit.name(),
             Self::Add(..) | Self::AddTo(..) => "add node",
             Self::Swap(..) => "replace node",
@@ -314,6 +347,8 @@ impl Edit {
             },
             Self::Reset(_) | Self::ResetArgument(_) => "reset",
             Self::Delete(_) => "delete",
+            Self::Mount(_) | Self::Reclip { .. } => "connect",
+            Self::Unmount { .. } => "disconnect",
             Self::Connect(..) => "connect",
             Self::Disconnect(_) => "disconnect",
             Self::Close(_) => "plug port",
@@ -353,9 +388,17 @@ impl Edit {
 
     fn refits(&self) -> bool {
         match self {
+            Self::Insert(entry) => entry.0.refits(),
             Self::Plug(edit, _) => edit.refits(),
             _ => matches!(self, Self::Fit(_) | Self::Reset(_)),
         }
+    }
+
+    fn changes_slots(&self) -> bool {
+        matches!(
+            self,
+            Self::Insert(_) | Self::Mount(_) | Self::Unmount { .. } | Self::MoveCard { .. }
+        )
     }
 
     fn adds(&self) -> Option<(Option<&str>, Coming<'_>)> {
@@ -379,7 +422,6 @@ struct FrameRequest {
     view: u64,
     channels: Vec<String>,
     visible: Arc<[String]>,
-    picks: Vec<usize>,
     inspect: Option<Connection>,
     faces: Arc<Value>,
     later: Vec<String>,
@@ -683,6 +725,13 @@ fn evaluate(
     play: &mut Option<(String, i64)>,
 ) -> Reply {
     let _span = gemma::profiler::span("edit");
+    let (edit, insertion) = match edit {
+        Edit::Insert(entry) => {
+            let (edit, place) = *entry;
+            (edit, Some((place, doc.graph.clone())))
+        }
+        edit => (edit, None),
+    };
     let (edit, wires) = match edit {
         Edit::Plug(edit, wires) => (*edit, wires),
         edit => (edit, vec![]),
@@ -725,7 +774,7 @@ fn evaluate(
             edited.package = Some(Box::new((result, action.changes_files())));
             Ok(())
         }
-        Edit::Transport(_) | Edit::Plug(..) => unreachable!(),
+        Edit::Transport(_) | Edit::Insert(_) | Edit::Plug(..) => unreachable!(),
         Edit::Ticks(hz) => {
             let mut graph = doc.graph.clone();
             graph.ticks = hz;
@@ -793,6 +842,15 @@ fn evaluate(
             )
             .map(|changed| edited.checked = changed),
         Edit::Delete(ids) => doc.delete(&ids),
+        Edit::Mount(place) => doc.mount(place),
+        Edit::Unmount { child, at } => doc
+            .unmount(&child)
+            .map(|()| edited.placed.push((child, at))),
+        Edit::Reclip {
+            child,
+            inputs,
+            outputs,
+        } => doc.reclip(child, inputs, outputs),
         Edit::Connect(wire, end) => doc.join(wire, end),
         Edit::Disconnect(socket) => doc.disconnect(&socket.endpoint, socket.input),
         Edit::Close(socket) => doc
@@ -919,6 +977,39 @@ fn evaluate(
             .map(|settings| edited.checked = settings)
             .map_err(|error| format!("Could not {}. {error}", way.name().to_lowercase()).into()),
     };
+    let result = result.and_then(|()| {
+        let Some((mut place, before)) = insertion else {
+            return Ok(());
+        };
+        if let Some(pasted) = &edited.pasted {
+            place.bindings = pasted
+                .cards
+                .iter()
+                .map(|node| gemma::Binding {
+                    node: node.clone(),
+                    ..Default::default()
+                })
+                .collect();
+            place.order(&pasted.layout.places());
+        } else {
+            let added = edited.added.as_ref().map(|(id, _)| id.as_str());
+            let fitted = || Some(edited.fitted.as_ref()?.arrival()?.0);
+            place.bindings[0].node = added
+                .or_else(fitted)
+                .ok_or(super::document::NODE_GONE)?
+                .to_owned();
+        }
+        if let Err(error) = doc.mount(place) {
+            edited.added = None;
+            edited.fitted = None;
+            doc.commit(before)?;
+            if let Some(pasted) = edited.pasted.take() {
+                catalog.give_back(doc, pasted.brought)?;
+            }
+            return Err(error);
+        }
+        Ok(())
+    });
     for wire in wires {
         let added = edited.added.as_ref().map(|(id, _)| &**id);
         let fitted = || Some(edited.fitted.as_ref()?.arrival()?.0);
@@ -1845,11 +1936,9 @@ fn serve(
                     request.view,
                     &request.visible,
                     request.inspect.as_ref(),
-                    &request.picks,
                     &screen,
                 );
             }
-            doc.live.pick(request.picks);
             doc.live.show_channels(request.channels);
             doc.live.leave(request.later);
             let pending = preview(
@@ -2154,6 +2243,7 @@ enum State {
     Restoring,
     Idle,
     Editing,
+    Mounting,
     Connecting(WireSource, Endpoint),
     Disconnecting,
     Adding(Option<String>, String, Option<Arc<Saved>>, Pos),
@@ -2323,7 +2413,6 @@ pub struct Worker {
     moving: Vec<String>,
     paint_due: bool,
     pub holds: bool,
-    pub picks: Vec<usize>,
     pub faces: Arc<Value>,
     pub channels: Vec<String>,
     pub later: Vec<String>,
@@ -2518,7 +2607,6 @@ impl Worker {
                 moving: vec![],
                 paint_due: false,
                 holds: false,
-                picks: Vec::new(),
                 faces: Arc::default(),
                 channels: vec![],
                 later: vec![],
@@ -2691,6 +2779,10 @@ impl Worker {
 
     pub fn stopped(&self) -> bool {
         self.state == State::Stopped
+    }
+
+    pub(super) fn changing_slots(&self) -> bool {
+        self.state == State::Mounting || self.pending.iter().any(|(_, edit)| edit.changes_slots())
     }
 
     pub fn shows_every_edit(&self) -> bool {
@@ -3342,7 +3434,6 @@ impl Worker {
             view: self.fleet.view(),
             channels: self.channels.clone(),
             visible,
-            picks: self.picks.clone(),
             inspect,
             faces: self.faces.clone(),
             later,
@@ -3359,7 +3450,6 @@ impl Worker {
             view: self.fleet.view(),
             channels: self.channels.clone(),
             visible: visible.into(),
-            picks: self.picks.clone(),
             inspect,
             faces: self.faces.clone(),
             later: vec![],
@@ -3423,6 +3513,7 @@ impl Worker {
                 | Edit::Delete(_)
                 | Edit::RemoveInput(_)
                 | Edit::RemovePort(_) => State::Disconnecting,
+                _ if edit.changes_slots() => State::Mounting,
                 _ => State::Editing,
             });
             self.passing &= self.state == State::Validating;
@@ -4175,7 +4266,7 @@ mod tests {
         assert!(worker.library[kind].rejected.is_some());
         fs::write(
             folder.path().join("nodes/new-source.js"),
-            "export default class { static test = 'out v:number'; execute() { return [{ v: 5 }]; } }",
+            "export default class { static test = 'out v:number'; execute() { return { v: 5 }; } }",
         )
         .unwrap();
         worker.receive(next(&mut events).await).unwrap();
@@ -4273,8 +4364,8 @@ mod tests {
             r#"export default class {
               value = 0;
               static test = 'fields value:number; in value; out actual:number';
-              execute(rows) { return rows.map(({ value }) => ({ actual: value })); }
-              display() { return gp.text(this.value).child(gp.text(all().outputs[0]?.actual ?? null)); }
+              execute({ value }) { return { actual: value }; }
+              display(_, result) { return gp.text(this.value).child(gp.text(result?.actual ?? null)); }
             }"#,
         )
         .unwrap();
@@ -4595,7 +4686,7 @@ mod tests {
                     "import {{ read }} from '@gemma/core';
                     export default class {{
                         static test = 'out s:sound';
-                        execute() {{ return [{{ s: {value} }}]; }}
+                        execute() {{ return {{ s: {value} }}; }}
                         display() {{ return gp.div(); }}
                     }}"
                 );
@@ -4621,7 +4712,7 @@ mod tests {
             "import {{ read }} from '@gemma/core';
             export default class {{
                 static test = 'out on:boolean';
-                execute() {{ return [{{ on: read('ws://{}') !== null }}]; }}
+                execute() {{ return {{ on: read('ws://{}') !== null }}; }}
                 display() {{ return gp.div(); }}
             }}",
             line.local_addr().unwrap()
@@ -4845,8 +4936,8 @@ mod tests {
                 r#"export default class {
                     pressed = false;
                     static test = 'fields pressed:boolean; in pressed; out on:boolean';
-                    execute(rows) { return rows.map(({ pressed }) => ({ on: pressed })); }
-                    display() { return gp.text(Number(all().outputs[0]?.on ?? false)); }
+                    execute({ pressed }) { return { on: pressed }; }
+                    display(_, result) { return gp.text(Number(result?.on ?? false)); }
                 }"#,
             ),
             (
@@ -4855,10 +4946,10 @@ mod tests {
                     static test = 'in on:boolean; out n:number';
                     before = false;
                     n = 0;
-                    execute([{ on }]) {
+                    execute({ on }) {
                         if (on && !this.before) this.n++;
                         this.before = on;
-                        return [{ n: this.n }];
+                        return { n: this.n };
                     }
                     display() { return gp.text(this.n); }
                 }"#,
@@ -5021,7 +5112,7 @@ mod tests {
             execute() {
               performance.now();
               if (++this.ticks === 5) writeFileSync("fifth", "");
-              return [{ ticks: this.ticks }];
+              return { ticks: this.ticks };
             }
             display() { return gp.text(this.ticks); }
           }
@@ -5051,8 +5142,8 @@ mod tests {
         let source = r#"export default class {
             static test = 'out ticks:number';
             ticks = 0;
-            execute() { performance.now(); return [{ ticks: ++this.ticks }]; }
-            display() { return gp.text(all().outputs[0]?.ticks ?? null); }
+            execute() { performance.now(); return { ticks: ++this.ticks }; }
+            display(_, result) { return gp.text(result?.ticks ?? null); }
         }"#;
         std::fs::write(folder.path().join("nodes/timers.js"), source).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -5192,8 +5283,8 @@ mod tests {
             r#"import {read} from "@gemma/core"; export default class {
               control = "KeyA";
               static test = 'fields control:string; in control; out value:number';
-              execute(rows) { return rows.map(({ control }) => ({ value: Number(!!read("key:")?.includes(control)) })); }
-              display() { return gp.text(String(all().outputs[0]?.value ?? null)); }
+              execute({ control }) { return { value: Number(!!read("key:")?.includes(control)) }; }
+              display(_, result) { return gp.text(String(result?.value ?? null)); }
             }"#,
         )
         .unwrap();
@@ -5249,11 +5340,11 @@ mod tests {
             export default class {
               depth = 1;
               static test = 'fields depth:number; in depth; out depth:number';
-              async execute([{ depth }]) {
+              async execute({ depth }) {
                 while (!existsSync("done" + depth)) await Bun.sleep(1);
-                return [{ depth }];
+                return { depth };
               }
-              display() { return gp.text(String(all().outputs[0]?.depth ?? null)); }
+              display(_, result) { return gp.text(String(result?.depth ?? null)); }
             }"#,
         )
         .unwrap();
@@ -5262,7 +5353,7 @@ mod tests {
             r#"export default class {
               value = 0;
               static test = 'fields value:number; in value; out value:number';
-              execute(rows) { return rows; }
+              execute(row) { return row; }
               display() { return gp.text(String(this.value)); }
             }"#,
         )
@@ -5388,9 +5479,9 @@ mod tests {
                 count = 0;
                 executions = 0;
                 static test = 'fields count:number(0,,1); in count; out value:number';
-                execute() { return [{ value: ++this.executions }]; }
-                display({ count }) {
-                    return gp.text(words(count)).child(gp.text(all().outputs[0]?.value ?? null))
+                execute() { return { value: ++this.executions }; }
+                display({ count }, result) {
+                    return gp.text(words(count)).child(gp.text(result?.value ?? null))
                         .onPress(() => ({ count: this.count + 1 })).onRightPress({ count: "many" });
                 }
             }
@@ -5982,7 +6073,7 @@ mod tests {
                 x = 0;
                 at = [0, 0, 0];
                 static test = 'fields x:number at:number[]; in x at; out x:number';
-                execute(rows) { return rows.map(({ x }) => ({ x })); }
+                execute({ x }) { return { x }; }
             }"#,
         )
         .unwrap();
@@ -6171,8 +6262,8 @@ mod tests {
                 k = 2;
                 x = 1;
                 static test = 'fields k:number x:number; in k x; out x:number';
-                execute(rows) { return rows.map(({ x, k }) => ({ x: x * k })); }
-                display({ k }) { return gp.text(k).edit("k").child(gp.text(all().outputs[0]?.x ?? null)); }
+                execute({ x, k }) { return { x: x * k }; }
+                display({ k }, result) { return gp.text(k).edit("k").child(gp.text(result?.x ?? null)); }
             }"#,
         )
         .unwrap();
@@ -6262,11 +6353,11 @@ mod tests {
         let source = r#"export default class {
             bad = false;
             static test = 'fields bad:boolean; in bad; out tick:number';
-            execute([{ bad }]) {
+            execute({ bad }) {
                 if (bad) throw Error("bad");
-                return [{ tick: performance.now() }];
+                return { tick: performance.now() };
             }
-            display() { return gp.text(all().outputs[0]?.tick ?? null); }
+            display(_, result) { return gp.text(result?.tick ?? null); }
         }"#;
         std::fs::write(root.join("nodes/ticks.js"), source).unwrap();
         let workspace = r#"{"nodes":{
@@ -6479,9 +6570,9 @@ mod tests {
           all = { a: 10, b: "Birch", c: 30, d: "Dill" };
           static test = 'fields all:unknown; in all; out turn:number';
           turn = 0;
-          execute() { delta(); return [{ turn: ++this.turn }]; }
-          display({ all: values }) {
-            const turn = all().outputs[0]?.turn;
+          execute() { delta(); return { turn: ++this.turn }; }
+          display({ all: values }, result) {
+            const turn = result?.turn;
             const names = turn % 2 ? ["a", "b", "c", "d"] : ["c", "d", "a", "b"];
             return canvas(100, 160, p => names.forEach((name, i) => p.show(values[name], 0, 40 * i, 100, 40, {
               type: { type: i % 2 ? "string" : "number" }, onPress: { all: ({ value }) => ({ ...values, [name]: value }) },
@@ -6631,7 +6722,7 @@ mod tests {
             r#"import type { Several } from "@gemma/core";
             export default class Parts {
               amount = 1;
-              execute(): { part: Several<number> }[] { return [{ part: [this.amount] }]; }
+              execute(): { part: Several<number> }{ return { part: [this.amount] }; }
             }"#,
         )
         .unwrap();
@@ -6714,8 +6805,8 @@ mod tests {
             r#"export default class {
                 runs = 0;
                 static test = 'out value:number';
-                execute() { return [{ value: ++this.runs }]; }
-                display() { return gp.text(all().outputs[0]?.value ?? null); }
+                execute() { return { value: ++this.runs }; }
+                display(_, result) { return gp.text(result?.value ?? null); }
             }"#,
         )
         .unwrap();
@@ -6792,8 +6883,8 @@ mod tests {
                export default class {
                    static meta = { name: "Number " + n };
                    static test = 'out value:number';
-                   execute() { return [{ value: n }]; }
-                   display() { return gp.text(all().outputs[0]?.value ?? null); }
+                   execute() { return { value: n }; }
+                   display(_, result) { return gp.text(result?.value ?? null); }
                }
             "#,
             )

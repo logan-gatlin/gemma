@@ -34,7 +34,7 @@ fn settled(kinds: &[(&str, &str, Option<&str>)], nodes: Value) -> LiveGraph {
 fn a_mask_lies_where_the_joints_are() {
     let photo = "export default class {
         static test = 'out image:texture';
-        execute() { return [{ image: { width: 100, height: 60, data: new Uint8Array(24000).fill(255) } }]; }
+        execute() { return { image: { width: 100, height: 60, data: new Uint8Array(24000).fill(255) } }; }
     };";
     let person = format!(
         "import {{ body }} from '{}';
@@ -59,12 +59,12 @@ fn a_mask_lies_where_the_joints_are() {
     };
     let results = graph.results();
     let at = |name: &str| {
-        let [x, y] = [0, 1].map(|i| results["one"][name][0][i].as_f64().unwrap());
+        let [x, y] = [0, 1].map(|i| results["one"][name][i].as_f64().unwrap());
         mask[100 * (30.0 - y) as usize + (50.0 + x) as usize]
     };
     assert_eq!((at("Nose"), at("Left hip"), mask[0]), (255, 0, 0));
     for port in ["bodies", "bones", "mask", "Nose"] {
-        assert_eq!(results["none"][port], json!([null]), "{port}");
+        assert!(!results["none"].contains_key(port), "{port}");
     }
 }
 
@@ -75,7 +75,7 @@ fn a_tilted_face_is_found_where_it_was_drawn() {
         export default class {
             shown = true;
             static test = 'fields shown:boolean; in shown; out image:texture';
-            execute(rows) { return rows.map(({ shown }) => ({ image: shown ? portrait() : empty })); }
+            execute({ shown }) { return { image: shown ? portrait() : empty }; }
         };";
     let face = format!(
         "import {{ face }} from '{}';
@@ -100,23 +100,23 @@ fn a_tilted_face_is_found_where_it_was_drawn() {
         ("Left pupil", 4.0, 8.0),
         ("Upper lip", -20.0, -16.0),
     ] {
-        let [across, up] = [0, 1].map(|i| results["one"][name][0][i].as_f64().unwrap());
+        let [across, up] = [0, 1].map(|i| results["one"][name][i].as_f64().unwrap());
         assert!((across - x).hypot(up - y) < 2.0, "{name}: {across}, {up}");
-        assert_eq!(results["nobody"][name], json!([null]));
+        assert!(!results["nobody"].contains_key(name));
     }
-    assert_eq!(results["nobody"]["faces"], json!([[]]));
+    assert_eq!(results["nobody"]["faces"], json!([]));
     for port in ["faces", "outlines", "mesh", "Upper lip"] {
-        assert_eq!(results["none"][port], json!([null]), "{port}");
+        assert!(!results["none"].contains_key(port), "{port}");
     }
 }
 
 #[test]
 fn a_small_model_is_read_with_all_its_weights() {
     let source = "import { net } from 'ROOT/tests/fixtures/tracking.js';
-        export default class { static test = 'out found:boolean[]'; execute() { return [{ found: net() }]; } }";
+        export default class { static test = 'out found:boolean[]'; execute() { return { found: net() }; } }";
     let graph = settled(
         &[("net", source, None)],
         json!({ "net": { "kind": "net" } }),
     );
-    assert_eq!(graph.results()["net"]["found"], json!([[true, true, true]]));
+    assert_eq!(graph.results()["net"]["found"], json!([true, true, true]));
 }

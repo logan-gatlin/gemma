@@ -114,10 +114,9 @@ function build(shape: string, size: Numbers, divisions: number) {
 
 const recent = new Map<string, ReturnType<typeof build>>();
 export const largest = 1e30;
-export function surfaceOf(shape: string, size: readonly (number | null)[], divisions: number | null) {
-  const known = size.filter(n => n !== null);
-  if (divisions === null || known.length < size.length || Math.max(...known) > largest) return null;
-  const settings = [shape, known.map(n => Math.max(0, n)), divisions] as const;
+export function surfaceOf(shape: string, size: readonly number[], divisions: number) {
+  if (Math.max(...size) > largest) throw "The mesh is too large";
+  const settings = [shape, size.map(n => Math.max(0, n)), divisions] as const;
   return remember(recent, JSON.stringify(settings), made => about(made).vertices, () => build(...settings));
 }
 

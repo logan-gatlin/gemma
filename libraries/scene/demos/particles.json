@@ -57,11 +57,7 @@
     "clock": { "kind": "@gemma/motion#clock" },
     "b": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
     "b-2": { "kind": "@gemma/basics#number", "values": { "value": 130 } },
-    "pose": {
-      "kind": "pose",
-      "inputs": { "items": "pose-2.items", "strength": "noise.value" },
-      "values": { "color": [1, 0.337, 0.22, 1] }
-    },
+    "pose": { "kind": "pose", "inputs": {"items": "pose-2.items", "strength": "heights.list"}, "values": {"color": [1, 0.337, 0.22, 1]} },
     "pose-2": {
       "kind": "pose",
       "inputs": { "items": "distribute.places" },
@@ -71,11 +67,7 @@
       "kind": "distribute",
       "values": { "layout": "Ring", "plane": "Floor", "count": 60, "radius": 30, "turn": "Upright" }
     },
-    "noise": {
-      "kind": "@gemma/motion#noise",
-      "inputs": { "place": "number-series.numbers" },
-      "values": { "size": 1 }
-    },
+    "noise": { "kind": "@gemma/motion#noise", "values": {"size": 1} },
     "number-series": {
       "kind": "@gemma/basics#number-series",
       "values": { "from": 0, "to": 40, "count": 60 }
@@ -85,6 +77,11 @@
     "surface-shader": {
       "kind": "surface-shader",
       "values": { "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}" }
+    },
+    "heights": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "number-series.numbers" },
+      "slots": { "step": {"node": "noise", "inputs": {"item": "place"}, "outputs": {"result": "value"}} }
     }
   }
 }

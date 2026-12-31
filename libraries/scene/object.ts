@@ -1,27 +1,27 @@
-import { type ValueOf, type Mesh, type Kind, type Vector3, type Points, type Vector2, type Transform } from "@gemma/core";
+import type { ValueOf, Mesh, Kind, Vector3, Transform } from "@gemma/core";
 import { canvas, plate, readout, words } from "@gemma/ui";
 import { plural } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { isMesh } from "./copies.ts";
 import { hasSplats, namedDots } from "./dots.ts";
 import { visibleLinks } from "./lines.ts";
-import { isTable, placesOf, withoutGaps, type Places, type Place } from "./places.ts";
+import { isTable, placesOf, withoutGaps, type Places, type Spots } from "./places.ts";
 import { geometry, objects, type Lines, type Material, type Thing } from "./shapes.ts";
 
 const kept = (given: ValueOf<typeof geometry> | Lines | Places) => isMesh(given) || "links" in given ? given : namedDots(isTable(given) ? given : placesOf(given));
 
 type Row = {
   /** The mesh, dots, splats or lines to show. */
-  geometry: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3> }> | Lines | Points<Place> | readonly (number | Vector2 | Vector3 | Place | null)[] | null;
+  geometry: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3> }> | Lines | Spots;
   /** Where it stands, how it is turned and how large it is. */
-  transform?: Transform<3> | Transform<2> | null;
+  transform?: Transform<3> | Transform<2>;
   /** How surfaces look (splats use tint and opacity, ignoring lights, textures and shaders). */
-  material?: Material | null;
+  material?: Material;
 };
 
 type Result = {
   /** The object, for Render. */
-  object: Thing | null;
+  object: Thing;
 };
 
 export default class SceneObject {
@@ -35,14 +35,11 @@ export default class SceneObject {
     </svg>`,
   };
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ geometry, transform, material }) => ({
-      object: geometry && transform !== null && material !== null
-        ? objects.from({ geometry: kept(geometry), ...(transform && { placement: transform }), ...(material && { material }) }) : null,
-    }));
+  execute({ geometry, transform, material }: Row): Result {
+    return { object: objects.from({ geometry: kept(geometry), placement: transform, material }) };
   }
 
-  display({ geometry: given, transform, material }: Row) {
+  display({ geometry: given, transform, material }: Partial<Row>) {
     const count = given && "links" in given ? visibleLinks(given) : null;
     const mesh = given && isMesh(given) ? given : null;
     const shape = given && ("links" in given ? count === null ? null : plural(count, "line") : isMesh(given) ? plural(about(given).vertices / 3, "triangle") : plural(withoutGaps(given).length, hasSplats(given) ? "splat" : "dot"));

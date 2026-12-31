@@ -54,28 +54,66 @@
           "inputs": { "list": "clockwise.sorted", "time": "in.Time" },
           "values": { "delay": 0.05, "each": 3.4 }
         },
-        "trip": {
-          "kind": "@gemma/motion#curve",
-          "at": [2690, -330],
-          "inputs": { "progress": "stagger.progress" },
-          "values": {
-            "keys": [
-              { "at": 0, "value": 0, "shape": "Bezier" },
-              { "at": 0.35, "value": 1, "shape": "Bezier" },
-              { "at": 0.65, "value": 1, "shape": "Bezier" },
-              { "at": 1, "value": 0, "shape": "Bezier" }
-            ]
+        "instance": { "kind": "@gemma/scene#instance", "at": [3880, 0], "inputs": {"original": "clockwise.sorted", "places": "positions.list"} },
+        "letter-flight": {
+          "name": "Fly Letter",
+          "inputs": { "Item": null, "Index": null, "Places": "ring.places", "Progress": "stagger.progress" },
+          "outputs": { "Result": "position.transform" },
+          "ends": [[-480, 200], [2900, 200]],
+          "nodes": {
+            "destination": { "kind": "@gemma/basics#item", "at": [0, 570], "inputs": {"list": "in.Places", "index": "in.Index"} },
+            "progress": { "kind": "@gemma/basics#item", "at": [0, 1150], "inputs": {"list": "in.Progress", "index": "in.Index"} },
+            "from": {
+              "kind": "@gemma/basics#vector",
+              "at": [1040, 0],
+              "inputs": { "in0": "initial.value0", "in1": "initial.value1" },
+              "values": { "in2": 0 }
+            },
+            "to": {
+              "kind": "@gemma/basics#vector",
+              "at": [1040, 570],
+              "inputs": { "in0": "final.value0", "in1": "final.value1" },
+              "values": { "in2": 0 }
+            },
+            "trip": {
+              "kind": "@gemma/motion#curve",
+              "at": [550, 1150],
+              "inputs": { "progress": "progress.item" },
+              "values": {
+                "keys": [{"at": 0, "value": 0, "shape": "Bezier"}, {"at": 0.35, "value": 1, "shape": "Bezier"}, {"at": 0.65, "value": 1, "shape": "Bezier"}, {"at": 1, "value": 0, "shape": "Bezier"}]
+              }
+            },
+            "flight": {
+              "kind": "@gemma/math#linear-interpolate",
+              "at": [1540, 0],
+              "inputs": { "progress": "trip.value", "toLow": "from.value", "toHigh": "to.value" }
+            },
+            "position": { "kind": "@gemma/scene#transform-3d", "at": [2220, 0], "inputs": {"position": "flight.result", "rotation": "angle.result"} },
+            "initial": {
+              "kind": "@gemma/data#pick",
+              "at": [550, 0],
+              "values": {
+                "picks": [{"port": "x", "path": ["position", 0], "type": "number", "lists": 0}, {"port": "y", "path": ["position", 1], "type": "number", "lists": 0}]
+              },
+              "inputs": { "data": "in.Item" }
+            },
+            "final": {
+              "kind": "@gemma/data#pick",
+              "at": [550, 570],
+              "values": {
+                "picks": [{"port": "x", "path": ["position", 0], "type": "number", "lists": 0}, {"port": "y", "path": ["position", 1], "type": "number", "lists": 0}, {"port": "rotation", "path": ["rotation", 2], "type": "number", "lists": 0}]
+              },
+              "inputs": { "data": "destination.item" }
+            },
+            "turn": { "kind": "@gemma/basics#vector", "at": [1040, 1150], "values": {"in0": 0, "in1": 0}, "inputs": {"in2": "final.value2"} },
+            "angle": { "kind": "@gemma/math#linear-interpolate", "at": [1540, 800], "inputs": {"progress": "trip.value", "toHigh": "turn.value"} }
           }
         },
-        "flight": {
-          "kind": "@gemma/math#linear-interpolate",
-          "at": [3310, 340],
-          "inputs": { "progress": "trip.value", "toLow": "clockwise.sorted", "toHigh": "ring.places" }
-        },
-        "instance": {
-          "kind": "@gemma/scene#instance",
-          "at": [3880, 0],
-          "inputs": { "original": "clockwise.sorted", "places": "flight.result" }
+        "positions": {
+          "kind": "@gemma/basics#map",
+          "at": [2880, 180],
+          "inputs": { "list": "clockwise.sorted" },
+          "slots": { "step": {"node": "letter-flight", "inputs": {"item": "Item", "index": "Index"}, "outputs": {"result": "Result"}} }
         }
       },
       "at": [0, 0]

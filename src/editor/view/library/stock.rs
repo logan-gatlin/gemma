@@ -182,7 +182,7 @@ impl Wish<'_> {
         let Some((grade, near)) = want.near(ends) else {
             return Some(false);
         };
-        let named = !matches!(grade, Grade::Any | Grade::Form | Grade::Could);
+        let named = !matches!(grade, Grade::Any | Grade::Form);
         named.then_some(!near.strange && near.place == 0)
     }
 

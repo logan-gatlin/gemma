@@ -22,8 +22,8 @@ fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
             r#"export default class {
         factor = 2;
         mode = "x";
-        static test = 'fields factor:number mode:{"type":"choice","union":[{"type":"literal","literal":"x"},{"type":"literal","literal":"y"}]}; in factor mode; out result:number';
-        execute(rows) { return rows.map(({ factor }) => ({result: factor})); }
+        static test = 'fields factor:number|null mode:{"type":"choice","union":[{"type":"literal","literal":"x"},{"type":"literal","literal":"y"}]}; in factor mode; out result:number|null';
+        execute({ factor }) { return {result: factor}; }
     }"#,
         )
         .unwrap();
@@ -35,13 +35,13 @@ fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
         (Values::from([("factor".into(), Value::Null)]), Value::Null),
     ] {
         assert_eq!(
-            engine.execute("gain", &config, &values).unwrap()["result"][0],
+            engine.execute("gain", &config, &values).unwrap()["result"],
             expected
         );
     }
     assert_ne!(refused(&mut engine, "gain", &json!({"mode": "z"})), "");
     engine
-        .fixture("empty", "export default class { static test = 'out value:number'; execute() { return [{ value: null }]; } }")
+        .fixture("empty", "export default class { static test = 'out value:number|null'; execute() { return { value: null }; } }")
         .unwrap();
     let mut g = graph(json!({
         "a":{"kind":"empty"},
@@ -52,11 +52,11 @@ fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
     let frame = look(&mut live, &ids, None);
     assert!(frame.displays["b"]["driven"]["factor"].is_null());
     live.refresh(&ids).unwrap();
-    assert!(live.results()["b"]["result"][0].is_null());
+    assert!(live.results()["b"]["result"].is_null());
     g.connections.clear();
     live.update(&g).unwrap();
     live.refresh(&ids).unwrap();
-    assert_eq!(live.results()["b"]["result"][0], 7);
+    assert_eq!(live.results()["b"]["result"], 7);
 }
 
 #[test]
@@ -68,13 +68,13 @@ fn local_union_accepts_more_than_the_type_of_its_default() {
             r#"export default class {
         index = 0;
         static test = 'fields index:number|boolean; in index; out value:number';
-        execute(rows) { return rows.map(({ index }) => ({value: Number(index)})); }
+        execute({ index }) { return {value: Number(index)}; }
     }"#,
         )
         .unwrap();
     let config = Values::from([("index".into(), json!(true))]);
     assert_eq!(
-        engine.execute("selector", &config, &Values::new()).unwrap()["value"][0],
+        engine.execute("selector", &config, &Values::new()).unwrap()["value"],
         1
     );
 }
@@ -85,18 +85,18 @@ async fn switch_keeps_its_socket_but_a_wired_index_counts_visible_positions() {
     let config = Values::new();
     let mut inputs = Values::from([("case1".into(), json!(20)), ("case2".into(), json!(30))]);
     assert_eq!(
-        engine.execute("switch", &config, &inputs).unwrap()["selected"][0],
+        engine.execute("switch", &config, &inputs).unwrap()["selected"],
         20
     );
     let config = Values::from([("chosen".into(), json!("case2"))]);
     inputs.insert("case3".into(), json!(40));
     assert_eq!(
-        engine.execute("switch", &config, &inputs).unwrap()["selected"][0],
+        engine.execute("switch", &config, &inputs).unwrap()["selected"],
         30
     );
     inputs.insert("index".into(), json!(2));
     assert_eq!(
-        engine.execute("switch", &config, &inputs).unwrap()["selected"][0],
+        engine.execute("switch", &config, &inputs).unwrap()["selected"],
         40
     );
 }
@@ -124,7 +124,6 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
         (json!(2), json!("min")),
         (json!(3), Value::Null),
         (json!(0.5), Value::Null),
-        (Value::Null, Value::Null),
     ] {
         let inputs = Values::from([
             ("index".into(), index),
@@ -133,7 +132,7 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
             ("case2".into(), json!("min")),
         ]);
         assert_eq!(
-            engine.execute("switch", &Values::new(), &inputs).unwrap()["selected"][0],
+            json!(engine.execute("switch", &Values::new(), &inputs).unwrap())["selected"],
             value
         );
     }
@@ -152,7 +151,7 @@ fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
         live.step().unwrap();
         live.refresh(&["h".into()]).unwrap();
         assert!(live.errors().is_empty());
-        assert_eq!(live.results()["h"]["value"][0], expected);
+        assert_eq!(live.results()["h"]["value"], expected);
     }
 }
 
@@ -180,7 +179,7 @@ async fn a_color_pulled_out_of_an_input_begins_with_its_value() {
         let values = gemma::swatch(&color).unwrap();
         let g = graph(json!({"c":{"kind":"color","values":values}}));
         let result = engine.compile(&g).unwrap().run().unwrap();
-        assert_eq!(result["c"]["color"][0], json!([0, 1, 0, opacity]));
+        assert_eq!(result["c"]["color"], json!([0, 1, 0, opacity]));
     }
 }
 
@@ -195,10 +194,7 @@ async fn color_has_one_output_and_preserves_opacity_while_disabled() {
         assert!(spec.inputs.contains_key("opacity"));
         assert_eq!(spec.outputs.len(), 1);
         let opacity = if alpha { json!(0.25) } else { json!(1) };
-        assert_eq!(
-            plan.run().unwrap()["c"]["color"][0],
-            json!([0, 1, 0, opacity])
-        );
+        assert_eq!(plan.run().unwrap()["c"]["color"], json!([0, 1, 0, opacity]));
     }
 }
 
@@ -251,8 +247,8 @@ fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
         live.update(&request).unwrap();
         live.step().unwrap();
         live.refresh(&["stage".into()]).unwrap();
-        assert_eq!(live.results()["stage"]["live"][0], 0);
-        assert_eq!(live.results()["stage"]["taken"][0], false);
+        assert_eq!(live.results()["stage"]["live"], 0);
+        assert_eq!(live.results()["stage"]["taken"], false);
     }
     let frame = look(&mut live, &["stage".into()], None);
     let button = crate::hand::controls(&frame.displays["stage"], "drag")[0].0;
@@ -264,8 +260,8 @@ fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
         std::time::Duration::from_secs_f64(tick.time),
     )
     .unwrap();
-    assert_eq!(live.results()["stage"]["live"][0], 1);
-    assert_eq!(live.results()["stage"]["taken"][0], true);
+    assert_eq!(live.results()["stage"]["live"], 1);
+    assert_eq!(live.results()["stage"]["taken"], true);
     for (keys, labels, go) in [
         (["a", "b", "c"], ["A", "Flight", "A"], false),
         (["c", "a", "b"], ["A", "A", "Flight"], true),
@@ -276,6 +272,6 @@ fn a_cue_is_taken_once_and_never_replaced_by_a_list_edit() {
         live.update(&request).unwrap();
         live.refresh(&["stage".into()]).unwrap();
     }
-    assert_eq!(live.results()["stage"]["live"][0], 0);
-    assert_eq!(live.results()["stage"]["taken"][0], true);
+    assert_eq!(live.results()["stage"]["live"], 0);
+    assert_eq!(live.results()["stage"]["taken"], true);
 }

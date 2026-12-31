@@ -6,40 +6,35 @@ Each block has a sample rate and an interleaved array of left and right samples.
 ```ts drawn {"at":0.04}
 import { delta, type Hertz, type Sound } from "@gemma/core";
 
-type Row = { pitch: Hertz<0> | null };
-type Result = { tone: Sound | null };
+type Row = { pitch: Hertz<0> };
+type Result = { tone: Sound };
 
 export default class TestTone {
   static meta = { name: "Test tone" };
   pitch = 440;
-  private phases: number[] = [];
+  private phase = 0;
   private fraction = 0;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ pitch }: Row): Result {
     const rate = 48000;
     const total = delta() * rate + this.fraction;
     const count = Math.round(total);
     this.fraction = total - count;
-    this.phases.length = given.length;
-    return given.map(({ pitch }, index) => {
-      if (pitch === null) return { tone: null };
-      const phase = this.phases[index] ?? 0;
-      const samples = new Float32Array(2 * count);
-      const step = pitch / rate;
-      for (let i = 0; i < count; i++) {
-        const sample = 0.1 * Math.sin(2 * Math.PI * (phase + i * step));
-        samples[2 * i] = sample;
-        samples[2 * i + 1] = sample;
-      }
-      this.phases[index] = (phase + count * step) % 1;
-      return { tone: { samples, rate } };
-    });
+    const samples = new Float32Array(2 * count);
+    const step = pitch / rate;
+    for (let i = 0; i < count; i++) {
+      const sample = 0.1 * Math.sin(2 * Math.PI * (this.phase + i * step));
+      samples[2 * i] = sample;
+      samples[2 * i + 1] = sample;
+    }
+    this.phase = (this.phase + count * step) % 1;
+    return { tone: { samples, rate } };
   }
 }
 ```
 
 Test tone produces a sine wave at the given pitch.
-The node keeps a separate phase for each pitch position and shares the fractional frame count across all positions.
+The node keeps its phase and fractional frame count between ticks.
 A pitch change affects the rate of oscillation while the phase remains continuous.
 
 ## Samples and frames
@@ -61,15 +56,15 @@ For two intervals of 400.4 frames each, the first rounds to 400.
 The remaining 0.4 brings the second to 400.8, which rounds to 401.
 Rounding each interval separately would lose a frame.
 
-Each entry in [`this.phases`](execute.md#memory) counts fractions of a turn.
+[`this.phase`](execute.md#memory) counts fractions of a turn.
 At 440 Hz each frame advances by `440 / 48000` of a turn.
 The next block begins where the previous block ended.
 
 | Result | Effect |
 | --- | --- |
-| `{ tone: null }` | Silence at this position. |
+| `undefined` | No block on the cable. |
 | An empty sample array | A block of zero duration. |
-| `[]` | No blocks on the cable. |
+| An array of zeroes | A block of silence. |
 
 ## Mixing
 
@@ -95,17 +90,13 @@ Gemma drops excessive queued frames and reports the loss on the card.
 ```ts
 import { delta, write, type Sound } from "@gemma/core";
 
-type Row = { audio: Sound | null };
+type Row = { audio: Sound };
 
 export default class Play {
   static meta = { name: "Play" };
-  execute(given: readonly Row[]) {
-    for (const { audio } of given) {
-      if (audio === null) continue;
-      delta();
-      write("sound:?append", audio);
-    }
-    return [];
+  execute({ audio }: Row) {
+    delta();
+    write("sound:?append", audio);
   }
 }
 ```

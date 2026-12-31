@@ -1,4 +1,4 @@
-import { all, delta, gp, type Glance, type Picture, type Vector2, type Seconds } from "@gemma/core";
+import { delta, gp, type Glance, type Picture, type Vector2, type Seconds } from "@gemma/core";
 import { canvas, field, moved, plate, row, screen, words } from "@gemma/ui";
 import { clamp, period, previewAmong, vectors, plugged } from "@gemma/core/internal.ts";
 import { sampled } from "./monitor.ts";
@@ -88,16 +88,16 @@ const share = (length: number) => min(1, log(1 + 20 * length) / log(201));
 
 type Row = {
   /** The moving picture whose past is shown. */
-  image: Picture | null;
+  image: Picture;
   /** How long ago each pixel is shown: black is now, white the longest ago. */
-  map: Picture | null;
+  map: Picture | undefined;
   /** How long ago the white parts are shown, in seconds. */
-  delay: Seconds<0> | null;
+  delay: Seconds<0>;
 };
 
 type Result = {
   /** The picture put together from different moments. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class TimeMap {
@@ -112,32 +112,25 @@ export default class TimeMap {
   };
   delay: Seconds<0> = 1;
 
-  private history: (History | undefined)[] = [];
+  private history?: History;
 
-  execute(given: readonly Row[]): Result[] {
-    this.history.length = given.length;
+  execute({ image, map, delay }: Row): Result | undefined {
     foreseePass(() => Array.from({ length: group }, (_, i) => i + 1).flatMap(count => [true, false].flatMap(first => (count < group ? [true] : [true, false]).map(last => codeOf(count, first, last)))));
-    return given.map(({ image, map, delay }, i) => {
-      if (!image || delay === null) {
-        this.history[i] = undefined;
-        return { image: null };
-      }
-      const { shelf: old = [], calm } = this.history[i] ?? {};
-      if (calm === delay && old[0]?.image === image) return { image: map && image };
-      const tick = performance.now() / 1000, span = delay, room = roomFor(image, span, tick), every = period() * max(1, ceil(span / (period() * (room - 2))));
-      const shelf = shelve(old, image, tick, every, span, room), seen = shelf[0].until === null ? shelf : [{ image, from: tick, until: null }, ...shelf];
-      const still = tick - seen[0].from >= span;
-      this.history[i] = { shelf, calm: still ? delay : null, every, sheets: span ? sheets(seen, tick, span) : [] };
-      return { image: map && (seen.length > 1 && !still ? cut(seen, map, span, tick) : image) };
-    });
+    const { shelf: old = [], calm } = this.history ?? {};
+    if (calm === delay && old[0]?.image === image) return map && { image };
+    const tick = performance.now() / 1000, span = delay, room = roomFor(image, span, tick), every = period() * max(1, ceil(span / (period() * (room - 2))));
+    const shelf = shelve(old, image, tick, every, span, room), seen = shelf[0].until === null ? shelf : [{ image, from: tick, until: null }, ...shelf];
+    const still = tick - seen[0].from >= span;
+    this.history = { shelf, calm: still ? delay : null, every, sheets: span ? sheets(seen, tick, span) : [] };
+    if (!map) return;
+    return { image: seen.length > 1 && !still ? cut(seen, map, span, tick) : image };
   }
 
-  display({ image, map, delay }: Row) {
-    const { outputs, index } = all<TimeMap>(), result = outputs[index]?.image;
-    const { shelf, every = 0, sheets = [] } = this.history[index] ?? {}, kept = shelf?.length ?? 0;
-    const seen = map && sampled(map), stack = canvas(well.width, well.height, p => {
+  display({ image, map, delay }: Partial<Row>, result?: Result) {
+    const { shelf, every = 0, sheets = [] } = this.history ?? {}, kept = shelf?.length ?? 0;
+    const seen = map ? sampled(map) : null, stack = canvas(well.width, well.height, p => {
       p.rect(0, 0, well.width, well.height, "glass");
-      if (!image || !kept || delay === null || seen === undefined)
+      if (!image || !kept || delay === undefined || seen === undefined)
         return p.show(seen === undefined ? map : image, 5, 5, well.width - 10, well.height - 10);
       const part = share(delay), [x, , w, h] = gp.fit(image, box).box;
       const back = (age: number): Vector2 => [box.left + x + age * part * way[0], box.bottom - h + age * part * way[1]];
@@ -157,7 +150,7 @@ export default class TimeMap {
       });
       p.show(`${kept} × ${words(every < 60 ? Number(every.toPrecision(3)) : every, "s")}`, 12, well.height - 22, well.width - 24, 18, { size: 12, align: "start", color: "quiet" });
     }).ports({ input: "image", at: 1 / 3 }).ports({ input: "map", at: 2 / 3 });
-    return plate(row(stack, screen(result, well).ports({ output: "image" })), field("delay").height(36));
+    return plate(row(stack, screen(result?.image, well).ports({ output: "image" })), field("delay").height(36));
   }
 }
 

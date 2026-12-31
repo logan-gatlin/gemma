@@ -175,7 +175,8 @@ function editField(event: Changed & { readonly kind?: Kind }) {
   const prefixes = kindsAt(kind, readPath(path)).flatMap(({ address }) => address === undefined ? [] : [address]);
   const prefix = rules?.address ?? prefixes.find(prefix => typeof held === "string" && held.startsWith(prefix)) ?? prefixes[0];
   if (prefix !== undefined && typeof text === "string") return { [binding]: replaceAt(config[binding], path, media().entered(prefix, text)) };
-  const clears = text?.trim() === "" && first !== undefined && valueAt(first, path) == null;
+  const clears = text?.trim() === "" && valueAt(first, path) == null;
+  if (clears && !path && first === undefined && held === undefined) return {};
   const words = typeof held === "string" || held == null && kindsAt(kind, readPath(path)).some(part => part.type === "string");
   const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : words ? text : colors.read(text, Array.isArray(held) ? held[3] : undefined);
   const vector = !Array.isArray(config[binding]) && path && members(kind).find(kind => kind.type === "vector");

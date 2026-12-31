@@ -11,17 +11,7 @@
       "outputs": { "Image": "black.image" },
       "ends": [[-480, 300], [4910, -240]],
       "nodes": {
-        "gaps": {
-          "kind": "@gemma/math#equals",
-          "at": [0, 0],
-          "inputs": { "a": "in.Pictures" }
-        },
-        "slots": {
-          "kind": "@gemma/basics#total",
-          "at": [480, 0],
-          "values": { "way": "Count" },
-          "inputs": { "list": "gaps.result" }
-        },
+        "slots": { "kind": "@gemma/basics#total", "at": [480, 0], "values": {"way": "Count"}, "inputs": {"list": "in.Pictures"} },
         "length": {
           "kind": "@gemma/math#math",
           "at": [960, 0],
@@ -63,21 +53,11 @@
           "values": { "op": "Mod" },
           "inputs": { "a": "step.result", "b": "length.result" }
         },
-        "scene": {
-          "kind": "@gemma/basics#item",
-          "at": [2400, 500],
-          "inputs": { "list": "slots.soFar", "index": "round.result" }
-        },
-        "chosen": {
-          "kind": "@gemma/math#equals",
-          "at": [2880, 0],
-          "inputs": { "a": "slots.soFar", "b": "scene.item" }
-        },
         "fade": {
           "kind": "@gemma/motion#spring",
           "at": [3360, 0],
           "values": { "settle": 1, "bounce": 0 },
-          "inputs": { "value": "chosen.result", "settle": "in.Fade" }
+          "inputs": { "value": "levels.list", "settle": "in.Fade" }
         },
         "blend": {
           "kind": "composite",
@@ -92,7 +72,25 @@
             "source": "name On Black;\ninput picture: texture, \"The pictures mixed together.\";\n\nfn draw(at: vec2f) -> vec4f {\n  return vec4f(look(picture, at).rgb, 1);\n}"
           },
           "inputs": { "image": "blend.image" }
-        }
+        },
+        "weight": {
+          "name": "Scene Weight",
+          "inputs": { "Item": null, "Current": "round.result" },
+          "outputs": { "Result": "level.result" },
+          "ends": [[-480, 200], [1060, 200]],
+          "nodes": {
+            "chosen": { "kind": "@gemma/math#equals", "at": [0, 0], "inputs": {"a": "in.Item", "b": "in.Current"} },
+            "level": { "kind": "@gemma/math#math", "at": [460, 0], "values": {"op": "Multiply", "b": 1}, "inputs": {"a": "chosen.result"} }
+          }
+        },
+        "levels": {
+          "kind": "@gemma/basics#map",
+          "at": [2550, 0],
+          "inputs": { "list": "indices.numbers" },
+          "slots": { "step": {"node": "weight", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
+        },
+        "indices": { "kind": "@gemma/basics#number-series", "at": [1510, 0], "inputs": {"count": "slots.value", "to": "last.result"} },
+        "last": { "kind": "@gemma/math#math", "at": [970, -440], "values": {"op": "Subtract", "b": 1}, "inputs": {"a": "slots.value"} }
       }
     }
   }

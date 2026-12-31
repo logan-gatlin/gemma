@@ -9,8 +9,9 @@ export default (api: Surroundings) => {
   "use strict";
   const { addresses, clocks, sameValue, Reading, trace, watch } = api;
   const GRACE = 100, deadlines = addresses.closing;
-  const jobs = new Map<string, Errand>();
-  const suspended = new Map<string, { step: Step; run: Errand }>();
+  type Key = string | NonNullable<Draft["child"]>;
+  const jobs = new Map<Key, Errand>();
+  const suspended = new Map<Key, { step: Step; run: Errand }>();
   const retiring = new Set<Promise<void>>();
   let serial = 0, reported = false;
 
@@ -24,6 +25,8 @@ export default (api: Surroundings) => {
 
   function cancel(run: Errand) {
     run.cancelled = true;
+    queue.get(run)?.(false);
+    queue.delete(run);
     if (run.work && !run.reply) retiring.add(run.work);
     run.controller.abort();
   }
@@ -60,22 +63,34 @@ export default (api: Surroundings) => {
   }
 
   const failures: [string, string][] = [];
-  function sync(plan?: Plan) {
-    for (const [id, { step, run }] of suspended) {
-      const next = plan?.get(id);
-      if (next && next.def.local === step.def.local && sameValue(next.outputs, step.outputs)) continue;
-      suspended.delete(id);
+  function retained(step: Step, plan?: Plan) {
+    const source = step.original ?? step, next = plan?.get(source.id);
+    return next && next.copies === source.copies && next.entry.owner === source.entry.owner && next.def.local === source.def.local && next.def.request === source.def.request &&
+      next.host?.id === source.host?.id && next.host?.def.local === source.host?.def.local && sameValue(next.outputs, source.outputs) &&
+      (!source.host || next.structure === source.structure && sameValue(next.values, source.values));
+  }
+  function retire(key: Key) {
+    const active = jobs.get(key);
+    if (active) {
+      cancel(active);
+      jobs.delete(key);
+      api.changed(active.step.id);
+    }
+    const paused = suspended.get(key);
+    if (paused) {
+      suspended.delete(key);
+      const { step, run } = paused;
       const { clock } = run;
       const done = clocks.isolate(watch, clock, async () => {
-        const draft: Draft = { runner: step.runner };
+        const draft: Draft = { runner: step.runner, child: run.draft.child };
         const done = deadline(run);
         run.controller.abort();
         api.enter(step, undefined, { clock, draft });
         try {
           await api.endTurn(draft);
           for (const text of draft.cleanup ?? []) {
-            if (run.film) failures.push([id, text]);
-            else console.error(id + ": " + text);
+            if (run.film) failures.push([step.id, text]);
+            else console.error(step.id + ": " + text);
           }
         } finally {
           done();
@@ -86,37 +101,53 @@ export default (api: Surroundings) => {
       retiring.add(done);
       void done.then(() => retiring.delete(done), error => {
         retiring.delete(done);
-        console.error(id + ": " + trace(error));
+        console.error(step.id + ": " + trace(error));
       });
     }
-    for (const run of jobs.values()) {
-      const step = plan?.get(run.step.id);
-      if (!step || step.entry.owner !== run.step.entry?.owner || step.def.request !== run.step.def.request || step.def.local !== run.step.def.local || !sameValue(step.outputs, run.step.outputs)) {
-        if (!run.cancelled) cancel(run);
-        jobs.delete(run.step.id);
-        api.changed(run.step.id);
-      } else check(run);
+  }
+  function sync(plan?: Plan) {
+    for (const [key, { step }] of suspended) if (!retained(step, plan)) retire(key);
+    for (const [key, run] of jobs) {
+      if (!retained(run.step, plan)) retire(key);
+      else check(run);
     }
   }
 
-  function running(scope?: string) {
-    for (const [id, run] of jobs) if (!run.cancelled && !run.reply && run.item?.read && addresses.radio.within(run.draft.scope, () => addresses.moved(id, run.seen, run.item?.files, run.item))) run.controller.abort();
-    return jobs.values().some(run => (scope === undefined || run.draft.scope === scope) && !run.reply && !run.cancelled);
+  function running(scope?: string, nested = false) {
+    for (const run of jobs.values()) if (!run.cancelled && !run.reply && run.item?.read && addresses.radio.within(run.draft.scope, () => addresses.moved(run.step.id, run.seen, run.item?.files, run.item))) run.controller.abort();
+    return jobs.values().some(run => (nested || !run.draft.child || run.mode !== "live") && (scope === undefined || run.draft.scope === scope) && !run.reply && !run.cancelled);
+  }
+
+  const queue = new Map<Errand, (start: boolean) => void>();
+  let active = 0;
+  async function limited(run: Errand, start: () => Promise<void>) {
+    if (run.cancelled) return;
+    if (active < 8) active++;
+    else if (!await new Promise<boolean>(resume => queue.set(run, resume))) return;
+    try {
+      if (!run.cancelled) await start();
+    } finally {
+      const next = queue.entries().next().value;
+      if (next) {
+        queue.delete(next[0]);
+        next[1](true);
+      } else active--;
+    }
   }
 
   function inPlace(run: Errand, step: Step, previous: Memory | null) {
     const { clock, draft, inputs } = run, { id, media } = step;
-    suspended.delete(id);
+    const key = draft.child ?? id;
     const { controller } = run;
     const local = step.def.local!;
-    local.running = true;
+    local.running = (local.running ?? 0) + 1;
     run.document = api.plan();
     draft.signal = controller.signal;
     draft.errand = run;
     draft.accept = () => addresses.radio.within(draft.scope, () => addresses.radio.accept(run));
     let done: (() => void) | undefined;
     const cancelled = () => { done = deadline(run); };
-    controller.signal.addEventListener("abort", cancelled, { once: true });
+
     draft.again = run.again;
     draft.report = value => {
       run.report = value;
@@ -131,42 +162,46 @@ export default (api: Surroundings) => {
       }
     };
     let result: Results | undefined, fault: { error: unknown } | undefined;
-    const prior = run.mode !== "live" && jobs.values().filter(other => other !== run && other.draft.scope === draft.scope && !other.cancelled && !other.reply).toArray().at(-1)?.work;
-    const work = clocks.isolate(watch, clock, async () => {
+    const prior = run.mode !== "live" && !draft.child && jobs.values().filter(other => other !== run && !other.draft.child && other.draft.scope === draft.scope && !other.cancelled && !other.reply).toArray().at(-1)?.work;
+    const start = () => clocks.isolate(watch, clock, async () => {
       if (prior) await prior;
       if (run.cancelled) return;
+      suspended.delete(key);
+      controller.signal.addEventListener("abort", cancelled, { once: true });
       api.enter(step, Object.values(inputs), { clock, draft });
-      media.reads.begin();
+      if (!draft.child) media.reads.begin();
       try {
         result = await step.run(inputs, previous, draft);
       } catch (error) {
         fault = { error };
       } finally {
         if (controller.signal.aborted) await api.endTurn(draft);
-        if (draft.turn?.iterator && !run.cancelled) suspended.set(id, { step, run });
-        run.read!.take(media.reads.read);
+        if (draft.turn?.iterator && !run.cancelled) suspended.set(key, { step, run });
+        if (!draft.child) run.read!.take(media.reads.read);
         draft.timed = Math.max(draft.timed ?? 0, clocks.leave());
         api.leave(null);
         if (step.def.local) step.def.local.revision++;
       }
     });
+    const work = draft.child ? Promise.resolve().then(() => limited(run, start)) : start();
     run.work = work.then(() => conclude(run, fault ? { error: trace(fault.error) } : {}), error => {
       fault = { error };
       conclude(run, { error: trace(error) });
     }).finally(() => {
-      local.running = false;
-      local.install?.();
-      local.install = undefined;
+      if (--local.running! === 0) {
+        local.install?.();
+        local.install = undefined;
+      }
       controller.signal.removeEventListener("abort", cancelled);
       done?.();
       retiring.delete(run.work!);
     });
     return () => {
-      if (jobs.get(id) === run) jobs.delete(id);
-      addresses.over(id, run.number);
+      if (jobs.get(key) === run) jobs.delete(key);
+      if (!local.running) addresses.over(id, run.number);
       if (run.cancelled || draft.skipped) return;
       draft.reported = run.report;
-      media.reads.take(run.read!.read);
+      if (!draft.child) media.reads.take(run.read!.read);
       if (fault) throw fault.error;
       return result;
     };
@@ -178,13 +213,13 @@ export default (api: Surroundings) => {
       step, inputs, clock, mode: addresses.mode(), draft, film: !!draft.film, start: addresses.radio.start(), number: ++serial, seen: clocks.wall(),
       read: new Reading(media.reads.names), again: api.requested(id), controller: new AbortController(),
     };
-    addresses.begun(id);
-    jobs.set(id, run);
+    if (!step.def.local?.running) addresses.begun(id);
+    jobs.set(draft.child ?? id, run);
     api.changed(id);
     return inPlace(run, step, previous ?? null);
   }
 
-  async function settle(ms: number, done = () => !running()) {
+  async function settle(ms: number, done = () => !running(undefined, true)) {
     for (const end = clocks.wall() + ms; !done() && clocks.wall() < end; addresses.gather()) await Bun.sleep(1);
     return done();
   }
@@ -202,9 +237,10 @@ export default (api: Surroundings) => {
   }
 
   return {
-    sync, again: api.again, wait, running, settle, complete,
-    failure: () => jobs.values().find(run => run.draft.required && !run.cancelled && (run.reply?.error || run.reply?.fault)),
-    job: (id: string) => jobs.get(id),
+    sync, retire, again: api.again, wait, running, settle, complete,
+    failure: () => jobs.values().find(run => !run.draft.child && run.draft.required && !run.draft.threw && !run.cancelled && (run.reply?.error || run.reply?.fault)),
+    job: (id: string) => jobs.get(id) ?? jobs.values().find(run => run.step.id === id && run.draft.child?.last),
+    busy: (id: string) => jobs.has(id) || jobs.values().some(run => run.step.id === id),
     reported() { const sent = reported; reported = false; return sent; },
   };
 };

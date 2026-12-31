@@ -1,5 +1,4 @@
-import type { Place } from "./places.ts";
-import { all, type Pull, type Handler, type Vector2, type Mesh, type Kind, type Vector3, type Points, type Range, type Step, type Picture } from "@gemma/core";
+import type { Pull, Handler, Vector2, Range, Step, Picture } from "@gemma/core";
 import { nodeError, clamp, exporting, grid, memo, vectors } from "@gemma/core/internal.ts";
 import { compute, isPicture } from "@gemma/graphics/pass.ts";
 import { extent, pixels, type Dimensions } from "@gemma/graphics/size.ts";
@@ -8,7 +7,7 @@ import { fitProjector, type Match } from "./calibration.ts";
 import { modelView, picker, room } from "./landmarks.ts";
 import { spun, home } from "./orbit.ts";
 import { mount } from "./panels.ts";
-import { type Thing, type Lines } from "./shapes.ts";
+import type { Things } from "./shapes.ts";
 import { optics, project, viewOf, type Camera } from "./view.ts";
 
 const { width, height } = room, { hypot, min, round } = Math, { minus } = vectors;
@@ -75,16 +74,16 @@ const calibration = memo((pairs: readonly Match[]) => {
 
 type Row = {
   /** The mesh or objects to turn and pick points on with the mouse. */
-  model?: readonly (Thing | Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3> }> | Lines | null)[] | Points<Place> | null;
+  model?: Things;
   /** The projector resolution, or a picture of the same size to line the marks up with. */
-  size: Dimensions | Picture | null;
+  size: Dimensions | Picture | undefined;
 };
 
 type Result = {
   /** The last camera fitted to at least six points, for Render. */
-  camera: Camera | null;
+  camera: Camera | undefined;
   /** Show a crosshair on the projector while holding or nudging a mark. */
-  mark: Picture | null;
+  mark: Picture | undefined;
 };
 
 export default class FitProjector {
@@ -104,28 +103,22 @@ export default class FitProjector {
   basis = optics.frame;
   size: Dimensions | Picture = optics.frame;
   saved: Camera | null = null;
-  private previous?: { frame: Vector2; camera: Camera | null }[];
+  private previous?: { frame: Vector2; camera?: Camera };
 
-  execute(rows: readonly Row[]): Result[] {
-    const { basis, saved, selected, holding } = this, fitAt = calibration(this.pairs), active = holding && !exporting();
-    const previous: NonNullable<FitProjector["previous"]> = [];
-    const results = rows.map(({ size }, i) => {
-      const before = this.previous?.[i], frame = pixels(size) ?? before?.frame ?? basis;
-      const fit = fitAt(basis, frame), prior = saved ?? before?.camera;
-      const keep = prior && prior.frame[0] * frame[1] === prior.frame[1] * frame[0];
-      const camera = fit.camera ?? (keep ? { ...prior, frame } : null);
-      const chosen = fit.matches[selectedOf(selected, fit.matches)];
-      previous.push({ camera, frame });
-      return { camera, mark: active && chosen ? target(frame, chosen) : null };
-    });
-    this.previous = previous;
-    return results;
+  execute({ size }: Row): Result {
+    const { basis, saved, selected, holding } = this, frame = size ? pixels(size) : this.previous?.frame ?? basis;
+    const fit = calibration(this.pairs)(basis, frame), prior = saved ?? this.previous?.camera;
+    const keep = prior && prior.frame[0] * frame[1] === prior.frame[1] * frame[0];
+    const camera = fit.camera ?? (keep ? { ...prior, frame } : undefined);
+    const chosen = fit.matches[selectedOf(selected, fit.matches)];
+    this.previous = { frame, camera };
+    return { camera, mark: holding && !exporting() && chosen ? target(frame, chosen) : undefined };
   }
 
-  display({ model: given, size }: Row) {
+  display({ model: given, size }: Partial<Row>, result?: Result) {
     const { pairs, basis } = this;
-    const { outputs, index } = all<FitProjector>(), camera = outputs[index]?.camera ?? null;
-    const frame = pixels(size) ?? this.previous?.[index]?.frame ?? basis;
+    const camera = result?.camera ?? null;
+    const frame = size ? pixels(size) : this.previous?.frame ?? basis;
     const fit = calibration(pairs)(basis, frame), { matches, excluded } = fit;
     const error = nodeError(), fault = camera && !fit.camera ? `Last camera · ${fit.fault}` : fit.fault;
     const chosen = selectedOf(this.selected, matches), current = matches[chosen];

@@ -1,5 +1,5 @@
-import { all, type Handler, type Range, type Step } from "@gemma/core";
-import { controlDrag, atMost, filled, fraction, toward } from "@gemma/core/internal.ts";
+import { type Handler, type Range, type Step } from "@gemma/core";
+import { controlDrag, atMost, fraction, toward } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, roundUp, steady, travel, words } from "@gemma/ui";
 
 const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, limit = 1_000_000;
@@ -22,16 +22,16 @@ function scaleOf(from: number, to: number) {
 
 type Row = {
   /** The first number. */
-  from: number | null;
+  from: number;
   /** The last number. */
-  to: number | null;
+  to: number;
   /** How many numbers there are, with both ends. */
-  count: Range<0> & Step<1> | null;
+  count: Range<0> & Step<1>;
 };
 
 type Result = {
   /** The numbers in order, evenly spaced. */
-  numbers: readonly number[] | null;
+  numbers: readonly number[];
 };
 
 export default class NumberSeries {
@@ -48,21 +48,17 @@ export default class NumberSeries {
   to = 10;
   count: Range<0> & Step<1> = 5;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(row => {
-      if (!filled(row)) return { numbers: null };
-      const { from, to, count } = row;
-      atMost(whole(count), limit, "numbers");
-      return { numbers: spread(from, to, count) };
-    });
+  execute({ from, to, count }: Row): Result {
+    atMost(whole(count), limit, "numbers");
+    return { numbers: spread(from, to, count) };
   }
 
-  display({ from, to }: Row) {
-    const view = all<NumberSeries>(), { numbers } = view.outputs[view.index] ?? {};
+  display({ from, to }: Partial<Row>, output?: Result) {
+    const { numbers } = output ?? {};
     const ruler = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       p.rect(4, rule, width - 8, height - rule - 4, { fill: "paper", radius: 2 });
-      if (!numbers || from === null || to === null) return p.show(null, 0, 0, width, rule);
+      if (!numbers || from === undefined || to === undefined) return p.show(null, 0, 0, width, rule);
       const { step, least, most, ends: limits } = steady(scaleOf(from, to), ({ ends: [low, high] }) => [from, to].every(n => n >= low && n <= high));
       const [low, high] = limits.map((n, i) => travel("end" + i, n)), at = (n: number) => edge + room * fraction(n, low, high);
       if (!(high > low)) return p.show(null, 0, 0, width, rule);

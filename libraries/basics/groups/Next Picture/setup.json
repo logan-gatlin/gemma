@@ -2,27 +2,46 @@
   "source": "a5749852208a4daaadcc778a7e660a92",
   "main": "next",
   "description": "Show the next of several pictures each time a signal turns on. After the last comes the first",
-  "tags": ["switch", "advance", "step", "cycle", "playlist", "slideshow", "gallery", "presentation", "slides", "click", "cut", "flip through"],
+  "tags": [
+    "switch",
+    "advance",
+    "step",
+    "cycle",
+    "playlist",
+    "slideshow",
+    "gallery",
+    "presentation",
+    "slides",
+    "click",
+    "cut",
+    "flip through"
+  ],
   "nodes": {
     "next": {
       "name": "Next Picture",
       "inputs": { "Pictures": "pictures.value", "Trigger": "button.pressed" },
-      "outputs": { "Picture": "pick.item", "Index": "index.result" },
-      "ends": [[-480, 300], [3400, 120]],
+      "outputs": { "Picture": "pick.item", "Index": "round.result" },
+      "ends": [[-480, 220], [1920, 120]],
       "nodes": {
         "count": { "kind": "@gemma/signals#counter", "at": [0, 0], "inputs": { "trigger": "in.Trigger" } },
-        "gaps": { "kind": "@gemma/math#equals", "at": [0, 480], "inputs": { "a": "in.Pictures" } },
-        "slots": { "kind": "@gemma/basics#total", "at": [480, 480], "values": { "way": "Count" }, "inputs": { "list": "gaps.result" } },
-        "length": { "kind": "@gemma/math#math", "at": [960, 480], "values": { "op": "Max", "b": 1 }, "inputs": { "a": "slots.value" } },
-        "round": { "kind": "@gemma/math#math", "at": [1440, 0], "values": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "length.result" } },
-        "scene": { "kind": "@gemma/basics#item", "at": [1920, 480], "inputs": { "list": "slots.soFar", "index": "round.result" } },
-        "index": { "kind": "@gemma/math#math", "at": [2400, 480], "values": { "op": "Subtract", "b": 1 }, "inputs": { "a": "scene.item" } },
-        "pick": { "kind": "@gemma/basics#item", "at": [2880, 0], "inputs": { "list": "in.Pictures", "index": "index.result" } }
+        "slots": { "kind": "@gemma/basics#total", "at": [0, 480], "values": { "way": "Count" }, "inputs": { "list": "in.Pictures" } },
+        "length": { "kind": "@gemma/math#math", "at": [480, 480], "values": { "op": "Max", "b": 1 }, "inputs": { "a": "slots.value" } },
+        "round": {
+          "kind": "@gemma/math#math",
+          "at": [960, 0],
+          "values": { "op": "Mod" },
+          "inputs": { "a": "count.total", "b": "length.result" }
+        },
+        "pick": { "kind": "@gemma/basics#item", "at": [1440, 0], "inputs": { "list": "in.Pictures", "index": "round.result" } }
       },
       "at": [0, 0]
     },
     "button": { "kind": "button", "at": [-480, 480] },
-    "pictures": { "kind": "list", "at": [-480, 120], "inputs": { "in0": "picture-1.image", "in1": "picture-2.image", "in2": "picture-3.image" } },
+    "pictures": {
+      "kind": "list",
+      "at": [-480, 120],
+      "inputs": { "in0": "picture-1.image", "in1": "picture-2.image", "in2": "picture-3.image" }
+    },
     "picture-1": {
       "kind": "@gemma/graphics#gradient",
       "at": [-1000, -580],

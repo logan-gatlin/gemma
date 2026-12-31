@@ -1,16 +1,16 @@
-import { all, type Seconds } from "@gemma/core";
+import type { Seconds } from "@gemma/core";
 import { monitor, Signal } from "./detector.ts";
 
 type Row = {
   /** The value to watch. */
   value: unknown;
   /** How many seconds the pulse stays on, starting over with each new hit. */
-  hold: Seconds<0> | null;
+  hold: Seconds<0>;
 };
 
 type Result = {
   /** On for a moment each time the value changes. */
-  pulse: boolean | null;
+  pulse: boolean;
 };
 
 export default class Changed {
@@ -24,32 +24,14 @@ export default class Changed {
     </svg>`,
   };
   hold: Seconds<0> = 0.1;
-  private signals: Signal[] = [];
-  known = new Map<string | number, Signal>();
+  private signal = new Signal();
 
-  execute(given: readonly Row[]): Result[] {
-    const limit = Math.max(2, Math.min(512, Math.floor(65536 / given.length)));
-    const ids = new Map<string | number, Signal>();
-    let keyed = given.length > 0;
-    for (const { value } of given) {
-      const id = value && typeof value === "object" && "id" in value ? value.id : undefined;
-      if (typeof id !== "string" && typeof id !== "number" || ids.has(id)) {
-        keyed = false;
-        ids.clear();
-        break;
-      }
-      ids.set(id, this.known.get(id) ?? new Signal());
-    }
-    this.known = ids;
-    this.signals.length = given.length;
-    const order = ids.values();
-    return given.map(({ value, hold }, i) => {
-      const signal = this.signals[i] = (keyed ? order.next().value : this.signals[i]) ?? new Signal();
-      return { pulse: signal.update(value, hold, signal.value !== undefined && value !== signal.value, limit) };
-    });
+  execute({ value, hold }: Row): Result {
+    const before = this.signal.value;
+    return { pulse: this.signal.update(value, hold, before !== undefined && value !== before) };
   }
 
-  display({ value }: Row) {
-    return monitor(this.signals[all().index], value, "change");
+  display({ value }: Partial<Row>) {
+    return monitor(this.signal, value, "change");
   }
 }

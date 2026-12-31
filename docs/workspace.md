@@ -88,7 +88,7 @@ Resetting an argument removes its saved value and recreates the node so the cons
 
 `values` stores edits to fields, including [local input values](io.md#inputs).
 After construction, `"values": { "factor": 6 }` on [Scale](execute.md) sets `this.factor` to 6.
-A connected cable takes precedence in `given` and leaves that field intact.
+A connected cable takes precedence in the input record and leaves that field intact.
 
 The project saves edits made through the editor, including [edits returned by mouse handlers](press_and_drag.md#edits).
 If the running node assigns `this.factor = 10`, reopening the project still restores 6.
@@ -135,7 +135,7 @@ Gemma checks a node’s types before running it.
 A [type error](exceptions.md#type-errors) leaves the last working version in place.
 
 In a JavaScript file, use JSDoc to give the argument of `execute` its type.
-For example, `@param {{ value: number | null }[]} given` describes one numeric input.
+For example, `@param {{ value: number }} row` describes one numeric input.
 
 When Gemma opens a project with its own code, it creates a hidden `.gemma/` folder that points to the installed type definitions.
 TypeScript editors use these definitions for completion and error reporting.

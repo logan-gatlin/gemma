@@ -9,23 +9,21 @@ A [loop](#loops) carries a value from the previous tick.
 ```plan ts
 import { delta } from "@gemma/core";
 
-type Row = { goal: number | null };
-type Result = { value: number | null };
+type Row = { goal: number };
+type Result = { value: number };
 
 export default class Follow {
   static meta = { name: "Follow" };
   goal = 0;
-  private values: (number | null)[] = [];
+  private value?: number;
 
-  execute(given: readonly Row[]): Result[] {
-    this.values = given.map(({ goal }, i) => {
-      if (goal === null) return null;
-      const before = this.values[i] ?? goal;
-      if (before === goal) return goal;  | No clock read at the goal
-      const gap = (before - goal) * 0.5 ** (delta() / 0.1);
-      return Math.abs(gap) < 0.001 ? goal : goal + gap;
-    });
-    return this.values.map(value => ({ value }));
+  execute({ goal }: Row): Result {
+    this.value ??= goal;
+    if (this.value !== goal) {  | No clock read at the goal
+      const gap = (this.value - goal) * 0.5 ** (delta() / 0.1);
+      this.value = Math.abs(gap) < 0.001 ? goal : goal + gap;
+    }
+    return { value: this.value };
   }
 }
 ```
@@ -35,7 +33,7 @@ With a change from 0 to 8, the curve passes through 4 at 0.1 seconds and 6 at 0.
 Live ticks can fall between those times.
 
 When the gap falls below 0.001, Follow returns the exact goal.
-When all positions have reached their goals, the next call skips `delta()` and Follow stops running until Goal changes.
+The next call skips `delta()` and Follow stops running until Goal changes.
 
 ## Clocks
 
@@ -52,6 +50,8 @@ At a constant speed of 120 pixels per second, `120 * performance.now() / 1000` i
 ### delta()
 
 The duration of the current tick in seconds.
+In a [slot](slots.md#state), only the first call in a tick gets that duration.
+With a field `private elapsed = 0`, `this.elapsed += delta()` adds up the time for the ticks when the node runs.
 The first tick of live playback has a duration of zero.
 Step and film export give the first tick a full interval.
 
@@ -116,43 +116,34 @@ Other faults and [warnings](exceptions.md#warn) appear in the report.
 ## Loops
 
 The cable that closes a loop appears dashed.
-It carries the previous tick’s results.
-On the first tick or after a failure at the source, the corresponding input fields contain `null`.
+It carries the previous tick’s value.
+On the first tick or after a failure at the source, it carries `undefined`.
 A leading `~` marks this delay in [workspace.json](workspace.md#cables).
 
-If every node in the loop passes a `null` field through unchanged, the loop stays empty.
-A Switch with an initial value or a fallback such as `before ?? 0` supplies the first value.
+If the receiving input requires a value, Gemma [skips the node](execute.md#empty-inputs) and the loop can stay empty.
+An optional input with a default supplies the first value.
 
 ```ts
-type Row = { before: number | null };
+type Row = { before?: number };
 type Result = { count: number };
 
 export default class CountTicks {
   static meta = { name: "Count ticks" };
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ before }) => ({ count: (before ?? 0) + 1 }));
+  execute({ before = 0 }: Row): Result {
+    return { count: before + 1 };
   }
 }
 ```
 
-With Count connected to Before, the first three lists on Count are `[1]`, `[2]`, and `[3]`.
+With Count connected to Before, the first three values on Count are 1, 2, and 3.
 A Delay adds its own duration to the cable’s one tick.
 At [120 ticks per second](#exact-runs), a loop with a one-second Delay takes 121 ticks per circuit.
 
 Breaking the loop elsewhere leaves the dashed cable’s delay in place.
 Reconnecting that cable while the loop is open removes the delay.
 The delay applies to values.
-Count ticks declares both ports as numbers.
+Count ticks declares a numeric output and an optional numeric input.
 If the loop leaves a [type variable](io.md#connected-types) unresolved, Gemma uses `unknown`.
-
-## Lists in a loop
-
-Ordinary cables determine the number of [input records](execute.md#pairing-inputs).
-If every list arrives on a delayed cable, the longest list determines the count.
-
-A single delayed item repeats across all the current records.
-With several delayed items, Gemma fills missing positions with `null` and drops surplus items.
-For a current list of three items, a delayed `[3, 4]` acts as `[3, 4, null]`.
 
 ## Async work
 
@@ -162,31 +153,30 @@ An `async *execute` generator can also keep local state across ticks and produce
 ```plan ts
 import { signal } from "@gemma/core";
 
-type Row = { url: string | null };
-type Result = { text: string | null };
+type Row = { url: string };
+type Result = { text: string };
 
 export default class FetchText {
   static meta = { name: "Fetch text" };
   url = "";
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    return Promise.all(given.map(async ({ url }) => {
-      if (!url) return { text: null };
-      const response = await fetch(url, { signal: signal() });
-      if (!response.ok) throw "HTTP " + response.status;
-      const text = await response.text();  | Still the same tick
-      return { text };
-    }));
+  async execute({ url }: Row): Promise<Result | undefined> {
+    if (!url) return;
+    const response = await fetch(url, { signal: signal() });
+    if (!response.ok) throw "HTTP " + response.status;
+    const text = await response.text();  | Still the same tick
+    return { text };
   }
 }
 ```
 
-Fetch text waits for all response bodies and returns the texts in input order on the same tick.
-An empty URL produces a `null` text field.
+Fetch text waits for the response body and returns the text on the same tick.
+An empty URL gives no result.
 For a simple file or URL read, [`read(url)`](io.md#read) works in a synchronous node and returns `null` while the bytes are pending during playback.
 
 ## While the node waits
 
 An `await` holds the current tick of the group until the promise settles.
+A [slot](slots.md#map) lets the host continue while the node inside waits.
 [`read`](io.md#read), [`write`](io.md#write), and [`keep`](io.md#keep) remain available after the wait.
 
 During [live playback](#live-playback), other nodes in the group wait too.
@@ -212,76 +202,76 @@ Deleting or replacing the instance cancels the run and Gemma discards any later 
 
 ## One answer
 
-An `async execute` function returns a promise for one list of output records.
-For Fetch text the return type is `Promise<Result[]>`.
+An `async execute` function returns a promise for one result or `undefined`.
+For Fetch text the return type is `Promise<Result | undefined>`.
 A promise from a synchronous `execute` causes a fault, even when the function returns the promise directly without `await`.
 
 ```ts
 import { download } from "@gemma/core";
 
-type Row = { url: string | null };
-type Result = { path: string | null };
+type Row = { url: string };
+type Result = { path: string };
 
 export default class LocalCopy {
   static meta = { name: "Local copy" };
   url = "";
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    return Promise.all(given.map(async ({ url }) => ({
-      path: url ? await download(url) : null,
-    })));
+  async execute({ url }: Row): Promise<Result | undefined> {
+    if (url) return { path: await download(url) };
   }
 }
 ```
 
 [`download`](io.md#download) asks for confirmation before fetching a large file.
-Local copy returns one path per URL.
+Local copy returns the path of the downloaded file.
 
 ## Several answers
 
-An `async *execute` generator yields lists of output records on successive ticks.
-In `AsyncGenerator<Result[], Result[], readonly Row[]>` the three types describe what it yields, what it returns and what it receives on the next tick.
+An `async *execute` generator yields results on successive ticks.
+In `AsyncGenerator<Result, Result, Row>` the three types describe what it yields, what it returns, and what it receives on the next tick.
 A synchronous generator (`*execute`) causes a fault.
+To yield no value on some ticks, use `Result | undefined` for the first type.
 
 | Expression | Behavior |
 | --- | --- |
-| `given = yield results` | Publishes the list and resumes on the next tick with that tick’s input records. |
-| `given = yield []` | Publishes an empty list and resumes with the next tick’s input records. |
-| `return results` | Publishes the final list and ends the run. |
+| `row = yield result` | Publishes the result and resumes on the next tick with that tick’s input record. |
+| `row = yield undefined` | Leaves the outputs empty and resumes with the next tick’s input record. |
+| `return result` | Publishes the final result and ends the run. |
 
 ```ts
 import { write, type Address } from "@gemma/core";
 
-type Row = { port: Address<"midi:", "save"> | null; held: boolean | null };
+type Row = { port?: Address<"midi:", "save">; held?: boolean };
 type Result = { playing: boolean };
 
 export default class HoldMiddleC {
   static meta = { name: "Hold middle C" };
   port = "";
   held = false;
-  async *execute(given: readonly Row[]): AsyncGenerator<Result[], Result[], readonly Row[]> {
-    const port = given[0]?.port;
-    if (!port || !given[0].held) return [{ playing: false }];
+  async *execute(row: Row): AsyncGenerator<Result, Result, Row> {
+    const { port } = row;
+    if (!port || !row.held) return { playing: false };
     const send = (bytes: number[]) =>
       write(port + "?append", new Uint8Array(bytes));
     try {
       send([144, 60, 64]);
       do {
-        given = yield [{ playing: true }];
-      } while (given[0]?.port === port && given[0].held);
+        row = yield { playing: true };
+      } while (row.port === port && row.held);
     } finally {
       send([128, 60, 0]);
     }
-    return [{ playing: false }];
+    return { playing: false };
   }
 }
 ```
 
-Hold middle C uses the first input record to control one note on the selected [MIDI port](io.md#messages).
-It yields `[{ playing: true }]` while Held stays on.
+Hold middle C controls one note on the selected [MIDI port](io.md#messages).
+It yields `{ playing: true }` while Held stays on.
 A change of port or a release ends the loop.
+Both inputs are optional so the generator can release the note even when a cable stops supplying a value.
 The original port stays in scope for the note-off message.
 
-In `given = yield [{ playing: true }]`, the third type in `AsyncGenerator` makes the new value of `given` a list of input records.
+In `row = yield { playing: true }`, the third type in `AsyncGenerator` makes the new value of `row` an input record.
 
 ## Cleanup
 

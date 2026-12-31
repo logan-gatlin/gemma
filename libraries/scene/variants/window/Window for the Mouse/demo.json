@@ -249,9 +249,10 @@
       "inputs": { "point": "mouse.value", "transform": "small.transform" }
     },
     "small": { "kind": "transform", "values": { "scale": [0.6, 0.6] } },
+    "frames": { "kind": "@gemma/basics#list", "inputs": { "in0": "shown.transform" } },
     "cursor": {
       "kind": "instance",
-      "inputs": { "original": "cursor-paint.drawing", "places": "shown.transform" }
+      "inputs": { "original": "cursor-paint.drawing", "places": "frames.value" }
     },
     "pointed": {
       "kind": "@gemma/graphics#cel",

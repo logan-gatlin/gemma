@@ -36,26 +36,26 @@ function mannequin(p: Pen) {
   for (const [width, chain] of limbs) for (const side of [0, 1]) p.path(gp.trail(chain.map(i => drawn[i + side])), { stroke: cloth, width });
 }
 
-type Bodies = readonly (Joints | null)[] | null | undefined;
+type Bodies = readonly (Joints | undefined)[] | undefined;
 const firstOf = (bodies: Bodies) => bodies?.findIndex(Boolean) ?? -1;
 
 export type Row = {
   /** The picture to look for people in. */
-  image: Picture | null;
+  image: Picture;
   /** How many people to follow at the same time. */
-  count: Step<1> | null;
+  count: Step<1>;
 };
 
-type Result = {
+export type Result = {
   /** The 33 joints of every person; a person who is gone leaves their place empty. */
-  bodies: readonly (Joints | null)[] | null;
+  bodies: readonly (Joints | undefined)[];
   /** The lines between the joints, ready to paint. */
-  bones: Path | null;
+  bones: Path;
   /** White where a person is and black elsewhere. */
-  mask: Picture | null;
+  mask: Picture;
 } & {
   /** Where this joint is in the picture. */
-  [Name in NonNullable<typeof joints[number]>]: Vector2 | null;
+  [Name in NonNullable<typeof joints[number]>]: Vector2 | undefined;
 };
 
 export const body = (from = model) => tracker<Row, Result, Whole>(from, {
@@ -70,13 +70,13 @@ export const body = (from = model) => tracker<Row, Result, Whole>(from, {
   find(seen, image) {
     const there = seen.filter(one => one !== null);
     return {
-      bodies: seen.map(one => one && placed(one.places.slice(0, joints.length), image)), mask: covered(there, image),
+      bodies: seen.map(one => one ? placed(one.places.slice(0, joints.length), image) : undefined), mask: covered(there, image),
       bones: together(there.flatMap(({ places }) => bones.map(chain => polyline(chain.map(i => flat(places[i], image)))))),
     };
   },
   place(name, seen, image) {
     const one = seen.find(Boolean);
-    return one ? flat(one.places[joints.findIndex(joint => joint === name)], image) : null;
+    return one ? flat(one.places[joints.findIndex(joint => joint === name)], image) : undefined;
   },
   figures({ bodies }: { readonly bodies?: Bodies }, picked) {
     const first = firstOf(bodies);

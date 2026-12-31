@@ -1,4 +1,4 @@
-import { all, transforms, type Transform, type Vector2, type Vector3, type Range, type Step, type Names } from "@gemma/core";
+import { transforms, type Transform, type Vector2, type Vector3, type Range, type Step, type Names } from "@gemma/core";
 import { nodeError, spaces } from "@gemma/core/internal.ts";
 import { pixels } from "@gemma/graphics/size.ts";
 import { field, plate } from "@gemma/ui";
@@ -18,16 +18,16 @@ function cameraAt([x, y, z]: Vector3, [width, height]: Vector2, frame: Transform
 
 type Row = {
   /** Where the screen hangs and how it is turned, instead of upright in the middle of the scene. */
-  screen?: Transform<3> | null;
+  screen?: Transform<3>;
   /** Where the eye is, counted right, up and toward the visitor from the middle of the scene. */
-  eye: Vector3 | null;
+  eye: Vector3 | undefined;
   /** The width and height of the screen, in the units of the scene. */
-  size: readonly [Range<0> & Step<1>, Range<0> & Step<1>] & Names<["Width","Height"]> | null;
+  size: readonly [Range<0> & Step<1>, Range<0> & Step<1>] & Names<["Width","Height"]>;
 };
 
 type Result = {
   /** The camera that looks through the window, for Render. */
-  camera: Camera | null;
+  camera: Camera;
 };
 
 export default class Window {
@@ -43,23 +43,19 @@ export default class Window {
   eye: Vector3 = start;
   size: readonly [Range<0> & Step<1>, Range<0> & Step<1>] & Names<["Width","Height"]> = [1600, 900];
 
-  private eyes: Vector3[] = [];
+  private lastEye = start;
 
-  execute(given: readonly Row[]): Result[] {
-    this.eyes.length = given.length;
-    return given.map(({ screen = upright, eye, size }, i) => {
-      const at = this.eyes[i] = eye ?? this.eyes[i] ?? start;
-      if (!screen || !size) return { camera: null };
-      if (!size.every(n => n > 0)) throw "The screen size must be above 0";
-      const frame = frameOf(screen);
-      return { camera: cameraAt(spaces.point(transforms.inverse(frame)!, at), size, frame) };
-    });
+  execute({ screen = upright, eye, size }: Row): Result {
+    if (!size.every(n => n > 0)) throw "The screen size must be above 0";
+    const frame = frameOf(screen);
+    this.lastEye = eye ?? this.lastEye;
+    return { camera: cameraAt(spaces.point(transforms.inverse(frame)!, this.lastEye), size, frame) };
   }
 
-  display({ screen, eye, size }: Row) {
-    const at = eye ?? this.eyes[all<Window>().index] ?? start;
+  display({ screen, eye, size }: Partial<Row>) {
+    const at = eye ?? this.lastEye;
     return plate(
-      room(at, size, frameOf(screen ?? upright), !!nodeError()).ports({ input: "screen", at: 0.3 }).ports({ input: "eye", output: "camera", at: 0.7 }),
+      room(at, size ?? null, frameOf(screen ?? upright), !!nodeError()).ports({ input: "screen", at: 0.3 }).ports({ input: "eye", output: "camera", at: 0.7 }),
       field("eye", { label: "", step: 1 }),
       field("size"),
     );

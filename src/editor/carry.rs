@@ -29,10 +29,13 @@ impl Carry {
 }
 
 pub(super) struct Flight {
-    at: Pos,
+    pub at: Pos,
     from: Pos,
     way: Option<(Pos, Glide)>,
     height: Glide,
+    pub scale: f32,
+    pub lift: Option<Glide>,
+    slot: bool,
 }
 
 impl Flight {
@@ -42,6 +45,9 @@ impl Flight {
             from: at,
             way: None,
             height: Glide::rest(0.),
+            scale: 1.,
+            lift: None,
+            slot: false,
         }
     }
 
@@ -59,20 +65,37 @@ impl Flight {
     fn hold(&mut self, at: Pos, time: Instant) {
         self.at = at;
         self.way = None;
-        self.height.coast_to(1., motion::QUICK, time);
+        self.scale = 1.;
+        let span = if self.lift.is_some() {
+            motion::span(70)
+        } else {
+            motion::QUICK
+        };
+        self.height.coast_to(1., span, time);
     }
 
-    fn fall(&mut self, home: Pos, time: Instant) -> bool {
+    fn fall(&mut self, home: Pos, scale: f32, time: Instant) -> bool {
+        let span = if self.slot {
+            motion::span(160)
+        } else {
+            motion::TRAVEL
+        };
         let glide = match self.way {
-            Some((to, glide)) if to == home => glide,
+            Some((to, glide)) if self.slot || to == home => glide,
             _ => {
-                let glide = Glide::travel(time);
+                let glide = Glide::coast(0., 1., span, time);
                 (self.from, self.way) = (self.at, Some((home, glide)));
                 glide
             }
         };
-        self.height.coast_to(0., motion::TRAVEL, time);
-        self.at = self.from + (home - self.from) * glide.at(time);
+        self.height.coast_to(0., span, time);
+        let t = if self.slot {
+            slots::ease(glide.linear(time))
+        } else {
+            glide.at(time)
+        };
+        self.at = self.from + (home - self.from) * t;
+        self.scale = 1. + (scale - 1.) * t;
         glide.moving(time)
     }
 }
@@ -89,17 +112,27 @@ fn landing(cards: &[Spot], others: &[Spot], way: Pos) -> Pos {
 
 impl Editor {
     pub(super) fn seen_at(&self, id: &str) -> Option<Pos> {
-        let flight = self.afloat.get(id).map(|flight| flight.at);
-        flight.or_else(|| self.positions.get(id).copied())
+        Some(self.pose(id)?.at)
     }
 
     pub(super) fn floats(&self, id: &str) -> bool {
         self.afloat.contains_key(id)
+            || self
+                .worker
+                .snapshot
+                .ancestors(id)
+                .any(|host| self.afloat.contains_key(host))
     }
 
     pub(super) fn height_of(&self, id: &str) -> f32 {
         let flight = self.afloat.get(id);
-        flight.map_or(0., |flight| flight.height.at(self.pace.time))
+        flight.map_or(0., |flight| {
+            if flight.slot {
+                slots::ease(flight.height.linear(self.pace.time))
+            } else {
+                flight.height.at(self.pace.time)
+            }
+        })
     }
 
     pub(super) fn aloft(&self) -> bool {
@@ -111,8 +144,19 @@ impl Editor {
     }
 
     pub(super) fn take_hold(&mut self, grip: String, anchor: Pos) {
-        let starts = self.selected.iter();
-        let starts = starts.filter_map(|id| Some((id.clone(), self.seen_at(id)?)));
+        let starts = self
+            .selected
+            .iter()
+            .filter(|id| **id == grip || !self.worker.snapshot.parents.contains_key(*id));
+        let starts = starts.filter_map(|id| {
+            let pose = self.pose(id)?;
+            let corner = if !pose.visible {
+                anchor - point(self.shown(id)?.bounds.size.width - px(35.5), px(20.5))
+            } else {
+                anchor - (anchor - pose.at) / pose.scale
+            };
+            Some((id.clone(), corner))
+        });
         let starts: HashMap<_, _> = starts.collect();
         if !self.afloat.is_empty() {
             let caught = self.afloat.iter_mut();
@@ -169,8 +213,13 @@ impl Editor {
                 .afloat
                 .entry(id.clone())
                 .or_insert_with(|| Flight::from(*start));
+            if !flight.slot && self.worker.snapshot.parents.contains_key(id) {
+                flight.lift = Some(Glide::coast(1., 0., motion::span(60), time));
+                flight.slot = true;
+            }
             flight.hold(*start + way, time);
         }
+        self.seek_slot();
     }
 
     pub(super) fn fly(&mut self) -> bool {
@@ -182,7 +231,9 @@ impl Editor {
         let held = |id: &String| matches!(&self.drag, Some(Drag::Move(carry)) if carry.holds(id));
         let waits = |id: &String, flight: &Flight| {
             let start = self.shown(id).map(|card| card.bounds + flight.start());
-            self.grabbed(id) || start.is_some_and(|start| self.under_cable(id, start))
+            (flight.slot && self.worker.changing_slots())
+                || self.grabbed(id)
+                || start.is_some_and(|start| self.under_cable(id, start))
         };
         let (mut rises, mut waiting, mut falls) = (false, HashSet::new(), false);
         for (id, flight) in self.afloat.iter() {
@@ -201,12 +252,30 @@ impl Editor {
         if !falls {
             return rises;
         }
+        let homes: HashMap<_, _> = self
+            .afloat
+            .keys()
+            .filter_map(|id| Some((id.clone(), self.stowed_pose(id)?)))
+            .collect();
         self.afloat.retain(|id, flight| {
             if matches!(&self.drag, Some(Drag::Move(carry)) if carry.holds(id)) {
                 return true;
             }
-            let home = self.positions.get(id);
-            waiting.contains(id) || home.is_some_and(|home| flight.fall(*home, time))
+            if waiting.contains(id) {
+                return true;
+            }
+            let Some(home) = homes.get(id) else {
+                return false;
+            };
+            if flight.fall(home.at, home.scale, time) {
+                return true;
+            }
+            if flight.slot && self.worker.snapshot.parents.contains_key(id) {
+                self.clamps
+                    .closing
+                    .insert(id.clone(), Glide::coast(0., 1., motion::span(120), time));
+            }
+            false
         });
         true
     }
@@ -217,7 +286,11 @@ impl Editor {
             return None;
         }
         let snapshot = &self.worker.snapshot;
-        let on = |id: &str| id != card && self.card_bounds(id).contains(&self.pointer);
+        let on = |id: &str| {
+            id != card
+                && !snapshot.parents.contains_key(id)
+                && self.card_bounds(id).contains(&self.pointer)
+        };
         let inside = self.open_group().and_then(|id| snapshot.graph.group(id));
         let leaving = inside.filter(|group| on(&group.inlet()) || on(&group.outlet()));
         let (group, into) = match leaving {
@@ -268,12 +341,24 @@ impl Editor {
         if !carry.moved {
             return;
         }
+        let home = *home;
+        if self.land_in_slot() {
+            for id in carry.cards() {
+                if let Some(flight) = self.afloat.get_mut(id) {
+                    flight.slot = true;
+                }
+            }
+            return;
+        }
         if !new && let Some(edit) = self.through_group(carry) {
             self.worker.queue(edit);
             return;
         }
+        if carry.starts.len() == 1 && self.lift_to_desk(&carry.grip, at) {
+            return;
+        }
         let others = self.others(self.open_group(), |id| carry.holds(id));
-        let way = landing(&cards, &others, at - *home);
+        let way = landing(&cards, &others, at - home);
         if way == Pos::default() {
             return;
         }
@@ -357,15 +442,15 @@ mod tests {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         let mut flight = Flight::from(Pos::default());
-        assert!(flight.fall(pos(0., 80.), at(0)));
-        flight.fall(pos(0., 80.), at(100));
+        assert!(flight.fall(pos(0., 80.), 1., at(0)));
+        flight.fall(pos(0., 80.), 1., at(100));
         let half = flight.at;
         flight.wait(Duration::from_millis(500));
-        flight.fall(pos(0., 80.), at(600));
+        flight.fall(pos(0., 80.), 1., at(600));
         assert!((flight.at - half).magnitude() < 0.01);
-        flight.fall(Pos::default(), at(600));
+        flight.fall(Pos::default(), 1., at(600));
         assert!((flight.at - half).magnitude() < 0.01);
-        assert!(!flight.fall(Pos::default(), at(900)));
+        assert!(!flight.fall(Pos::default(), 1., at(900)));
         assert_eq!(flight.at, Pos::default());
     }
 }

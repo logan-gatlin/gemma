@@ -97,6 +97,14 @@ pub fn select(
     {
         return Err(format!("There is no {from}.").into());
     }
+    if !warnings.is_empty() {
+        let missing = warnings
+            .iter()
+            .filter_map(|warning| warning.card.clone())
+            .collect();
+        let excluded = graph.with_slots(missing);
+        known.retain(|id| !excluded.contains(id));
+    }
     let whole = graph.clone().only(&known);
     if !warnings.is_empty() {
         let (specs, _) = engine.recorded(&whole)?;
@@ -946,9 +954,9 @@ mod tests {
     fn a_numbered_print_keeps_alpha_between_byte_values() {
         let paint = "{ static test = 'out image:texture'; execute() {
             const frame = Math.round(performance.now() * 24 / 1000);
-            if (frame % 2 === 0) return [{ image: null }];
-            if (frame === 5) return [{ image: { width: 2, height: 1, data: new Uint8Array([255,0,0,255,0,0,0,0]) } }];
-            return [{ image: { width: 1, height: 1, data: new Float16Array([0.125, 0, 0, 0.5]) } }];
+            if (frame % 2 === 0) return;
+            if (frame === 5) return { image: { width: 2, height: 1, data: new Uint8Array([255,0,0,255,0,0,0,0]) } };
+            return { image: { width: 1, height: 1, data: new Float16Array([0.125, 0, 0, 0.5]) } };
         } }";
         let (folder, mut job) = job(&[("paint", paint)]);
         job.frames = 2..7;
@@ -983,7 +991,7 @@ mod tests {
                 data[i*4+1] = count;
                 data[i*4+3] = 255;
             }
-            return [{ image: { width: 144, height: 64, data } }];
+            return { image: { width: 144, height: 64, data } };
         } }";
         let (_folder, mut job) = job(&[("paint", paint)]);
         job.frames = 1..2;
@@ -1013,7 +1021,7 @@ mod tests {
         let paint =
             "{ static meta = { name: 'Paint' }; static test = 'out image:texture'; async execute() {
             warn('Old paint');
-            return [{ image: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) } }]; } }";
+            return { image: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) } }; } }";
         let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs = 5 ")]);
         let done = Export::Picture(job)
             .export(&Interrupt::default(), None)
@@ -1026,31 +1034,27 @@ mod tests {
     }
 
     #[test]
-    fn an_export_that_breaks_off_keeps_the_film_up_to_there() {
+    fn an_export_keeps_going_after_an_execute_error() {
         let paint =
             "{ static meta = { name: 'Paint' }; static test = 'out image:texture'; execute() {
             if (performance.now() > 2.5) throw Error('No paint left');
-            return [{ image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }]; } }";
+            return { image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }; } }";
         let (folder, mut job) = job(&[("paint", paint)]);
         (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 1000.into());
         job.graph.ticks = 1000;
         fs::write(&job.file, "older").unwrap();
         fs::write(folder.path().join("a unfinished.mp4"), "first try").unwrap();
         job.taken = Taken::Replace;
-        let said = Export::Picture(job)
+        let done = Export::Picture(job)
             .export(&Interrupt::default(), None)
-            .unwrap_err();
-        let said = said.to_string();
-        let kept = folder.path().join("a unfinished 2.mp4");
-        assert!(
-            said.contains(&format!(
-                "No paint left (picture 3 at 0:00.01). The film up to there is saved as {}.",
-                kept.display()
-            )),
-            "{said}"
+            .unwrap();
+        assert!(done.said().contains("No paint left"));
+        assert_eq!(done.file, folder.path().join("a.mp4"));
+        assert!(fs::metadata(done.file).unwrap().len() > 5);
+        assert_eq!(
+            fs::read(folder.path().join("a unfinished.mp4")).unwrap(),
+            b"first try"
         );
-        assert_eq!(fs::read(folder.path().join("a.mp4")).unwrap(), b"older");
-        assert!(fs::metadata(kept).unwrap().len() > 0);
     }
 
     #[test]
@@ -1059,7 +1063,7 @@ mod tests {
             let paint =
                 "{ static meta = { name: 'Paint' }; static test = 'out image:texture'; execute() { performance.now();
                 process.getBuiltinModule('fs').mkdirSync('a.mp4/b', { recursive: true });
-                return [{ image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }]; } }";
+                return { image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }; } }";
             let (folder, mut job) = job(&[("paint", paint)]);
             (job.file, job.frames, job.taken) = (folder.path().join("a.mp4"), 0..5, taken.clone());
             let made = Export::Picture(job).export(&Interrupt::default(), None);
@@ -1084,7 +1088,7 @@ mod tests {
                 async execute() {{
                     try {{ await fetch('http://{there}', {{ signal: signal() }}); }}
                     finally {{ await Bun.sleep(30); write('closed', 'done'); }}
-                    return [];
+                    return undefined;
                 }} }}"
         );
         let (folder, job) = job(&[("stuck", &stuck)]);

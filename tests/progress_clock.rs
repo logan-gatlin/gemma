@@ -13,9 +13,9 @@ async fn engine() -> Engine {
                 at = 3;
                 hold = false;
                 static test = 'fields at:number hold:boolean; in at hold; out value:boolean';
-                execute([{ hold, at }]) {
+                execute({ hold, at }) {
                     const tick = Math.round(performance.now() / 1000 / delta());
-                    return [{ value: hold ? tick >= at : tick === at }];
+                    return { value: hold ? tick >= at : tick === at };
                 }
             }"#,
         )
@@ -56,7 +56,7 @@ async fn playback_matches_the_tick_times_and_stays_exact_at_the_seams() {
                     since.min(length)
                 };
                 let expected = f64::from(position) / f64::from(length);
-                let found = p["progress"][0].as_f64().unwrap();
+                let found = p["progress"].as_f64().unwrap();
                 assert!(
                     (found - expected).abs() < 1e-9,
                     "{hz} Hz held={held} tick {tick}: {found} {expected}"
@@ -75,7 +75,7 @@ async fn looping_carries_fractional_time_across_passes() {
     let graph = graph(1000, 0, true, 0.0025);
     let mut plan = engine.compile(&graph).unwrap();
     for expected in [0., 0.4, 0.8, 0.2, 0.6, 0., 0.4] {
-        assert_eq!(plan.run().unwrap()["p"]["progress"][0], expected);
+        assert_eq!(plan.run().unwrap()["p"]["progress"], expected);
     }
 }
 
@@ -125,12 +125,12 @@ async fn off_tick_reads_and_seeks_stand_on_the_earlier_tick() {
     live.reset().unwrap();
     live.refresh_at(&["p".into()], Duration::from_millis(300))
         .unwrap();
-    assert!((live.results()["p"]["progress"][0].as_f64().unwrap() - 0.5).abs() < 1e-9);
+    assert!((live.results()["p"]["progress"].as_f64().unwrap() - 0.5).abs() < 1e-9);
     live.update(&edited).unwrap();
     live.refresh_at(&["p".into()], Duration::from_millis(300))
         .unwrap();
-    assert!((live.results()["p"]["progress"][0].as_f64().unwrap() - 0.5).abs() < 1e-9);
+    assert!((live.results()["p"]["progress"].as_f64().unwrap() - 0.5).abs() < 1e-9);
     live.refresh_at(&["p".into()], Duration::from_millis(317))
         .unwrap();
-    assert!((live.results()["p"]["progress"][0].as_f64().unwrap() - 13. / 48.).abs() < 1e-12);
+    assert!((live.results()["p"]["progress"].as_f64().unwrap() - 13. / 48.).abs() < 1e-12);
 }

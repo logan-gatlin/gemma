@@ -24,7 +24,7 @@ function sample(tint: Color, roughness: number, metalness: number) {
   }).ports({ input: "image", at: 0.16 }).ports({ input: "normalMap" }).ports({ input: "heightMap", at: 0.84 });
 }
 
-function map(input: string, picture?: Picture | null) {
+function map(input: string, picture?: Picture) {
   if (!picture) return field(input);
   return canvas(244, 62, p => {
     p.rect(0, 0, 244, 62, "glass");
@@ -38,28 +38,28 @@ type Times = Unit<"×">;
 type Repeat = Times | readonly [Times, Times] & Names<["Across", "Up"]>;
 type Row = {
   /** How dull the surface is, from 0 for a mirror to 1, or a picture where white is dull. */
-  roughness: Finish | null;
+  roughness: Finish;
   /** How much it shines like metal, from 0 to 1, or a picture where white is metal. */
-  metalness: Finish | null;
+  metalness: Finish;
   /** The color of the surface. */
-  tint: Color | null;
+  tint: Color;
   /** The picture to wrap around the object. */
-  image?: Picture | null;
+  image?: Picture;
   /** A purple picture that says which way each spot faces, for fine bumps in the light. */
-  normalMap?: Picture | null;
+  normalMap?: Picture;
   /** A gray picture of bumps in the light, where white stands out and black lies deep. */
-  heightMap?: Picture | null;
+  heightMap?: Picture;
   /** How far white stands out in the height map, in scene units; below 0 it goes inward. */
-  height: number | null;
+  height: number;
   /** How often the pictures repeat across the object and up. */
-  repeat: Repeat | null;
+  repeat: Repeat;
   /** Your own code for how the surface looks. */
-  surfaceShader?: Shader | null;
+  surfaceShader?: Shader;
 };
 
 type Result = {
   /** The look, for Object. */
-  material: Surface | null;
+  material: Surface;
 };
 
 export default class Material {
@@ -79,22 +79,17 @@ export default class Material {
   height = base.height;
   repeat: Repeat = Object.freeze([1, 1]);
 
-  execute(rows: readonly Row[]): Result[] {
-    if (this.alpha === "Shadow") return rows.map(() => ({ material: materials.from({ alpha: "Shadow" }) }));
-    const mapped = plugged("heightMap"), tiled = wrapped.some(plugged);
-    return rows.map(given => {
-      const { tint, image, normalMap, heightMap, surfaceShader: shader, roughness, metalness: metal } = given;
-      const height = mapped ? given.height : base.height, repeat = tiled ? given.repeat : 1;
-      if (!tint || roughness === null || metal === null || height === null || repeat === null || [image, normalMap, heightMap, shader].includes(null)) return { material: null };
-      return { material: materials.from({
-        tint, alpha: this.alpha, roughness, metal, height,
-        ...(image && { image }), ...(shader && { shader }), ...(normalMap && { normalMap }), ...(heightMap && { heightMap }),
-        ...([repeat].flat().some(n => n !== 1) && { repeat }),
-      }) };
-    });
+  execute(given: Row): Result {
+    if (this.alpha === "Shadow") return { material: materials.from({ alpha: "Shadow" }) };
+    const { tint, image, normalMap, heightMap, surfaceShader: shader, roughness, metalness: metal } = given;
+    const height = plugged("heightMap") ? given.height : base.height, repeat = wrapped.some(plugged) ? given.repeat : 1;
+    return { material: materials.from({
+      tint, alpha: this.alpha, roughness, metal, height, image, shader, normalMap, heightMap,
+      ...([repeat].flat().some(n => n !== 1) && { repeat }),
+    }) };
   }
 
-  display(given: Row) {
+  display(given: Partial<Row>) {
     const { tint, image, normalMap, heightMap, surfaceShader: shader, roughness, metalness } = given;
     const mode = field("alpha", { label: "" }).width(244);
     if (this.alpha === "Shadow") {
@@ -103,7 +98,7 @@ export default class Material {
       return card;
     }
     const mapped = plugged("heightMap"), tiled = wrapped.some(plugged);
-    const share = (name: "roughness" | "metalness", value: number | Picture | null | undefined) =>
+    const share = (name: "roughness" | "metalness", value: number | Picture | undefined) =>
       isPicture(value) ? map(name, value) : field(name, { min: 0, max: 1 });
     const plain = !["image", "normalMap", "heightMap"].some(plugged) && tint && typeof roughness === "number" && typeof metalness === "number"
       ? sample(tint, roughness, metalness) : null;

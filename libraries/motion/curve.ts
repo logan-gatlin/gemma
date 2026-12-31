@@ -1,4 +1,4 @@
-import { dense, all, type Range, type Step, type Vector2 } from "@gemma/core";
+import { type Range, type Step, type Vector2 } from "@gemma/core";
 import { number } from "@gemma/core/internal.ts";
 import { canvas, field, plate, row } from "@gemma/ui";
 import { board, height, keypad, speedometer, width } from "./curve-board.ts";
@@ -11,14 +11,14 @@ function problem(keys: readonly { readonly at: number }[]) {
 
 type Row = {
   /** Where along the curve to read, from 0 to 1. */
-  progress: number | null;
+  progress: number;
   /** The length of the ruler in frames, or zero to use 0 to 1. */
-  frames: Range<0, 1000> & Step<1> | null;
+  frames: Range<0, 1000> & Step<1>;
 };
 
 type Result = {
   /** How high the curve is there. */
-  value: number | null;
+  value: number;
 };
 
 export default class Curve {
@@ -37,15 +37,15 @@ export default class Curve {
   speed = false;
   frames: Range<0, 1000> & Step<1> = 0;
 
-  execute(given: readonly Row[]): Result[] {
-    const keys = dense(this.keys), fault = problem(keys);
+  execute({ progress }: Row): Result {
+    const fault = problem(this.keys);
     if (fault) throw fault;
-    return given.map(({ progress }) => ({ value: progress === null ? null : curve.sample(keys, progress) }));
+    return { value: curve.sample(this.keys, progress) };
   }
 
-  display({ progress, frames: length }: Row) {
-    const { outputs, index } = all<Curve>(), value = outputs[index]?.value;
-    const keys = dense(this.keys), { selected: wanted, speed } = this;
+  display({ progress, frames: length }: Partial<Row>, output?: Result) {
+    const value = output?.value;
+    const { keys, selected: wanted, speed } = this;
     const select = (i: number) => { this.selected = i; };
     if (problem(keys)) return plate(field("progress").ports({ output: "value" }), field("frames"));
     const frames = Math.round(length ?? 0);

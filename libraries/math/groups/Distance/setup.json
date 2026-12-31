@@ -1,31 +1,59 @@
 {
   "source": "f43f9e131c804893b0a60522d0fdc9c1",
   "main": "distance",
-  "description": "Distance between two points, from each point to a center, or between matching pairs",
-  "tags": ["radius", "distance to each point", "length", "gap", "far", "near", "between points", "measure", "magnitude", "hypotenuse", "pythagoras", "proximity", "vector"],
+  "description": "Measure the distance between two points",
+  "tags": [
+    "radius",
+    "distance to each point",
+    "length",
+    "gap",
+    "far",
+    "near",
+    "between points",
+    "measure",
+    "magnitude",
+    "hypotenuse",
+    "pythagoras",
+    "proximity",
+    "vector"
+  ],
   "nodes": {
     "distance": {
       "name": "Distance",
       "at": [0, 0],
       "inputs": { "A": null, "B": null },
       "outputs": { "Distance": "root.result" },
-      "ends": [[-480, 220], [1760, 120]],
+      "ends": [[-480, 220], [1600, 120]],
       "nodes": {
-        "back": { "kind": "math", "at": [0, 480], "values": { "op": "Negate" }, "inputs": { "a": "in.B" } },
-        "apart": { "kind": "math", "at": [440, 0], "values": { "op": "Add" }, "inputs": { "a": "in.A", "b": "back.result" } },
-        "square": {
-          "name": "Dot Product",
-          "at": [880, 0],
-          "inputs": { "A": "apart.result", "B": "apart.result" },
-          "outputs": { "Product": "sum.value" },
-          "ends": [[-480, 220], [1320, 120]],
-          "nodes": {
-            "second": { "kind": "math", "at": [0, 480], "values": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
-            "product": { "kind": "math", "at": [440, 0], "values": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
-            "sum": { "kind": "@gemma/basics#total", "at": [880, 0], "values": { "axis": "Vector" }, "inputs": { "list": "product.result" } }
-          }
+        "terms": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "in.A" },
+          "slots": { "step": { "node": "term", "inputs": { "item": "Item", "index": "Index" }, "outputs": { "result": "Result" } } },
+          "at": [0, 0]
         },
-        "root": { "kind": "math", "at": [1320, 0], "values": { "op": "Root" }, "inputs": { "a": "square.Product" } }
+        "term": {
+          "name": "Squared difference",
+          "inputs": { "Item": null, "Index": null, "B": "in.B" },
+          "outputs": { "Result": "product.result" },
+          "nodes": {
+            "second": { "kind": "@gemma/basics#item", "inputs": { "list": "in.B", "index": "in.Index" }, "at": [0, 0] },
+            "apart": {
+              "kind": "@gemma/math#math",
+              "inputs": { "a": "in.Item", "b": "second.item" },
+              "values": { "op": "Subtract" },
+              "at": [480, 0]
+            },
+            "product": {
+              "kind": "@gemma/math#math",
+              "inputs": { "a": "apart.result", "b": "apart.result" },
+              "values": { "op": "Multiply" },
+              "at": [960, 0]
+            }
+          },
+          "ends": [[-480, 220], [1440, 120]]
+        },
+        "sum": { "kind": "@gemma/basics#total", "inputs": { "list": "terms.list" }, "at": [680, 0] },
+        "root": { "kind": "@gemma/math#math", "inputs": { "a": "sum.value" }, "values": { "op": "Root" }, "at": [1140, 0] }
       }
     }
   }

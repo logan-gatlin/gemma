@@ -1,4 +1,4 @@
-import { all, warn, type Address, type Several } from "@gemma/core";
+import { warn, type Address, type Several } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
 import { combine, format, overflow, type Channels } from "@gemma/core/blocks.ts";
 import { period, rowKeys, soundSpan, speaker } from "@gemma/core/internal.ts";
@@ -38,32 +38,28 @@ export default class Speaker {
     </svg>`,
   };
   device: Address<"sound:", "save"> = "sound:";
-  private channels: Channels[] = [];
-  private history: (Peaks | undefined)[] = [];
+  private channels: Channels = {};
+  private history?: Peaks;
 
-  execute(given: readonly Row[]) {
+  execute({ sound }: Row) {
     const { device } = this, names = rowKeys("sound");
-    this.history.length = this.channels.length = given.length;
-    return given.map(({ sound }, i) => {
-      const previous = this.channels[i], history = this.history[i];
-      const inputs = strips(sound, names), parts = inputs.flatMap(input => input.parts), channels: Channels = {};
-      this.channels[i] = channels;
-      if (!inputs.length) {
-        this.history[i] = undefined;
-        return {};
-      }
-      const mixed = parts.length ? combine(parts, channels, previous, period(), format(parts, previous, soundSpan)) : silence(history?.rate);
-      unplugged(mixed, channels, previous);
-      if (device && parts.length) speaker(device, mixed, i);
-      this.history[i] = peaks(mixed, history);
-      const error = overflow(channels);
-      if (error) warn(error);
-      return {};
-    });
+    const previous = this.channels, history = this.history;
+    const inputs = strips(sound, names), parts = inputs.flatMap(input => input.parts), channels: Channels = {};
+    this.channels = channels;
+    if (!inputs.length) {
+      this.history = undefined;
+      return;
+    }
+    const mixed = parts.length ? combine(parts, channels, previous, period(), format(parts, previous, soundSpan)) : silence(history?.rate);
+    unplugged(mixed, channels, previous);
+    if (device && parts.length) speaker(device, mixed);
+    this.history = peaks(mixed, history);
+    const error = overflow(channels);
+    if (error) warn(error);
   }
 
-  display({ sound }: Row) {
-    const heard = this.history[all<Speaker>().index], levels = heard && measure(heard);
+  display({ sound = [] }: Partial<Row>) {
+    const heard = this.history, levels = heard && measure(heard);
     const count = sound.length + 1, tall = Math.max(height, count * pitch);
     const panel = canvas(width, tall, p => {
       driver(p, tall / 2, levels?.[4] ?? 0);

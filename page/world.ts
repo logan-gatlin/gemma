@@ -149,7 +149,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
       restart() {
         generation++;
         late = null;
-        ask(["reset", []]);
+        ask(["reset"]);
       },
       async rehearse(onto: Canvas) {
         const end = wall() + longest;

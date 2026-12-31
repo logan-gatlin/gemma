@@ -1,7 +1,7 @@
-import { any, array, boolean, number, points, sound, string, struct, texture, vector, distinct, kindsOf, literal, memo, meshOf, oneOf, plural, sentence, shades } from "../libraries/core/internal.ts";
+import { acceptsBuffer, branches, collection, contents, date, isCollection, native, sameContents, template, tuplePart, unfold, type Branch } from "./native.ts";
+import { any, array, boolean, number, points, sound, string, struct, texture, vector, kindsOf, literal, memo, meshOf, plural, sentence, shades } from "../libraries/core/internal.ts";
 import type { Kind, Literal, Shape, Table, Word } from "../libraries/core/index.ts";
-import type { Declarations } from "./signatures.ts";
-import type { About, Buffers, Columnar, Config, Layout, List, Packed, Results, Shared, Step, Strip, Way } from "./types.ts";
+import type { About, Buffers, Columnar, Config, Conversion, Layout, List, Packed, Results, Shared, Step, Strip, Way } from "./types.ts";
 
 type Extra = "refuse" | "keep" | "input";
 type Place = "port" | "field" | "layers";
@@ -30,15 +30,17 @@ export default (api: Shared) => {
 
   function emptyOutputs(outputs: Table<unknown>): Results {
     const values = dictionary();
-    for (const key of Object.keys(outputs)) values[key] = null;
+    for (const key of Object.keys(outputs)) values[key] = undefined;
     return Object.freeze(values);
   }
 
+  const fullOutputs = new WeakMap<Results, Results>();
   function portioned(outputs: Table<unknown>, value: Results): Results {
     const names = Object.keys(outputs);
     if (sameValue(names, Object.keys(value))) return value;
-    const kept = dictionary();
-    for (const name of names) kept[name] = atKey(value, name) ?? null;
+    const full = fullOutputs.get(value) ?? value, kept = dictionary();
+    for (const name of names) kept[name] = atKey(full, name);
+    fullOutputs.set(kept, full);
     return Object.freeze(kept);
   }
 
@@ -104,23 +106,25 @@ export default (api: Shared) => {
   function snapshot<T>(value: T, path: string, lasts?: boolean, previous?: unknown, above?: Above | null): T;
   function snapshot(value: unknown, path: string, lasts = false, previous?: unknown, above: Above | null = null): unknown {
     if (isScalar(value)) return value === 0 ? 0 : value;
-    if (value === undefined) fail(path, "has no value");
+    if (value === undefined) return value;
     if (typeof value === "number") fail(path, "expected a finite number, got " + value);
     if (typeof value === "function") fail(path, "unexpected function. Did you mean " + value.name + "()?");
     if (typeof value !== "object") fail(path, "expected plain data, got " + typeof value);
     if (value instanceof Print || settled.has(value) || lists.isTable(value) || lasts && (owned.has(value) || bulk(value))) return value;
-    if (lasts && lists.isTyped(value)) return bytes(value);
+    if (lists.isTyped(value)) return lasts ? bytes(value) : copyBytes(value);
     for (let up = above; up; up = up.above) if (up.value === value) fail(path, "recursive reference");
     const here: Above = { value, above };
     let copy: object;
-    if (Array.isArray(value)) {
+    if (date(value)) copy = new Date(value.getTime());
+    else if (isCollection(value)) copy = collection(value, (child, i, key) => snapshot(child, path + (key ? ".key" : "") + "[" + i + "]", lasts, undefined, here));
+    else if (Array.isArray(value)) {
       const old = Array.isArray(previous) ? previous : undefined;
       let next: unknown[] | undefined, i = 0;
       for (const item of value) {
         const was = old?.[i];
         const part = isScalar(item) ? item === 0 ? 0 : item : snapshot(item, path + "[" + i + "]", lasts, was, here);
         if (next) next.push(part);
-        else if (part !== was) {
+        else if (part !== was || !old || i >= old.length) {
           next = old ? old.slice(0, i) : [];
           next.push(part);
         }
@@ -163,7 +167,9 @@ export default (api: Shared) => {
       return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
     }
     if (Array.isArray(b)) return false;
-    if (lists.isTyped(a) || lists.isTyped(b)) return lists.isTyped(a) && lists.isTyped(b) && a.constructor === b.constructor && a.length === b.length && a.every((n, i) => Object.is(n, b[i]));
+    if (lists.isTyped(a) || lists.isTyped(b)) return lists.isTyped(a) && lists.isTyped(b) && a.constructor === b.constructor && a.buffer.constructor === b.buffer.constructor && a.length === b.length && a.every((n, i) => Object.is(n, b[i]));
+    if (isCollection(a) || isCollection(b)) return isCollection(a) && isCollection(b) && sameContents(a, b, sameValue);
+    if (date(a) || date(b)) return date(a) && date(b) && Object.is(a.getTime(), b.getTime());
     if (lists.isTable(a) || lists.isTable(b)) return false;
     if (buffers.has(a) || buffers.has(b) || lists.sourceOf(a) !== lists.sourceOf(b)) return false;
     const mine = a as Table<unknown>, theirs = b as Table<unknown>, keys = Object.keys(mine);
@@ -185,6 +191,8 @@ export default (api: Shared) => {
       const item = same(value[name], atKey(prior, name));
       if (item !== value[name]) (copy ??= dictionary(value))[name] = item;
     }
+    const full = copy && fullOutputs.get(value);
+    if (copy && full) fullOutputs.set(copy, full);
     return copy ?? value;
   }
 
@@ -217,7 +225,7 @@ export default (api: Shared) => {
 
   function wireValue(value: unknown, kind?: Kind, inside = false): string {
     if (value === undefined) return "Unavailable";
-    if (value === null) return inside ? "—" : "Nothing";
+    if (value === null) return "null";
     if (typeof value === "string") {
       const text = inside ? value.slice(0, 200).trim().replace(/\s+/g, " ") : value;
       return `“${text.length > 120 ? text.slice(0, 120).toWellFormed() + "…" : text}”`;
@@ -225,6 +233,9 @@ export default (api: Shared) => {
     if (typeof value === "number") return value.toLocaleString("en", { maximumSignificantDigits: 6, useGrouping: false });
     if (typeof value !== "object") return String(value);
     if (isSound(value)) return "Sound";
+    if (date(value)) return Number.isNaN(value.getTime()) ? "Invalid date" : value.toISOString();
+    if (isCollection(value)) return (value instanceof Map ? "Map" : "Set") + " · " + plural(value.size, "item");
+    if (lists.isTyped(value)) return value.constructor.name + " · " + plural(value.length, "item");
     const info = about.get(value);
     if (info) return "texture" in info ? info.texture.width + " × " + info.texture.height : plural(info.vertices / 3, "triangle");
     const count = countOf(value);
@@ -298,8 +309,14 @@ export default (api: Shared) => {
     for (const name in fields) {
       const spec = fields[name], item = Object.hasOwn(value, name) ? value[name] : undefined;
       if (item === undefined) {
-        if (spec.optional) continue;
-        fail(path, "missing " + name + hint(kind));
+        if (!Object.hasOwn(value, name)) {
+          if (spec.optional) continue;
+          fail(path, "missing " + name + hint(kind));
+        }
+        if (spec.optional) {
+          checked[name] = undefined;
+          continue;
+        }
       }
       const field = spec.optional ?? spec, at = path + "." + name;
       if (kind.name === "gradient" && name === "stops" && field.items?.length === 5 && Array.isArray(item)) {
@@ -329,6 +346,7 @@ export default (api: Shared) => {
 
   const loosely = (value: Literal) => value === null ? literal(null) : typeof value === "boolean" ? boolean() : typeof value === "string" ? string() : number();
   function valueShape(value: unknown): Kind {
+    if (value === undefined) return { type: "undefined" } as Kind;
     if (isSound(value)) return sound();
     if (value === null || typeof value !== "object") return literal(value as Literal);
     const info = about.get(value);
@@ -337,7 +355,9 @@ export default (api: Shared) => {
     const parts = lists.asVector(value);
     if (parts) return vector(parts.length);
     if (lists.isPacked(value)) return shapeIn(value);
-    if (lists.isTyped(value)) return lists.isColumn(value) ? array(number(), value.length) : any();
+    if (lists.isTyped(value)) return { type: "typed", array: value.constructor.name, parts: [{ type: "buffer", shared: value.buffer instanceof SharedArrayBuffer }] } as unknown as Kind;
+    if (date(value)) return { type: "date" } as unknown as Kind;
+    if (isCollection(value)) return (value instanceof Map ? { type: "map", parts: [any(), any()] } : { type: "set", parts: [any()] }) as unknown as Kind;
     if (value instanceof Print) return any();
     if (!Array.isArray(value)) return struct(mapRecord(value as Table<unknown>, "value", valueShape));
     const kinds = value.map(item => isScalar(item) ? loosely(item) : valueShape(item)), [first = any()] = kinds;
@@ -349,6 +369,10 @@ export default (api: Shared) => {
   const parts: Table<readonly string[]> = { sound: ["samples", "rate"], texture: ["width", "height", "data"], mesh: ["position"], points: ["length"] };
   function alike(spec: Kind, value: object): boolean {
     if (spec.union) return spec.union.some(member => alike(member, value));
+    const kind = native(spec);
+    if (kind.type === "recursive") return alike(unfold(spec), value);
+    if (kind.type === "tuple") return Array.isArray(value);
+    if (date(value) || isCollection(value) || lists.isTyped(value)) return kind.type === "date" && date(value) || kind.type === "map" && value instanceof Map || kind.type === "set" && value instanceof Set || kind.type === "typed" && lists.isTyped(value);
     if (isColor(spec) && Array.isArray(value) && value.length === 3) return true;
     return spec.type === "any" || (Array.isArray(value) ? !!spec.items && (spec.length === undefined || spec.length === value.length) : !!spec.fields || !!spec.items?.fields && Object.hasOwn(value, "length") || !!parts[spec.type]?.every(name => Object.hasOwn(value, name) || name === "data" && !!lists.sourceOf(value)));
   }
@@ -364,13 +388,13 @@ export default (api: Shared) => {
     if (lists.isTable(value)) return "points";
     if (isSound(value)) return "sound";
     if (!deep || lists.isTyped(value) || lists.isPacked(value)) return;
-    for (const item of Array.isArray(value) ? value : Object.values(value)) {
+    for (const item of contents(value)) {
       const found = mediaIn(item);
       if (found) return found;
     }
   }
 
-  const single: readonly string[] = ["number", "string", "boolean", "sound", "any"];
+  const single: readonly string[] = ["undefined", "number", "string", "boolean", "sound", "any"];
   const types = new Map<string, Kind>(), known = new WeakMap<object, Kind>();
   function listItem(spec: Kind): Kind {
     if (spec.union?.length === 2) {
@@ -381,14 +405,13 @@ export default (api: Shared) => {
     return common(spec);
   }
   function common(spec: Kind): Kind {
-    if ((spec.type as string) === "one") return any();
-    if (spec.type === "address") return string();
+    if (spec.type === "address") return { ...spec, type: "string" };
     const key = JSON.stringify(spec);
     let type = types.get(key);
     if (!type) {
       const { fields, items, optional, union } = spec;
       type = Object.freeze({
-        ...spec, ...fields && { fields: mapRecord(fields, "fields", common) }, ...items && { items: listItem(items) }, ...optional && { optional: common(optional) },
+        ...spec, ...branches(spec, common), ...fields && { fields: mapRecord(fields, "fields", common) }, ...items && { items: listItem(items) }, ...optional && { optional: common(optional) },
         ...union && { union: union.map(common) },
       });
       if (types.size >= 1000) types.clear();
@@ -398,25 +421,75 @@ export default (api: Shared) => {
   }
 
   const named = memo((kind: Kind) => lists.freezeTree(naming(kind)));
-  function naming({ word, spread, nullable, ...kind }: Kind & { readonly word?: Word; readonly spread?: readonly [Kind, number]; readonly nullable?: boolean }): Kind {
-    if (spread) {
-      let [source, depth] = spread;
-      while (depth--) source = oneOf(distinct(kindsOf(source).map(list => list.items!)));
-      return named(source);
-    }
+  function naming({ word, nullable, ...kind }: Kind & { readonly word?: Word; readonly nullable?: boolean }): Kind {
     const { type, name, items, optional, fields, mesh, union } = kind;
     return {
-      ...kind, type: word ?? (type === "vector" && name === "color" ? "color" : type),
+      ...kind, ...branches(kind, named), type: word ?? (type === "vector" && name === "color" ? "color" : type),
       ...items && { items: named(items) }, ...optional && { optional: named(optional) },
       ...fields && { fields: mapRecord(fields, "fields", named) }, ...mesh && { mesh: mapRecord(mesh, "mesh", named) },
       ...union && { union: union.map(named) },
     };
   }
 
+  const checking = new WeakMap<Kind, WeakSet<object>>();
   function checkedValue(spec: Kind, value: unknown, path: string, extra: Extra = "keep", place: Place = "port"): unknown {
     if (value === null && (spec as Kind & { nullable?: boolean }).nullable) return null;
     if (value === 0) value = 0;
     if (matches(spec, value) || extra !== "refuse" && (place === "port" || !spec.items) && known.get(value as object) === spec) return value;
+    const kind = native(spec);
+    if (kind.type === "recursive") {
+      const active = value !== null && typeof value === "object" ? value : null;
+      if (!active) return checkedValue(unfold(spec), value, path, extra, place);
+      let visiting = checking.get(spec);
+      if (!visiting) checking.set(spec, visiting = new WeakSet());
+      if (visiting.has(active)) fail(path, "recursive reference");
+      visiting.add(active);
+      try { return checkedValue(unfold(spec), value, path, extra, place); }
+      finally { visiting.delete(active); }
+    }
+    if (kind.type === "template") {
+      if (typeof value !== "string" || !template(kind, value)) fail(path, "expected text like “" + kind.texts.join("…") + "”");
+      return value;
+    }
+    if (kind.type === "date") {
+      if (!date(value)) fail(path, "expected a Date");
+      return passed(spec, snapshot(value, path, true));
+    }
+    if (kind.type === "typed") {
+      if (!lists.isTyped(value) || value.constructor.name !== kind.array) fail(path, "expected a " + kind.array);
+      const shared = value.buffer instanceof SharedArrayBuffer;
+      if (!kindsOf(kind.parts[0]).some(item => item.type === "any" || acceptsBuffer(item, shared)))
+        fail(path, "expected a " + kind.array + " backed by " + (shared ? "an ArrayBuffer" : "a SharedArrayBuffer"));
+      return passed(spec, snapshot(value, path, true));
+    }
+    if (kind.type === "map" || kind.type === "set") {
+      if (!isCollection(value) || (value instanceof Map) !== (kind.type === "map")) fail(path, "expected a " + (kind.type === "map" ? "Map" : "Set"));
+      let same = owned.has(value);
+      const made = collection(value, (item, i, key) => {
+        const part = kind.parts[key ? 0 : kind.parts.length - 1];
+        const checked = lists.open(checkedField(part, item, path + (key ? ".key" : "") + "[" + i + "]", extra));
+        same &&= Object.is(item, checked);
+        return checked;
+      });
+      return passed(spec, same ? value : own(made));
+    }
+    if (kind.type === "tuple") {
+      const list = lists.open(value);
+      if (!Array.isArray(list)) fail(path, "expected a tuple");
+      const { parts, rest } = kind;
+      const min = parts.filter(part => !part.optional).length - Number(rest !== undefined);
+      if (list.length < min || rest === undefined && list.length > parts.length)
+        fail(path, "expected " + (rest !== undefined ? "at least " + min : min === parts.length ? min : min + " to " + parts.length) + " tuple items");
+      let same = owned.has(list);
+      const made = Array.from(list, (item, i) => {
+        const part = tuplePart(kind, i, list.length);
+        if (part.optional && item === undefined) return;
+        const checked = checkedField(part.optional ?? part, item, path + "[" + i + "]", extra);
+        same &&= Object.is(item, checked);
+        return checked;
+      });
+      return passed(spec, same ? list : lists.seal(made));
+    }
     if (spec.type === "sound") {
       if (!isSound(value)) fail(path, "expected a sound with interleaved left and right samples in a Float32Array and a positive whole rate");
       return passed(spec, snapshot(value, path, true));
@@ -426,7 +499,7 @@ export default (api: Shared) => {
       return snapshot(value, path, true);
     }
     if (single.includes(spec.type))
-      fail(path, `expected ${spec.type}, got ${value === null ? "nothing" : typeof value === "number" ? value : typeof value}`);
+      fail(path, `expected ${spec.type}, got ${value === null ? "null" : typeof value === "number" ? value : typeof value}`);
     if (spec.type === "texture" || spec.type === "mesh") return mediaMatches(spec, value, path, extra === "refuse");
     if (Object.hasOwn(spec, "literal")) {
       if (value !== spec.literal) fail(path, "expected literal " + JSON.stringify(spec.literal));
@@ -449,7 +522,10 @@ export default (api: Shared) => {
   const isColor = (kind: Kind) => kind.type === "color" || kind.type === "vector" && kind.name === "color";
   const colorHint = "a color needs four numbers, red, green, blue and alpha. Use 1 for opaque.";
   function allowsNull(kind: Kind & { readonly nullable?: boolean }): boolean {
-    return kind.type === "any" || kind.literal === null || !!kind.nullable || !!kind.union?.some(allowsNull);
+    return kind.type === "any" || kind.literal === null || !!kind.nullable || native(kind).type === "recursive" && allowsNull(unfold(kind)) || !!kind.union?.some(allowsNull);
+  }
+  function allowsUndefined(kind: Kind, unknown = true): boolean {
+    return unknown && kind.type === "any" || kind.type === "undefined" || native(kind).type === "recursive" && allowsUndefined(unfold(kind), unknown) || !!kind.union?.some(part => allowsUndefined(part, unknown));
   }
   function checkedList(spec: Kind, given: unknown, path: string, extra: Extra, place: Place) {
     const value = lists.isColumn(given) ? Array.from(given) : given;
@@ -462,9 +538,10 @@ export default (api: Shared) => {
     }
     if (spec.length !== undefined && length !== spec.length)
       fail(path, `expected length ${spec.length}, got ${length}`);
-    const gaps = spec.type === "points" || spec.type === "array" && (place !== "field" || allowsNull(items));
+    const gaps = spec.type === "points" || spec.type === "array" && allowsNull(items);
     if (lists.isPacked(value)) {
-      if (!gaps && value.holed) fail(path, "expected numbers without gaps");
+      if (value.absent && !allowsUndefined(items)) fail(path, "unexpected undefined item");
+      if (!gaps && value.holed && (!value.absent || value.open().includes(null))) fail(path, "unexpected null item");
       const strict = value.rows || valued(items), made = strict && relaid(spec, value);
       if (made) return passed(spec, made);
       if (!value.rows && !(value.far && counted(items))) {
@@ -482,22 +559,28 @@ export default (api: Shared) => {
     for (let i = 0; i < length; i++) {
       const item = list[i];
       if (item === null && place === "layers") { same = false; continue; }
-      if (item === undefined && !Object.hasOwn(list, i)) fail(`${path}[${i}]`, "missing array item");
       const checked = item === 0 && items.type === "number" ? 0 : matches(items, item) || gaps && item === null ? item
-        : checkedField(items, item, `${path}[${i}]`, extra, place);
+        : checkedField(items, item, `${path}[${i}]`, extra, "field");
       same &&= Object.is(checked, item);
       copy.push(checked);
     }
     return passed(spec, same ? list : lists.named(lists.seal(copy), lists.extraOf(value)));
   }
 
-  const bytes = (value: NodeJS.TypedArray) => own(value instanceof Uint8Array ? new Uint8Array(value) : value.slice());
+  function copyBytes(value: NodeJS.TypedArray) {
+    if (value.buffer instanceof SharedArrayBuffer) {
+      const Type = value.constructor as new (buffer: ArrayBufferLike) => NodeJS.TypedArray;
+      return new Type(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+    }
+    return value instanceof Uint8Array ? new Uint8Array(value) : value.slice();
+  }
+  const bytes = (value: NodeJS.TypedArray) => own(copyBytes(value));
   function readOnce(value: unknown, seen?: Map<object, object>): unknown {
     if (!value || typeof value !== "object" || owned.has(value) || bulk(value)) return value;
     const prior = seen?.get(value);
     if (prior) return prior;
-    if (lists.isTyped(value)) {
-      const made = bytes(value);
+    if (lists.isTyped(value) || date(value) || isCollection(value)) {
+      const made = snapshot(value, "answer", true);
       seen?.set(value, made);
       return made;
     }
@@ -523,8 +606,7 @@ export default (api: Shared) => {
     if (Array.isArray(copy) && copy.length >= LONG && copy.every(isScalar)) return copy;
     for (const key in copy) {
       const item = copy[key];
-      if (item === undefined && !Array.isArray(copy)) delete copy[key];
-      else if (item && typeof item === "object" && !owned.has(item)) {
+      if (item && typeof item === "object" && !owned.has(item)) {
         if (!seen) seen = new Map([[value, copy]]);
         copy[key] = readOnce(item, seen);
       }
@@ -544,7 +626,7 @@ export default (api: Shared) => {
     return [members];
   }
 
-  function choice({ union = [] }: Kind, value: unknown, path: string, extra: Extra = "keep", place: Place = "port"): { readonly member: Kind; readonly made: unknown } {
+  function choice({ union = [] }: Pick<Kind, "union">, value: unknown, path: string, extra: Extra = "keep", place: Place = "port"): { readonly member: Kind; readonly made: unknown } {
     const sure = union.find(member => matches(member, value) || Object.hasOwn(member, "literal") && member.literal === value);
     if (sure) return { member: sure, made: value };
     const given = value !== null && typeof value === "object" && !bulk(value) ? value : null;
@@ -559,22 +641,22 @@ export default (api: Shared) => {
     }
     if (union.every(member => Object.hasOwn(member, "literal"))) {
       const words = union.map(member => JSON.stringify(member.literal)), last = words.pop();
-      fail(path, `expected ${words.length ? words.join(", ") + " or " : ""}${last}, got ${value === null ? "nothing" : typeof value === "object" ? "object" : JSON.stringify(value)}`);
+      fail(path, `expected ${words.length ? words.join(", ") + " or " : ""}${last}, got ${value === null ? "null" : typeof value === "object" ? "object" : JSON.stringify(value)}`);
     }
     return fail(path, "no union member matched (" + [...failures.values()].join(" | ") + ")");
   }
 
   function having(test: (kind: Kind) => boolean) {
     const known = new WeakMap<Shape, boolean>();
-    return function holds(spec: Kind): boolean {
+    return function holds(spec: Branch): boolean {
       if (test(spec)) return true;
       let found = known.get(spec);
       if (found === undefined)
-        known.set(spec, found = (spec.union ?? (spec.fields ? Object.values(spec.fields) : [spec.optional ?? spec.items])).some(part => part && holds(part)));
+        known.set(spec, found = (spec.union ?? spec.parts ?? (spec.fields ? [...Object.values(spec.fields), spec.index] : [spec.optional ?? spec.items ?? spec.body])).some(part => part && holds(part)));
       return found;
     };
   }
-  const valued = having(kind => kind.literal != null), counted = having(kind => typeof kind.literal === "number"), colored = having(isColor);
+  const valued = having(kind => kind.literal != null || ["template", "tuple", "recursive"].includes(kind.type)), counted = having(kind => typeof kind.literal === "number"), colored = having(isColor);
 
   function cableLimits(wanted: Kind, given?: Kind): Kind {
     if (!given || !colored(wanted) || !colored(given)) return wanted;
@@ -659,15 +741,14 @@ export default (api: Shared) => {
 
   const memberOf = (key: string) => (name: string) => name.startsWith(key) && /^(0|[1-9][0-9]*)$/.test(name.slice(key.length)) && Number(name.slice(key.length)) <= 0xffffffff;
 
-  function bundler(names: Table<readonly string[]>, wants: Table<Kind>, inputs: Declarations) {
+  function bundler(names: Table<readonly string[]>, wants: Table<Kind>) {
     const groups = Object.entries(names), owned = new Set(groups.flatMap(([, members]) => members));
     if (!groups.length) return (values: Results) => values;
     return (values: Results) => {
       const whole = dictionary();
       if (owned.size < Object.keys(values).length) for (const name in values) if (!owned.has(name)) whole[name] = values[name];
       for (const [key, members] of groups) {
-        const optional = inputs[key].optional;
-        whole[key] = Object.freeze(members.map(name => hand(wants[name], optional ? values[name] : values[name] ?? null)));
+        whole[key] = Object.freeze(members.map(name => hand(wants[name], values[name])));
       }
       return whole;
     };
@@ -685,14 +766,21 @@ export default (api: Shared) => {
   }
 
   function fitting(spec: Kind, given: unknown, name: string, extra: Extra = "keep"): unknown {
-    if (given === undefined) return null;
-    if (given === null || matches(spec, given)) return given === 0 ? 0 : given;
+    if (given === undefined) return;
+    if (matches(spec, given)) return given === 0 ? 0 : given;
     const kind = spec.optional ?? spec, path = "outputs." + name;
     const value = lists.stored(given) ?? given;
     if (known.get(value as object) === kind) return value;
     if (kind.type === "array" && (value instanceof Float64Array || Array.isArray(value)) && (kind.length === undefined || kind.length === value.length)) {
-      const packed = lists.scalarColumn(value, kind.items?.type);
-      if (packed) return passed(kind, packed);
+      const items = kind.items;
+      if (Array.isArray(value) && items?.type === "vector" && items.items?.type === "number" && items.length) {
+        const packed = lists.pack(value);
+        if (packed && lists.isPacked(packed) && packed.layout.bare && !packed.holed && !packed.layout.cols && packed.layout.widths[0] === items.length)
+          return passed(kind, packed);
+      } else {
+        const packed = lists.scalarColumn(value, items?.type);
+        if (packed) return passed(kind, packed);
+      }
     }
     const sent = inColumns(kind, value, path);
     const checked = checkedValue(kind, lists.isTable(sent) ? lists.tableOf(sent) : sent, path, extra);
@@ -707,10 +795,10 @@ export default (api: Shared) => {
   }
 
   function shapeIn(value: unknown, exact = false): Kind {
-    if (value === null || typeof value !== "object" || isSound(value) || lists.isTable(value) || lists.isTyped(value)) return exact || value === null || typeof value === "object" ? valueShape(value) : loosely(value as Literal);
+    if (value === null || typeof value !== "object" || isSound(value) || lists.isTable(value) || lists.isTyped(value) || date(value) || isCollection(value)) return exact || value == null || typeof value === "object" ? valueShape(value) : loosely(value as Literal);
     if (buffers.has(value)) return "mesh" in about.get(value) ? meshOf({}) : texture();
     if (!Array.isArray(value) && !lists.isPacked(value)) return struct(mapRecord(value as Table<unknown>, "value", any));
-    const kinds = Array.from({ length: Math.min(value.length, 100) }, (_, i) => lists.at(value, i)).filter(item => item !== null).map(item => shapeIn(item)), [items = any()] = kinds;
+    const kinds = Array.from({ length: Math.min(value.length, 100) }, (_, i) => shapeIn(lists.at(value, i))), [items = any()] = kinds;
     return array(kinds.every(kind => sameValue(kind, items)) ? items : any(), value.length);
   }
 
@@ -724,7 +812,7 @@ export default (api: Shared) => {
   }
   function misfit(label: string, spec: Kind, value: unknown): string {
     const wrong = (type: Kind, item: unknown) => {
-      try { return checkedValue(type, item, label) === undefined; } catch { return true; }
+      try { checkedValue(type, item, label); return false; } catch { return true; }
     };
     const parts = spec.fields ?? spec.mesh, within = (spec.fields ? value : (about.get(value as object) as { readonly mesh?: object } | undefined)?.mesh) as Table<unknown> | null | undefined;
     if (parts && within && typeof within === "object" && !Array.isArray(within)) {
@@ -734,20 +822,24 @@ export default (api: Shared) => {
       if (bad) return misfit(`“${bad}” in ${label}`, parts[bad].optional ?? parts[bad], within[bad]);
     }
     if (Array.isArray(value) && kindsOf(spec).some(kind => kind.type === "vector" && kind.length === value.length || isColor(kind) && value.length === 3)) {
-      const missing = value.indexOf(null);
-      if (missing >= 0) return `Item ${missing} of ${label} is empty.`;
       if (value.length === 3 && kindsOf(spec).some(isColor)) return label + ": " + colorHint;
+      if (value.includes(null) || value.includes(undefined)) return `${label} needs ${inWords(spec)}.`;
     }
     if (spec.items && Array.isArray(value) && (spec.length === undefined || spec.length === value.length)) {
-      const { items } = spec, i = value.findIndex(item => item !== null && wrong(items, item));
+      const { items } = spec, i = value.findIndex(item => wrong(items, item));
       if (i >= 0) return misfit(`item ${i} of ${label}`, items, value[i]);
     }
-    const exact = [spec, ...spec.union ?? []].some(type => type.literal != null);
+    const exact = [spec, ...spec.union ?? []].some(type => type.type === "literal");
     return `${label} needs ${inWords(spec)}, but ${inWords(shapeIn(value, exact))} arrived.`;
   }
 
   const ways: readonly Way[] = ["flat", "number", "text"];
-  const bears = (spec: Kind, value: unknown): boolean => spec.type === "any" || matches(spec, value) || spec.literal === value || !!spec.union?.some(part => bears(part, value));
+  function bears(spec: Kind, value: unknown): boolean {
+    const kind = native(spec);
+    if (kind.type === "template") return typeof value === "string" && template(kind, value);
+    if (kind.type === "recursive") return bears(unfold(spec), value);
+    return spec.type === "any" || matches(spec, value) || spec.literal === value || !!spec.union?.some(part => bears(part, value));
+  }
   function borne(spec: Kind, value: unknown) {
     for (const way of ways) {
       const made = lists.turn(way, value);
@@ -755,10 +847,10 @@ export default (api: Shared) => {
     }
   }
   function* forms(value: unknown) {
-    yield* [value, lists.sole(value)];
+    yield value;
     for (const way of ways) {
       const made = lists.turn(way, value);
-      if (made !== value) yield* [made, lists.sole(made)];
+      if (made !== value) yield made;
     }
   }
   function fitted(spec: Kind, value: unknown, name: string) {
@@ -766,7 +858,7 @@ export default (api: Shared) => {
     if (made !== undefined) return made;
     if (single.includes(spec.type)) return checkedValue(spec, value, name);
     let refused;
-    for (const form of forms(alone ? lists.sole(value) : value)) try {
+    for (const form of forms(value)) try {
       return checkedValue(spec, form, name, colored(spec) ? "input" : "keep");
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
@@ -774,60 +866,34 @@ export default (api: Shared) => {
     }
     throw refused;
   }
+  function convert(turn: Conversion, value: unknown): unknown {
+    if (value == null) return value;
+    if (typeof turn === "string") return lists.turn(turn, value);
+    if ("each" in turn) return lists.mapped(value as List, item => convert(turn.each, item));
+    const { member } = choice(turn.choose, value, "input");
+    const way = turn.choose.ways[turn.choose.union.indexOf(member)];
+    return way ? convert(way, value) : value;
+  }
   function arriving({ turns, unsure, wants }: Step, name: string, value: unknown) {
     const turn = turns[name];
-    if (turn) return lists.turn(turn, value);
+    if (turn) return convert(turn, value);
     return unsure.has(name) && value != null && typeof value !== "object" ? borne(wants[name], value) ?? value : value;
-  }
-
-  function spreadValues(kind: Kind, values: unknown) {
-    if (!Array.isArray(values) && !lists.isPacked(values)) return values;
-    const acceptsList = kindsOf(kind).some(type => type.items || type.type === "any");
-    function parts(value: unknown) {
-      const list = lists.isTable(value) ? lists.tableOf(value) : value;
-      if (!Array.isArray(list) && !lists.isPacked(list)) return;
-      if (acceptsList) try {
-        fitted(kind, value, "");
-        return;
-      } catch (error) {
-        if (!(error instanceof TypeError)) throw error;
-      }
-      return list;
-    }
-    function rows(column: List): List {
-      let joined: unknown[] | undefined;
-      for (let i = 0; i < column.length; i++) {
-        const row = lists.at(column, i), list = parts(row);
-        if (!list) {
-          joined?.push(row);
-          continue;
-        }
-        const items = rows(list);
-        if (column.length === 1) return items;
-        joined ??= Array.from({ length: i }, (_, j) => lists.at(column, j));
-        for (let j = 0; j < items.length; j++) joined.push(lists.at(items, j));
-      }
-      return joined ? lists.gather(joined) : column;
-    }
-    return rows(values);
-  }
-
-  function spreads(spec: Kind, value: unknown, name: string): boolean {
-    if (!Array.isArray(value) && !lists.isPacked(value)) return false;
-    const [item] = Array.from({ length: Math.min(value.length, 100) }, (_, i) => lists.at(value, i)).filter(item => item !== null);
-    if (item === undefined) return false;
-    try { return fitted(spec, item, name) !== undefined; } catch { return spreads(spec, item, name); }
   }
 
   const scalar = memo((kind: Kind) => kindsOf(kind).every(({ type }) =>
     type === "number" || type === "string" || type === "boolean" || type === "literal"));
 
   function admit(step: Step, name: string, value: unknown, quiet = false) {
-    if (value === null || !step.unsure.has(name)) return value;
+    if (value === undefined || !step.unsure.has(name)) return value;
     const spec = step.wants[name], kind = step.slots[name].port ?? step.slots[name].kind;
+    if (value === null) {
+      if (allowsNull(spec)) return null;
+      if (quiet) return;
+      throw sentenceOf(step.labels[name], spec, value);
+    }
     if (quiet && scalar(spec)) {
       const made = typeof value === "object" ? undefined : borne(spec, value);
-      return made === undefined ? null : limited(kind, made);
+      return made === undefined ? undefined : limited(kind, made);
     }
     const seen = typeof value === "object" ? step.seen[name] ??= new WeakMap() : null;
     let result = seen?.get(value as object);
@@ -836,14 +902,13 @@ export default (api: Shared) => {
         result = { value: limited(kind, fitted(spec, value, name)) };
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        if (quiet) return null;
-        const way = spreads(spec, value, name) ? " A Pick in between gives it one at a time." : "";
-        result = { error: sentenceOf(step.labels[name], spec, value, way) };
+        if (quiet) return;
+        result = { error: sentenceOf(step.labels[name], spec, value) };
       }
       seen?.set(value as object, result);
     }
     if (result.error) {
-      if (quiet) return null;
+      if (quiet) return;
       throw result.error;
     }
     return result.value;
@@ -869,6 +934,19 @@ export default (api: Shared) => {
       return min > -Infinity || max < Infinity ? once(value => typeof value === "object" ? heldEach(value, hold) : hold(value)) : null;
     }
     if (optional) return holdOf(optional);
+    const form = native(kind);
+    if (form.type === "recursive") return once(value => holdOf(unfold(kind))?.(value) ?? value);
+    if (form.type === "tuple" && form.parts.some(holdOf)) return once(value => {
+      const list = lists.open(value);
+      if (!Array.isArray(list)) return value;
+      const next = list.map((part, i) => limited(tuplePart(form, i, list.length), part));
+      return sameValues(next, list) ? value : lists.seal(next);
+    });
+    if ((form.type === "set" || form.type === "map") && form.parts.some(holdOf)) return once(value => {
+      if (!isCollection(value)) return value;
+      const made = collection(value, (item, _, key) => limited(form.parts[key ? 0 : form.parts.length - 1], item));
+      return sameValue(value, made) ? value : own(made);
+    });
     if (items) {
       const hold = holdOf(items);
       return hold && once(value => {
@@ -1002,8 +1080,8 @@ export default (api: Shared) => {
   }
 
   return {
-    atKey, limited, supplied, colored, cableLimits, Reading, portsOf, sameValues, buffers, about, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print,
-    answerOf, readOnce, settled, snapshot, sentenceOf, sentence, valueShape, common, named, inWords, checkedValue, rowsOf, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
-    checkedOutputs, received, admit, arriving, spreadValues, kept, sameValue, bulk, wireValue, summary, mediaIn,
+    atKey, holdOf, limited, supplied, colored, allowsUndefined, cableLimits, Reading, portsOf, sameValues, buffers, about, extent, fail, trace, reason, strictly, emptyOutputs, portioned, fullOutputs, plain, record, exactKeys, mapRecord, Print,
+    answerOf, readOnce, settled, snapshot, sentenceOf, sentence, valueShape, common, named, inWords, checkedValue, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
+    checkedOutputs, received, fitted, admit, convert, arriving, kept, sameValue, bulk, wireValue, summary, mediaIn,
   };
 };

@@ -11,7 +11,7 @@ function control({ name, unit, type, limits }: Entry) {
   const list = /^array<(.+)>$/.exec(type);
   const base = scalar[list?.[1] ?? type];
   if (!base) throw new Error(name + " has an unknown shader type " + type + ".");
-  if (list) return "readonly (" + base + " | null)[]";
+  if (list) return "readonly " + base + "[]";
   const parts = /^vec([234])f$/.exec(type);
   if (base !== "number" && !parts) return base;
   const number = [
@@ -28,7 +28,7 @@ export function shaderNode(source: string, description?: string, tags?: string[]
   if (fault) throw new Error(fault);
   const results = ["image", ...outputs.map(o => o.name)];
   const fields = settings.map(item => "  " + item.name + ": " + control(item) + " = " + JSON.stringify(item.value) + ";");
-  const ports = inputs.map(item => "  " + item.name + (settings.includes(item) ? "" : "?") + ": " + control(item) + " | null;");
+  const ports = inputs.map(item => "  " + item.name + (settings.includes(item) ? "" : "?") + ": " + control(item) + ";");
   const meta = { name: title ?? "Shader", description, tags, accent: "#8fd0c0" };
   const code = `import type { Color, Picture, Range, Span, Step, Unit, Vector2, Vector3, Vector4 } from "@gemma/core";
 import type { Dimensions } from "./size.ts";
@@ -37,10 +37,10 @@ import { preset } from "./preset.ts";
 const { run, display } = preset(${JSON.stringify(source)});
 type Input = {
 ${ports.join("\n")}
-  size: Picture | Dimensions | null;
+  size: Picture | Dimensions;
 };
 type Output = {
-${results.map(key => "  " + key + ": Picture | null;").join("\n")}
+${results.map(key => "  " + key + ": Picture;").join("\n")}
 };
 
 export default class Shader {
@@ -49,15 +49,13 @@ export default class Shader {
   resize = false;
 ${fields.join("\n")}
 
-  execute(rows: readonly Input[]): Output[] {
-    return rows.map(row => {
-      const made = run(row, this.resize);
-      return { ${results.map(key => key + ": made?." + key + " ?? null").join(", ")} };
-    });
+  execute(row: Input): Output | undefined {
+    const made = run(row, this.resize);
+    if (made) return { ${results.map(key => key + ": made." + key).join(", ")} };
   }
 
-  display(given: Input) {
-    return display(given, this.resize);
+  display(given: Partial<Input>, result?: Output) {
+    return display(given, this.resize, result);
   }
 }
 `;

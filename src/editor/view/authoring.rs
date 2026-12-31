@@ -34,33 +34,31 @@ const WRONG: u32 = 0xb92a1a;
 const STARTERS: [(&str, &str); 3] = [
     (
         "Source",
-        r#"type Row = { value: number | null };
+        r#"type Row = { value: number };
 
 export default class {
   static meta = { name: "New node" };
 
   value = 1;
 
-  execute(given: readonly Row[]): Row[] {
-    return given.map(({ value }) => ({ value }));
+  execute({ value }: Row): Row {
+    return { value };
   }
 }
 "#,
     ),
     (
         "Transform",
-        r#"type Row = { value: number | null; factor: number | null };
-type Result = { result: number | null };
+        r#"type Row = { value: number; factor: number };
+type Result = { result: number };
 
 export default class {
   static meta = { name: "New node" };
 
   factor = 2;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ value, factor }) => ({
-      result: value === null || factor === null ? null : value * factor,
-    }));
+  execute({ value, factor }: Row): Result {
+    return { result: value * factor };
   }
 }
 "#,
@@ -72,9 +70,9 @@ export default class {
 export default class {
   static meta = { name: "New node" };
 
-  execute(): Result[] {
+  execute(): Result {
     const seconds = performance.now() / 1000;
-    return [{ value: Math.sin(seconds) }];
+    return { value: Math.sin(seconds) };
   }
 }
 "#,
@@ -1010,13 +1008,13 @@ mod tests {
             let empty = gemma::Values::new();
             let values = engine.execute(kind, &empty, &empty).unwrap();
             match kind {
-                "Source" => assert_eq!(values["value"], json!([1])),
-                "Animated" => assert_eq!(values["value"], json!([0])),
+                "Source" => assert_eq!(values["value"], json!(1)),
+                "Animated" => assert_eq!(values["value"], json!(0)),
                 "Transform" => {
-                    assert_eq!(values["result"], json!([null]));
+                    assert!(!values.contains_key("result"));
                     let inputs = gemma::Values::from([("value".into(), 3.into())]);
                     let scaled = engine.execute(kind, &empty, &inputs).unwrap();
-                    assert_eq!(scaled["result"], json!([6]));
+                    assert_eq!(scaled["result"], json!(6));
                 }
                 _ => unreachable!(),
             }

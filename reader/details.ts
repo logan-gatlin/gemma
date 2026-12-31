@@ -2,7 +2,7 @@ import { SymbolFlags, TypeFlags as F, type Checker, type IntersectionType, type 
 import {
   SyntaxKind, isCallExpression, isIndexedAccessTypeNode, isMappedTypeNode, isParameterDeclaration, isParenthesizedTypeNode,
   isPropertyAssignment, isPropertyDeclaration, isSpreadElement,
-  isPropertySignatureDeclaration, isTypeAliasDeclaration, isTypeOperatorNode, isTypeReferenceNode, isUnionTypeNode,
+  isPropertySignatureDeclaration, isTypeAliasDeclaration, isTypeOperatorNode, isTypeParameterDeclaration, isTypeReferenceNode, isUnionTypeNode,
   type Node, type TypeNode,
 } from "typescript/ast";
 import type { Declaration, ValueType } from "../src/signatures.ts";
@@ -72,6 +72,7 @@ export async function writtenOrder(checker: Checker, at: Node) {
       for (const prop of await (await checker.getTypeFromTypeNode(node.type)).getProperties()) order.push(prop.name);
     } else order.push(literal(await checker.getTypeFromTypeNode(node)));
   }
+  if (isTypeParameterDeclaration(at)) await visit(at.constraint);
   if (isPropertyDeclaration(at) || isPropertySignatureDeclaration(at) || isParameterDeclaration(at)) await visit(at.type);
   if (isPropertyAssignment(at) && isCallExpression(at.initializer)) {
     for (const arg of at.initializer.arguments) {

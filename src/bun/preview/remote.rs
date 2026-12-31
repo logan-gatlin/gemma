@@ -383,8 +383,8 @@ fn a_card_sends_its_image_once_and_edits_the_instance_that_drew_it() {
         export default class {
             value = 1;
             static test = 'fields value:number; in value; out image:texture';
-            execute() { return [{image:{width:1,height:1,data:new Uint8Array([4,5,6,255])}}] }
-            display() { return gp.image(all().outputs[0].image, {width:4,height:4}).onPress(() => ({value: this.value + 1})) }
+            execute() { return {image:{width:1,height:1,data:new Uint8Array([4,5,6,255])}} }
+            display(_, result) { return gp.image(result.image, {width:4,height:4}).onPress(() => ({value: this.value + 1})) }
         }
     "#).unwrap();
     let graph = serde_json::from_value(json!({"nodes":{"n":{"kind":"tile"}}})).unwrap();

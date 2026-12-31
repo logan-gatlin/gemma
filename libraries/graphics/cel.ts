@@ -1,4 +1,4 @@
-import { all, dense, gp, type Picture, type Several } from "@gemma/core";
+import { gp, type Picture, type Several } from "@gemma/core";
 import { plural } from "@gemma/core/internal.ts";
 import { field, plate, readout } from "@gemma/ui";
 import { picture, plot } from "./board.ts";
@@ -12,14 +12,14 @@ const table = { width: 264, height: 184 }, area = { x: 11, y: 10, width: 242, he
 
 type Row = {
   /** A drawing to lay on the sheet, from back to front. */
-  drawing: Several<readonly (Drawing | null)[] | null>;
+  drawing: Several<Drawing | readonly Drawing[] | undefined>;
   /** The width and height of the new picture, in pixels, or a picture to take them from. */
-  size: Dimensions | Picture | null;
+  size: Dimensions | Picture;
 };
 
 type Result = {
   /** The sheet as a picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Cel {
@@ -33,21 +33,17 @@ export default class Cel {
     </svg>`,
   };
   size: Dimensions = [1920, 1080];
-  execute(rows: readonly Row[]): Result[] {
-    return rows.map(given => {
-      const size = pixels(given.size);
-      if (!size) return { image: null };
-      const [width, height] = size, drawings = stacked(given.drawing);
-      return { image: paint(drawings, { width, height }) };
-    });
+  execute(given: Row): Result {
+    const [width, height] = pixels(given.size), drawings = stacked(given.drawing);
+    return { image: paint(drawings, { width, height }) };
   }
 
-  display({ drawing, size }: Row) {
-    const { outputs, index } = all<Cel>(), image = outputs[index]?.image;
+  display({ drawing = [], size }: Partial<Row>, result?: Result) {
+    const image = result?.image;
     const sheet = pixels(size), { scale, box: [x, y, w, h] } = gp.fit(sheet ?? [1, 1], area);
     const frame = { width: max(3, ceil(w)), height: max(3, ceil(h)) };
     const layers = sheet && image && gp.div().absolute().left(x).top(y).size(w, h).overflowHidden()
-      .child(picture(dense(stacked(drawing)), frame, { scale }).left((w - frame.width) / 2).top((h - frame.height) / 2));
+      .child(picture(stacked(drawing), frame, { scale }).left((w - frame.width) / 2).top((h - frame.height) / 2));
     const face = plot({
       ...table, picture: layers,
       sheet({ draw }) {
@@ -72,7 +68,7 @@ export default class Cel {
       face.ports({ output: "image" }),
       ...drawing.map((list, i) => {
         const label = drawing.length === 1 ? "Drawing" : i === 0 ? "Back" : i === drawing.length - 1 ? "Front" : "Layer " + i;
-        const count = list && (list.length === 1 ? list[0] && plural(list[0].layers.length, "part") : plural(list.length, "drawing"));
+        const items = stacked([list]), count = list && (items.length === 1 ? plural(items[0].layers.length, "part") : plural(items.length, "drawing"));
         return readout(count, { color: "cable" }).ports({ input: "drawing" + i, label });
       }),
       gp.div().height(28).ports({ input: "drawing" }),

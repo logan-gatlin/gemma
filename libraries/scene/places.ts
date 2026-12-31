@@ -53,7 +53,7 @@ function vectorsOf(places: Listed, name: Name, type: Kind) {
   return type.items ? Array.from({ length: places.length }, (_, i) => Array.from(data.subarray(width * i, width * (i + 1)))) : Array.from(data);
 }
 
-const tidied = eachName(() => new WeakMap<object, object>()), blanks: Partial<Record<Name, { readonly length: number; readonly column: object }>> = {}, blank = new WeakSet<object>();
+const tidied = eachName(() => new WeakMap<object, object>()), blanks: Partial<Record<Name, { readonly length: number; readonly column: object }>> = {};
 function fits(name: Name, data: Shares) {
   const width = widthOf(whole[name]), last = name === "color" ? 3 : name === "opacity" ? 0 : -1;
   for (let i = 0; i < data.length; i++) {
@@ -71,11 +71,9 @@ function blankOf(name: Name, length: number) {
     const cell = laid(name, [undefined]), data = new Float64Array(cell.length * length);
     if (cell.some(n => n)) for (let i = 0; i < data.length; i++) data[i] = cell[i % cell.length];
     blanks[name] = last = { length, column: kept(name, length, data) };
-    blank.add(last.column);
   }
   return last.column;
 }
-export const has = (places: Settled, name: Name) => !blank.has(about(places).columns[name]);
 function tidyColumn(places: Listed, name: Name) {
   const { length, points: { [name]: type }, columns: { [name]: own } } = about(places);
   if (!own || !type) return blankOf(name, length);
@@ -92,7 +90,7 @@ export function changed<T extends Listed>(places: T, columns: Table<object>) {
   const { points: kinds, columns: own, length } = about(places as Listed);
   return fromRecord(points(kinds as Table<Kind>), { length, ...own, ...columns }) as unknown as T;
 }
-export function emptied(places: Settled) {
+function emptied(places: Settled) {
   const position = columnOf(places, "position");
   if (!isHoled(position)) return places;
   const columns = eachName(name => new Float64Array(numbersOf(places, name)));
@@ -100,9 +98,7 @@ export function emptied(places: Settled) {
     const width = widthOf(whole[name]);
     columns[name].fill(NaN, width * i, width * (i + 1));
   }
-  const made = changed(places, columns);
-  for (const name of names) if (!has(places, name)) blank.add(about(made).columns[name]);
-  return made;
+  return changed(places, columns);
 }
 export const isTable = (value: object): value is Listed => "points" in (about(value) ?? {});
 export const placesOf = memo((elements: Places) => {
@@ -112,12 +108,6 @@ export const placesOf = memo((elements: Places) => {
   const radii = listed.map(({ splat }) => Array.isArray(splat) && splat.length === 3 && splat.every(Number.isFinite) ? splat : null);
   const splats = radii.some(Boolean) ? { splat: radii.flatMap(row => row ?? [NaN, NaN, NaN]) } : {};
   return emptied(fromRecord(settled, { length: listed.length, ...ids, ...splats, ...eachName(name => listed.some(item => item[name] != null) ? laid(name, listed.map(item => item[name])) : blankOf(name, listed.length)) }));
-});
-
-const plainIn = (fields: Table<Kind>) => Object.fromEntries(Object.entries(fields).filter(([, { type }]) => type === "number" || type === "string" || type === "vector"));
-export const plain = memo((places: Settled): Settled => {
-  const { points: kinds, columns, length } = about(places as Listed), kept = plainIn(kinds as Table<Kind>), names = keysOf(kept);
-  return names.length === Object.keys(kinds).length ? places : fromRecord(points(kept), { length, ...Object.fromEntries(names.map(name => [name, columns[name]])) }) as unknown as Settled;
 });
 
 export const isFrames = (elements: Places | Frames): elements is Frames => {

@@ -1,5 +1,5 @@
-import { all, dense, gp, type Handler, type Range, type Step, type Vector2 } from "@gemma/core";
-import { filled, plugged } from "@gemma/core/internal.ts";
+import { gp, type Handler, type Range, type Step, type Vector2 } from "@gemma/core";
+import { plugged } from "@gemma/core/internal.ts";
 import { field, moved, plate } from "@gemma/ui";
 import { clip, fitBoard, handle, kept, limits, outline, pitch, plot, slide, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
@@ -11,11 +11,6 @@ const shapes = {
 };
 const accent = "#6db8ff";
 const size = { width: 212, height: 110 };
-
-function draw(shape: keyof typeof shapes, { position, width, height, cornerRadius, sides }: Row) {
-  const values = { position, width, height, cornerRadius: shape === "Rectangle" || shape === "Polygon" ? cornerRadius : 0, sides: shape === "Polygon" ? sides : 3 };
-  return filled(values) ? shapes[shape](values) : null;
-}
 
 function endpoint(side: number, position: Vector2, width: number, height: number, square: number): Handler {
   const most = limits(size, square), fixed = plugged("position"), locked = [plugged("width"), plugged("height")];
@@ -36,20 +31,20 @@ function endpoint(side: number, position: Vector2, width: number, height: number
 
 type Row = {
   /** Where the middle lies, in pixels right of and above the middle of the picture. */
-  position: readonly [Step<10>, Step<10>] | null;
+  position: readonly [Step<10>, Step<10>];
   /** How wide the shape is. */
-  width: Step<10> | null;
+  width: Step<10>;
   /** How high the shape is. */
-  height: Step<10> | null;
+  height: Step<10>;
   /** How round the corners are. */
-  cornerRadius: Range<0> & Step<5> | null;
+  cornerRadius: Range<0> & Step<5>;
   /** How many sides the polygon has. */
-  sides: Range<3, typeof maxSides> & Step<1> | null;
+  sides: Range<3, typeof maxSides> & Step<1>;
 };
 
 type Result = {
   /** The outline of the shape. */
-  path: Path | null;
+  path: Path;
 };
 
 export default class Shape {
@@ -70,22 +65,20 @@ export default class Shape {
   shape: keyof typeof shapes = "Rectangle";
   square: Range<0.000001> | null = null;
 
-  execute(given: readonly Row[]): Result[] {
-    const { shape } = this;
-    return given.map(row => ({ path: draw(shape, row) }));
+  execute(row: Row): Result {
+    return { path: shapes[this.shape](row) };
   }
 
-  display({ position, width, height }: Row) {
+  display({ position, width, height }: Partial<Row>, result?: Result) {
     const { shape, square } = this;
-    const { outputs, index } = all<Shape>(), result = outputs[index];
-    const path = dense(result?.path ?? null), sheet = fitBoard(size, path && boxOf(path), square), at = view(sheet), line = shape === "Line";
+    const path = result?.path, sheet = fitBoard(size, path && boxOf(path), square), at = view(sheet), line = shape === "Line";
     const frame = plot({ ...sheet, zoomTo: value => { this.square = value; }, lines(p) {
       outline(p, path, at, size, accent);
-      if (!position || width === null || height === null || line || shape === "Rectangle") return;
+      if (!position || width === undefined || height === undefined || line || shape === "Rectangle") return;
       const rim = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => at.at([position[0] + a * width / 2, position[1] + b * height / 2]));
       for (const box of clip(rim, size, true)) p.draw.path(gp.trail(box, true), { stroke: "#5d6a6e70", strokeWidth: 0.8 });
     } }, p => {
-      if (!path || !position || width === null || height === null) return void p.show(null, 0, 0, size.width, size.height);
+      if (!path || !position || width === undefined || height === undefined) return void p.show(null, 0, 0, size.width, size.height);
       const [x, y] = position, unit = 2 * sheet.square / pitch;
       const pin = (point: Vector2, onDrag: Handler, cross = false) => {
         const [u, v] = at.at(point);

@@ -1,55 +1,30 @@
-import { all, type Percent, type Points, type Span, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { isList, mustMatch, nodeError, plugged, plural, rangeOf, typeOf } from "@gemma/core/internal.ts";
-import type { Location, Place } from "@gemma/motion/elements.ts";
-import { field, plate, readout, words } from "@gemma/ui";
-import { faced, isDeep, isSeveral, pointsOf, standOf, type Faced } from "./facing.ts";
+import type { Percent, Span, Transform, Vector2, Vector3 } from "@gemma/core";
+import { isList, nodeError, plugged, plural, typeOf } from "@gemma/core/internal.ts";
+import { field, plate, readout } from "@gemma/ui";
+import { face, several, type Point, type Seat, type Targets } from "./facing.ts";
 import { modeKeys, scene } from "./facing-view.ts";
 import { home } from "./orbit.ts";
-import type { Frames, Places, Spots } from "./places.ts";
 
-const middle: Frames = Object.freeze([{ x: [1, 0], y: [0, 1], origin: [0, 0] }] as const);
-const single = (places: Seats): places is Transform | Vector2 | Vector3 => Array.isArray(places) ? typeof places[0] === "number" : !("length" in places);
-
-function asked({ places, target, strength }: Row, aim: string) {
-  if (places === null || target === null || strength === null) return null;
-  const stand = standOf(places === undefined ? middle : single(places) ? [places] as Places | Frames : places), deep = isDeep(typeOf("target"), target);
-  if (typeof strength !== "number") mustMatch(["Strength", "Places"], strength, stand);
-  const each = aim === "One each" && isSeveral(target);
-  if (each) mustMatch(["Target", "Places"], target, stand);
-  return { stand, targets: pointsOf(target, each), each, deep, solid: deep || places !== undefined && isDeep(typeOf("places"), places), strength };
-}
-
-function only({ x, y, z, origin }: Faced, i = 0) {
-  const wide = z ? 3 : 2, read = (axis: Float64Array) => Array.from(axis.subarray(wide * i, wide * i + wide));
-  return Number.isNaN(origin[wide * i]) ? null : { x: read(x), y: read(y), ...z && { z: read(z) }, origin: read(origin) } as unknown as Transform;
-}
-
-type Seats = Spots | Frames | Transform | Vector2 | Vector3;
-type Target = Vector2 | Vector3;
-type Targets = Target | Points<Place> | readonly (Location | null)[];
-type Turned<P, T> = P extends Vector3 | Transform<3> ? Transform<3>
-  : T extends Vector3 ? Transform<3>
-  : T extends Vector2 ? Transform<2> : Transform;
 type Share = Percent & Span<0, 1>;
-
-type Row<P = Seats, T = Targets> = {
+type Row<P = Seat, T = Targets> = {
   /** What to turn, with one in the middle if nothing is connected. */
-  places?: P | null;
+  place?: P;
   /** The point to look at, or a list of points. */
-  target: T | null;
-  /** How far to turn, from 0 to 1, or a number for each place. */
-  strength: Share | readonly (Share | null)[] | null;
+  target: T;
+  /** How far to turn, from 0 to 1. */
+  strength: Share;
 };
 
 type Result<P, T> = {
-  /** Each place turned toward its target. */
-  transforms: (P extends Vector2 | Vector3 | Transform ? Turned<P, T> : readonly (Transform | null)[]) | null;
+  /** The place turned toward its target. */
+  transform: P extends Vector3 | Transform<3> ? Transform<3>
+    : P extends Vector2 | Transform<2> ? T extends Vector2 ? Transform<2> : T extends Vector3 ? Transform<3> : Transform : Transform;
 };
 
-export default class LookAt<P extends Seats, T extends Targets> {
+export default class LookAt<P extends Seat = Transform<2>, T extends Targets = Point> {
   static meta = {
     name: "Look At",
-    description: "Turn places or transforms toward a point, toward the nearest of several, or each toward its own",
+    description: "Turn a place or transform toward a point or the nearest of several",
     tags: ["aim", "point at", "face", "facing", "follow", "track", "direction", "angle", "rotate", "rotation", "turn", "target", "toward", "eyes", "arrow", "orient", "constraint", "compass", "2d", "3d"],
     accent: "#ffb45c",
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -57,37 +32,24 @@ export default class LookAt<P extends Seats, T extends Targets> {
     </svg>`,
   };
   view = home;
-  target: Target = [180, 80, 60];
+  target: Point = [180, 80, 60];
   strength: Share = 1;
-  aim: "Nearest" | "One each" = "Nearest";
-  private sides?: (Float64Array | undefined)[];
+  private side?: Vector3;
 
-  execute(rows: readonly Row<P, T>[]): Result<P, T>[] {
-    const { aim } = this;
-    let sides: LookAt<P, T>["sides"];
-    const results = rows.map((given, i) => {
-      const plan = asked(given, aim);
-      if (!plan) return { transforms: null };
-      const { sides: next, ...made } = faced(plan.stand, { ...plan, sides: this.sides?.[i] });
-      if (next) (sides ??= [])[i] = next;
-      const many = given.places && !single(given.places);
-      return { transforms: many ? Array.from({ length: made.length }, (_, i) => only(made, i)) : only(made) };
-    });
-    this.sides = sides;
-    return results as Result<P, T>[];
+  execute({ place, target, strength }: Row<P, T>): Result<P, T> | undefined {
+    if (!place && plugged("place")) return;
+    const { transform, side } = face(place, target, strength, this.side);
+    this.side = side;
+    return { transform } as Result<P, T>;
   }
 
-  display(given: Row) {
-    const { index } = all<LookAt<P, T>>(), sides = this.sides?.[index];
-    const { target, strength } = given, several = target ? isSeveral(target) : isList(typeOf("target")), free = plugged("target") ? null : target as Vector2 | Vector3 | null;
-    const plan = nodeError() ? null : asked(given, this.aim);
-    const spans = strength !== null && typeof strength !== "number" ? rangeOf(strength.map(n => n ?? 0)) : null;
+  display({ place, target, strength }: Partial<Row>) {
+    const many = target ? several(target) : isList(typeOf("target")), free = plugged("target") || !target || several(target) || "position" in target ? null : target;
+    const shown = nodeError() || !target || strength === undefined || !place && plugged("place") ? null : face(place, target, strength, this.side);
     return plate(
-      scene(this, plan && { ...plan, sides, target: free }).ports({ input: "places", output: "transforms" }),
-      several ? readout(plan && plural(plan.targets.length / 3, "point"), { color: "cable" }).ports({ input: "target" }) : field("target", { step: 1 }),
-      several && field("aim", { label: "" }),
-      spans ? readout(spans[0] > spans[1] ? null : [...new Set(spans)].map(n => words(n, "%")).join(" – "), { color: "cable" }).ports({ input: "strength" }) : field("strength"),
-      free && modeKeys(free),
+      scene(this, shown, free).ports({ input: "place", output: "transform" }),
+      many ? readout(shown && plural(shown.goals.length, "point"), { color: "cable" }).ports({ input: "target" }) : field("target", { step: 1 }),
+      field("strength"), free && modeKeys(free),
     );
   }
 }

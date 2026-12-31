@@ -1,22 +1,21 @@
-import { all, type Color, type Kind, type Step, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { type Color, type Kind, type Step, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 import { itemOf, plugged, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { belt, middle, row, tall, width } from "./belt.ts";
 import { chip, chipWidth, example } from "./lists.ts";
 
 const top = 50, height = top + tall, low = top + row, high = 23;
-const at = <T>(list: readonly T[] | null, position: number | null) => list && position !== null ? list[Math.floor(position)] ?? null : null;
 
 type Row<T> = {
   /** The list to take from. */
-  list: readonly (T | null)[] | Vector2 | Vector3 | Vector4 | Color | null;
+  list: readonly T[] | Vector2 | Vector3 | Vector4 | Color;
   /** Which item to take, counted from 0. */
-  index: Step<1> | null;
+  index: Step<1>;
 };
 
 type Result<T> = {
   /** The item at that index. */
-  item: T | null;
+  item: T;
 };
 
 export default class Item<T> {
@@ -31,23 +30,22 @@ export default class Item<T> {
   };
   index: Step<1> = 0;
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(({ list, index }) => ({ item: at<unknown>(list, index) as T | null }));
+  execute({ list, index }: Row<T>): Result<T> | undefined {
+    const item = list[Math.floor(index)];
+    if (item !== undefined) return { item: item as T };
   }
 
-  display({ list, index }: Row<T>) {
-    const view = all<Item<T>>(), { item } = view.outputs[view.index] ?? {};
+  display({ list, index }: Partial<Row<T>>, output?: Result<T>) {
+    const { item } = output ?? {};
     const kind = itemOf(typeOf<Kind>("list")), preview = !plugged("list"), values = preview ? example : list ?? [], count = values.length;
-    const place = index === null ? null : Math.max(-1, Math.min(count, Math.floor(index))), result = preview ? at<unknown>(values, index) : item;
-    const taken = new Set<number>();
-    for (const { index } of view.inputs) if (index !== null) taken.add(Math.floor(index));
+    const place = index === undefined ? null : Math.max(-1, Math.min(count, Math.floor(index))), result = preview && place !== null ? values[place] : item;
     const pitch = chipWidth(kind, values[0]) + 6, driven = plugged("index");
     const panel = canvas(width, height, p => {
-      if (result != null) p.path([[middle + 44, high], [width, high]], { stroke: preview ? "faint" : "#58cdb5", width: 2.4 });
+      if (result !== undefined) p.path([[middle + 44, high], [width, high]], { stroke: preview ? "faint" : "#58cdb5", width: 2.4 });
       else if (place === null || place < 0 || place >= count) chip(p, null, middle, high, 88, 36);
-      belt(p, top, { list: values, kind, place, pitch, preview, color: driven ? "cable" : "hand", taken, lift: low - high });
+      belt(p, top, { list: values, kind, place, pitch, preview, color: driven ? "cable" : "hand", lift: low - high });
     }).ports({ input: "list", at: low / height }).ports({ output: "item", at: high / height });
-    if (count > 1 && index !== null && !driven) panel.cursor("ew-resize").onDrag(({ dx }) => ({
+    if (count > 1 && index !== undefined && !driven) panel.cursor("ew-resize").onDrag(({ dx }) => ({
       index: !dx ? index : Math.max(0, Math.min(count - 1, Math.round(index - dx / pitch))),
     }));
     return plate(panel, field("index"));

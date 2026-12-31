@@ -37,26 +37,15 @@
     "each": {
       "inputs": { "value": "math.result" },
       "after": 3.05,
-      "item": 1,
       "nodes": {
-        "math": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "math-2.result" },
-          "values": { "op": "Floor" }
-        },
+        "math": { "kind": "@gemma/math#math", "inputs": { "a": "math-2.result" }, "values": { "op": "Floor" } },
         "math-2": {
           "kind": "@gemma/math#math",
-          "inputs": { "a": "clock.elapsed", "b": "list.value" },
+          "inputs": { "a": "clock.elapsed", "b": "number-2.value" },
           "values": { "op": "Multiply" }
         },
         "clock": { "kind": "@gemma/motion#clock" },
-        "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
-        },
-        "number": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
-        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 3 } },
-        "number-3": { "kind": "@gemma/basics#number", "values": { "value": 0 } }
+        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 3 } }
       }
     }
   },

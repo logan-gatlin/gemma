@@ -5,6 +5,7 @@ mod bar;
 mod cables;
 mod calm;
 mod cards;
+mod clips;
 pub(super) mod colors;
 mod comparison;
 mod controls;
@@ -299,8 +300,7 @@ impl Editor {
         idle: impl FnOnce(&mut Context<Self>) -> Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let counters = self.item_counters(data, data.still, cx).into_iter();
-        let mut state: Vec<_> = counters.map(IntoElement::into_any_element).collect();
+        let mut state = Vec::new();
         let mut issues = vec![];
         if !data.still {
             let film = self.film_lamp(data.id, cx);
@@ -346,8 +346,6 @@ impl Editor {
         } else {
             self.issues(id, &self.worker.library[kind])
         };
-        let mut items = data.display.iter().flat_map(|display| &display.item);
-        let piled = items.any(|(_, count)| *count > 1);
         let shell = self.shell(data.layout, cx);
         let shell = if data.layout.own {
             shell.children(self.plate(data, cx))
@@ -358,9 +356,8 @@ impl Editor {
                 .children(self.state(data, kind, grip, cx));
             shell.child(self.rails(data.layout)).child(header)
         };
-        let corner = data.layout.corner;
         let mut card = shell
-            .when(piled, |s| instruments::pile(s, corner, scale))
+            .children(clips::pockets(data))
             .when(!matches!(guise, Guise::Case), |s| {
                 let face = self.face(data, cx);
                 s.child(face.id(gpui::SharedString::from(if preview {
@@ -506,62 +503,6 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, stop)
     }
 
-    fn item_counters(&self, data: CardData<'_>, still: bool, cx: &mut Context<Self>) -> Vec<Div> {
-        let scale = self.camera.scale();
-        let items = data.display.iter().flat_map(|display| &display.item);
-        let levels = items.enumerate().filter(|(_, (_, count))| *count > 1);
-        let counters = levels.map(|(level, &(first, count))| {
-            let counter = instruments::counter(first, count, scale);
-            if still {
-                return counter;
-            }
-            let key = |forward: bool| {
-                let next = first.checked_add_signed(if forward { 1 } else { -1 });
-                let next = next.filter(|next| *next < count);
-                instruments::pager(forward, next.is_some(), scale).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        if this.drag.is_none() && this.wire_source.is_none() {
-                            if let Some(next) = next {
-                                this.pick(level, next);
-                                this.ask(window, cx);
-                            }
-                            cx.stop_propagation();
-                        }
-                    }),
-                )
-            };
-            let (back, forth) = (key(false), key(true));
-            let counter = counter.cursor(CursorStyle::ResizeLeftRight).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    if this.drag.is_none() && this.wire_source.is_none() {
-                        this.drag = Some(Drag::Item {
-                            level,
-                            first,
-                            count,
-                            press: e.position.x,
-                        });
-                        cx.stop_propagation();
-                    }
-                }),
-            );
-            row()
-                .flex_none()
-                .gap(px(2. * scale))
-                .children([back, counter, forth])
-        });
-        counters.collect()
-    }
-
-    pub(super) fn pick(&mut self, level: usize, item: usize) {
-        let picks = &mut self.worker.picks;
-        if picks.len() <= level {
-            picks.resize(level + 1, 0);
-        }
-        picks[level] = item;
-    }
-
     fn shell(&self, layout: &CardLayout, cx: &mut Context<Self>) -> Div {
         let scale = self.camera.scale();
         let case = if layout.own {
@@ -576,6 +517,9 @@ impl Editor {
         written(Self::part_of_canvas(case, cx), self.camera.scale())
             .cursor(CursorStyle::OpenHand)
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if this.press_slot(e, cx) {
+                    return;
+                }
                 let on_port = || {
                     matches!(
                         this.target_at(e.position, Some(e.button)),
@@ -1025,6 +969,35 @@ impl Editor {
     }
 
     fn port_tooltip(&self, view: gpui::Size<Pixels>) -> Option<impl IntoElement> {
+        if let Some(clip) = &self.clamps.hot {
+            let snapshot = &self.worker.snapshot;
+            let (host, field, _) = snapshot.graph.mounted(&clip.child)?;
+            let slot = snapshot.interfaces.get(host)?.slots.get(field)?;
+            let body = if let Some(why) = slot.errors.get(&clip.child) {
+                tip().child(complaint(why))
+            } else {
+                let item = slot.items.iter().find(|item| item.node == clip.child)?;
+                let binding = if clip.input {
+                    &item.inputs
+                } else {
+                    &item.outputs
+                };
+                let port = binding.get(&clip.name)?;
+                let spec = snapshot.interfaces.get(&clip.child)?;
+                let i = row_of(spec, port, clip.input)?;
+                if !self.shown(&clip.child)?.ports.is_left_out(clip.input, i) {
+                    return None;
+                }
+                tip().child(spec.name(clip.input, port))
+            };
+            return Some(
+                gpui::anchored()
+                    .position(self.pointer + pos(10., 12.))
+                    .anchor(gpui::Anchor::TopLeft)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(body.max_w(px(320.))),
+            );
+        }
         let (socket, body) = if let Some((end, why, _)) =
             self.cables.refusal().filter(|_| self.wire_source.is_some())
         {
@@ -1537,7 +1510,7 @@ impl Render for Editor {
         if let Some(roof) = self.browser.read(cx).roof(view) {
             viewport.size.height = viewport.size.height.min(px(roof));
         }
-        let flies = self.fly() | self.advance_shifts();
+        let flies = self.fly() | self.move_clips() | self.advance_shifts();
         self.update_hover(cx);
         let plan = self.plan();
         let world = self.camera.unproject_bounds(viewport);
@@ -1574,7 +1547,9 @@ impl Render for Editor {
         }
         let mut tied = HashSet::new();
         let mut cards = plan.cards.iter();
-        if !self.afloat.is_empty() && cards.any(|card| self.floats(&self.order[card.card])) {
+        if !self.worker.snapshot.parents.is_empty()
+            || !self.afloat.is_empty() && cards.any(|card| self.floats(&self.order[card.card]))
+        {
             wires.sort_by_key(|wire| wire.afloat);
             let ends = wires.iter().filter(|wire| wire.afloat);
             let ends = ends.flat_map(|wire| wire.ends.iter().map(|end| end.node.clone()));
@@ -1587,7 +1562,8 @@ impl Render for Editor {
         if shifting {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        let hovers = self.hovered_port.is_some() || self.hovered_wire.is_some();
+        let hovers =
+            self.clamps.hot.is_some() || self.hovered_port.is_some() || self.hovered_wire.is_some();
         let since = self
             .cables
             .refusal()
@@ -1625,11 +1601,17 @@ impl Render for Editor {
         layers.push(gathered_cables.into_any_element());
         layers.push(self.shine(gathered_lights, window).into_any_element());
         layers.extend(decks.resting);
+        if !hidden {
+            layers.extend(self.clips(&plan, viewport, false));
+        }
         layers.push(raised_cables.into_any_element());
         layers.push(self.shine(raised_lights, window).into_any_element());
         layers.push(decks.plugs);
         layers.push(self.casts().into_any_element());
         layers.extend(decks.floating);
+        if !hidden {
+            layers.extend(self.clips(&plan, viewport, true));
+        }
         layers.extend(decks.above);
         layers.extend(
             self.folded_over(window, cx)

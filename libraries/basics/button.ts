@@ -21,7 +21,7 @@ function plunger(down: boolean) {
 
 type Result = {
   /** On while the button is held down. */
-  pressed: boolean | null;
+  pressed: boolean;
 };
 
 export default class Button {
@@ -39,11 +39,11 @@ export default class Button {
   held = false;
   pending = false;
 
-  execute(): Result[] {
+  execute(): Result {
     const pressed = this.held || this.pending;
     this.pending = false;
     if (pressed && !this.held) soon();
-    return [{ pressed }];
+    return { pressed };
   }
 
   display() {

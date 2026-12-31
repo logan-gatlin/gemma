@@ -35,17 +35,13 @@ async fn a_camera_takes_over_what_is_wired_and_knows_what_is_up() {
     let mut engine = library("camera").await;
     let mut made = |settings: Value, inputs: Value| {
         let made = engine.execute("camera", &values(settings), &values(inputs));
-        made.map(|made| made["camera"][0].clone())
+        made.map(|made| made["camera"].clone())
     };
     let lens = json!({"lens":"Orthographic","angle":40,"height":11,"frame":[8, 9],"clip":[1, 2],"shift":[0.5, 0]});
     let camera = made(json!({}), json!({"position":[1, 2, 3],"lens":lens})).unwrap();
     assert_eq!(camera["position"], json!([1, 2, 3]));
     for (name, value) in lens.as_object().unwrap() {
         assert_eq!(camera[name], *value, "{name}");
-    }
-    for input in ["position", "target", "lens"] {
-        let missing = made(json!({}), json!({input: null})).unwrap();
-        assert!(missing.is_null(), "{input}");
     }
     for (height, up) in [(5, [0, 0, -1]), (-5, [0, 0, 1])] {
         let camera = made(json!({"position":[0, height, 0]}), json!({})).unwrap();
@@ -63,7 +59,7 @@ async fn landmarks_fall_where_the_lens_puts_them() {
         let inputs = values(json!({"camera": camera, "place": point}));
         let made = engine.execute("project-point", &Values::new(), &inputs);
         let made = made.unwrap();
-        json!([made["position"][0], made["depth"][0], made["visible"][0]])
+        json!([made["position"], made["depth"], made["visible"]])
     };
     let shared = [
         ([0., 0., 0.], [0., 0.], 10., true),
@@ -111,9 +107,6 @@ async fn landmarks_fall_where_the_lens_puts_them() {
         project(&camera, json!([0, 0, 0])),
         json!([[0, 0], 10, true])
     );
-    for (camera, point) in [(camera, Value::Null), (Value::Null, json!([0, 0, 0]))] {
-        assert_eq!(project(&camera, point), json!([null, null, null]));
-    }
 }
 
 async fn probe(code: &str) -> Values {
@@ -122,7 +115,7 @@ async fn probe(code: &str) -> Values {
         "import {{ cameras, covered, depthMatrix, mapSize, project, projectLine, unproject, viewOf }} from '{ROOT}/libraries/scene/view.ts';
         let seed = 1;
         const random = (from, to) => from + (to - from) * ((seed = seed * 48271 % 2147483647) / 2147483647);
-        export default class {{ static test = 'out found:unknown'; execute() {{ return [(() => {{ {code} }})()]; }} }};"
+        export default class {{ static test = 'out found:unknown'; execute() {{ return (() => {{ {code} }})(); }} }};"
     );
     engine.fixture("probe", source).unwrap();
     let nothing = Values::new();
@@ -162,7 +155,7 @@ async fn the_matrix_the_inverse_and_the_projection_are_one_camera() {
         return { found: { checked, worst, sizes } };",
     )
     .await;
-    let found = &result["found"][0];
+    let found = &result["found"];
     assert!(found["checked"].as_f64().unwrap() > 1000., "{found}");
     assert!(found["worst"].as_f64().unwrap() < 1e-7, "{found}");
     let sizes = json!([[2, 1], [333, 1000], [82, 45], [1, 4], [4096, 3]]);
@@ -189,7 +182,7 @@ async fn a_surface_hides_what_lies_behind_it_and_never_itself() {
     )
     .await;
     let right = json!([true, false, true, true, false]);
-    assert_eq!(result["found"][0], json!(vec![right; 4]));
+    assert_eq!(result["found"], json!(vec![right; 4]));
 }
 
 #[tokio::test]
@@ -204,7 +197,7 @@ async fn every_lens_can_be_looked_through() {
         json!({"clipping":[10, 10]}),
     ] {
         let made = engine.execute("lens", &values(settings.clone()), &Values::new());
-        let lens = made.unwrap()["lens"][0].clone();
+        let lens = made.unwrap()["lens"].clone();
         let number = |value: &Value| value.as_f64().unwrap();
         let [near, far] = [0, 1].map(|i| number(&lens["clip"][i]));
         assert!(0. < near && near < far, "{settings}: {lens}");
@@ -231,7 +224,7 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let points = "export default class {
         value = [];
         static test = 'fields value:vector3[]; in value; out first:vector3';
-        execute(rows) { return rows.map(({ value }) => ({ first: value[0] ?? null })); }
+        execute({ value }) { return { first: value[0] ?? null }; }
     }";
     engine.fixture("points", points).unwrap();
     let mut hand = Hand::new(engine, graph(nodes));

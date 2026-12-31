@@ -69,22 +69,7 @@ export function posesAt({ poses, last, step, every }: Fallen, count: number, at:
   return body;
 }
 
-export function write(worlds: readonly { run?: Fallen }[]) {
-  const offsets = new Uint32Array(worlds.length + 1), parts = worlds.map(world => world.run && encode(world.run));
-  let size = offsets.byteLength;
-  offsets[0] = worlds.length;
-  parts.forEach((part, i) => {
-    if (!part) return;
-    offsets[i + 1] = size;
-    size += Math.ceil(part.length / 4) * 4;
-  });
-  const bytes = new Uint8Array(size);
-  bytes.set(new Uint8Array(offsets.buffer));
-  parts.forEach((part, i) => { if (part) bytes.set(part, offsets[i + 1]); });
-  return bytes;
-}
-
-function encode(run: Fallen) {
+export function write(run: Fallen) {
   const { step, every } = run, poses = [...run.poses, run.last], wide = run.last.length, count = poses.length, high = 20 + 4 * wide, low = high + wide * count;
   const bytes = new Uint8Array(low + wide * count), least = new Float32Array(bytes.buffer, 20, wide), signs = new Float32Array(wide / part).fill(1);
   const rows = poses.map((pose, f) => pose.map((n, c) => {
@@ -114,13 +99,10 @@ function encode(run: Fallen) {
   return bytes;
 }
 
-const read = new WeakMap<Uint8Array, Fallen[]>();
-export function recalled(all: Uint8Array, index: number) {
-  const worlds = read.get(all) ?? [];
-  if (worlds[index]) return worlds[index];
-  const offsets = new Uint32Array(all.buffer, all.byteOffset, all.byteLength / 4);
-  if (index >= offsets[0] || !offsets[index + 1]) throw `There is no recorded fall for item ${index + 1}. Export the page again.`;
-  const bytes = all.subarray(offsets[index + 1]);
+const read = new WeakMap<Uint8Array, Fallen>();
+export function recalled(bytes: Uint8Array) {
+  const known = read.get(bytes);
+  if (known) return known;
   const [bodies, count, every, step] = new Uint32Array(bytes.buffer, bytes.byteOffset, 4), wide = part * bodies, [grain, ...least] = new Float32Array(bytes.buffer, bytes.byteOffset + 16, 1 + wide);
   const poses = Array.from({ length: count }, () => new Float32Array(wide)), high = 20 + 4 * wide, low = high + wide * count;
   for (let c = 0; c < wide; c++) {
@@ -133,7 +115,6 @@ export function recalled(all: Uint8Array, index: number) {
     });
   }
   const run = { last: poses[count - 1], poses: poses.slice(0, -1), every, step, count: bodies };
-  worlds[index] = run;
-  read.set(all, worlds);
+  read.set(bytes, run);
   return run;
 }

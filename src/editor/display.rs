@@ -53,7 +53,6 @@ pub struct Display {
     pub lines: Vec<Line>,
     pub driven: Values,
     pub limits: Option<Values>,
-    pub item: Vec<(usize, usize)>,
     pub counts: [HashMap<String, usize>; 2],
     pub busy: bool,
     pub error: Option<String>,
@@ -82,8 +81,7 @@ impl Display {
     }
 
     pub fn same_case(&self, other: &Self) -> bool {
-        self.item == other.item
-            && self.counts == other.counts
+        self.counts == other.counts
             && self.busy == other.busy
             && self.error == other.error
             && self.media_error == other.media_error

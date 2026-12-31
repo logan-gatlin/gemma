@@ -21,7 +21,7 @@ const model = modelOf({
   },
 });
 
-type Faces = readonly (Joints | null)[] | null | undefined;
+type Faces = readonly (Joints | undefined)[] | undefined;
 type Place = readonly [name: string, right: number, left: number, x: number, y: number];
 const middle = wide / 2, cloth = "#21363a";
 const single = [["Forehead", 10, 10, 0, 14], ["Between the eyes", 168, 168, 0, 96], ["Nose tip", 1, 1, 0, 168], ["Upper lip", 13, 13, 0, 212], ["Lower lip", 14, 14, 0, 236], ["Chin", 152, 152, 0, 274]] as const satisfies readonly Place[];
@@ -49,21 +49,21 @@ function head(p: Pen) {
 
 export type Row = {
   /** The picture to look for faces in. */
-  image: Picture | null;
+  image: Picture;
   /** How many faces to follow at the same time. */
-  count: Step<1> | null;
+  count: Step<1>;
 };
 
-type Result = {
+export type Result = {
   /** The 478 points of every face; a face that is gone leaves its place empty. */
-  faces: readonly (Joints | null)[] | null;
+  faces: readonly (Joints | undefined)[];
   /** The outlines of the face, eyes, brows and lips, ready to paint. */
-  outlines: Path | null;
+  outlines: Path;
   /** The skin of every face, open at the eyes and the mouth, to paint with a picture. */
-  mesh: ReturnType<typeof skinOf> | null;
+  mesh: ReturnType<typeof skinOf>;
 } & {
   /** Where this spot is in the picture. */
-  [Name in typeof single[number][0] | `${"Left" | "Right"} ${typeof pairs[number][0]}`]: Vector2 | null;
+  [Name in typeof single[number][0] | `${"Left" | "Right"} ${typeof pairs[number][0]}`]: Vector2 | undefined;
 };
 
 export const face = (from = model) => tracker<Row, Result>(from, {
@@ -76,12 +76,12 @@ export const face = (from = model) => tracker<Row, Result>(from, {
   count: 1,
   picks: places.map(({ name }) => name), pick: "spot", jacks: { faces: 1 / 6, outlines: 1 / 2, mesh: 5 / 6 }, height: 288, chains: closed,
   find: (seen, image) => ({
-    faces: seen.map(one => one && placed(one.places, image)), mesh: skinOf(seen, image),
+    faces: seen.map(one => one ? placed(one.places, image) : undefined), mesh: skinOf(seen, image),
     outlines: together(seen.flatMap(one => one ? outlines.map(chain => polyline(chain.map(i => flat(one.places[i], image)), true)) : [])),
   }),
   place(name, seen, image) {
     const one = seen.find(Boolean);
-    return one ? flat(one.places[spotOf(name)], image) : null;
+    return one ? flat(one.places[spotOf(name)], image) : undefined;
   },
   figures({ faces }: { readonly faces?: Faces }, picked) {
     const first = faces?.findIndex(Boolean);

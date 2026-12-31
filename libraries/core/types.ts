@@ -6,7 +6,7 @@ export type Table<T> = Readonly<Record<string, T>>;
 export type Literal = string | number | boolean | null;
 type Flat<T> = { [K in keyof T]: T[K] };
 
-export type Word = "any" | "number" | "boolean" | "string" | "address" | "sound" | "texture" | "mesh" | "array" | "vector" | "color" | "points" | "struct" | "transform" | "path" | "drawing" | "optional" | "union" | "choice" | "literal";
+export type Word = "any" | "undefined" | "number" | "boolean" | "string" | "address" | "sound" | "texture" | "mesh" | "array" | "vector" | "color" | "points" | "struct" | "transform" | "path" | "drawing" | "optional" | "union" | "choice" | "literal";
 interface Limits { readonly min?: number; readonly max?: number; readonly step?: number; readonly unit?: string }
 export interface Writing { readonly rows?: number; readonly language?: "javascript" | "json" | "wgsl"; readonly hint?: string; readonly help?: readonly (readonly [string, string])[] }
 type Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
@@ -85,12 +85,7 @@ export type Points<T = unknown> = Listing<T> & { readonly [K in keyof T as strin
 export interface Sound { readonly samples: Float32Array; readonly rate: number }
 
 type Column<T> = [Exclude<T, undefined>] extends [string] ? string[] : [Exclude<T, undefined>] extends [boolean] ? boolean[] : Float64Array;
-type Results<R> = R extends AsyncGenerator<infer Y> ? Y : Awaited<R>;
-type RowsOf<N> = N extends { execute(...args: infer A): infer R }
-  ? { readonly inputs: A extends [infer I] ? Readonly<I> : readonly {}[]; readonly outputs: Readonly<Results<R>> }
-  : { readonly inputs: readonly Table<unknown>[]; readonly outputs: readonly Table<unknown>[] };
 export interface Media {
-  all<N = unknown>(): RowsOf<N> & { readonly index: number };
   warn(message: string): void;
   signal(): AbortSignal;
   delta(): number;
@@ -126,8 +121,6 @@ export interface Door<Sent, Taken> {
   addEventListener(event: "close", heard: () => void): void;
 }
 
-export type Gappy<T> = T extends readonly (infer Item)[] ? number extends T["length"] ? readonly (Gappy<Item> | null)[] : T : T extends Table<unknown> ? { [K in keyof T]: Gappy<T[K]> } : T;
-export type Filled<T, K extends keyof T = keyof T> = T & { readonly [N in K]: Exclude<T[N], null> };
 type Filling<T> = T | (() => T);
 
 export interface Monitor extends Size { readonly id: string; readonly name: string; readonly place: Vector4; readonly gone?: boolean }

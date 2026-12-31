@@ -1,4 +1,4 @@
-import { all, type Mesh, type Kind, type Vector3, type Vector2, type Step, type Unit, type Span, type Transform, type Degrees } from "@gemma/core";
+import type { Mesh, Kind, Vector3, Vector2, Step, Unit, Span, Transform, Degrees } from "@gemma/core";
 import { nodeError, plugged } from "@gemma/core/internal.ts";
 import { field, plate, readout, words } from "@gemma/ui";
 import { locate, pose, type Faces, type Seat } from "./attachment.ts";
@@ -14,30 +14,30 @@ function standing(mesh: Mesh, spot: Seat | null, face: number, rotation: number)
   return { transform };
 }
 
-function spotted(faces: Faces | undefined, spot: Seat | null, u: number | null, v: number | null, fault: string | null | undefined) {
+function spotted(faces: Faces | undefined, spot: Seat | null | undefined, u: number | undefined, v: number | undefined, fault: string | null | undefined) {
   const name = faces?.find(({ id }) => id === spot?.face)?.name ?? "—";
   if (fault || !spot) return readout(fault ?? null, { color: fault ? "fault" : "quiet" });
-  const pair = (x: number | null, y: number | null) => [x, y].map(n => words(n, "%")).join(", ");
+  const pair = (x: number | undefined, y: number | undefined) => [x, y].map(n => words(n, "%")).join(", ");
   const at = pair(spot.u, spot.v);
   return readout(at === pair(u, v) ? name : `${name}  (${at})`, { color: "cable" });
 }
 
 type Row = {
   /** The mesh to sit on. */
-  mesh: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3>; uv: Kind<Vector2>; face: Kind<number> }> | null;
+  mesh: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3>; uv: Kind<Vector2>; face: Kind<number> }>;
   /** Which face to sit on, by its number. */
-  face: Step<1> | null;
+  face: Step<1>;
   /** How far across the face it sits, from 0 to 1. */
-  across: Unit<"%"> & Span<0, 1> | null;
+  across: Unit<"%"> & Span<0, 1>;
   /** How far up the face it sits, from 0 to 1. */
-  up: Unit<"%"> & Span<0, 1> | null;
+  up: Unit<"%"> & Span<0, 1>;
   /** How far it is turned on the face, in degrees. */
-  rotation: Degrees | null;
+  rotation: Degrees;
 };
 
 type Result = {
   /** The place and direction on the face, to put something there. */
-  transform: Transform<3> | null;
+  transform: Transform<3>;
 };
 
 export default class AttachToSurface {
@@ -56,19 +56,15 @@ export default class AttachToSurface {
   up: Unit<"%"> & Span<0, 1> = 0.5;
   rotation: Degrees = 0;
 
-  execute(rows: readonly Row[]): Result[] {
-    return rows.map(({ mesh, face, across, up, rotation }) => {
-      if (!mesh || face === null || across === null || up === null || rotation === null) return { transform: null };
-      const spot = locate(mesh.faces ?? [], { face, u: across, v: up });
-      return standing(mesh, spot, face, rotation);
-    });
+  execute({ mesh, face, across, up, rotation }: Row): Result {
+    const spot = locate(mesh.faces ?? [], { face, u: across, v: up });
+    return standing(mesh, spot, face, rotation);
   }
 
-  display({ mesh: given, face, across: u, up: v, rotation }: Row) {
-    const { outputs, index } = all<AttachToSurface>();
-    const preview = !plugged("mesh"), mesh = preview ? previewBox() : given, spot = mesh && locate(mesh.faces ?? [], { face, u, v });
-    let placed = outputs[index]?.transform, fault = nodeError();
-    if (preview && mesh && face !== null && u !== null && v !== null && rotation !== null) {
+  display({ mesh: given, face, across: u, up: v, rotation }: Partial<Row>, result?: Result) {
+    const preview = !plugged("mesh"), mesh = preview ? previewBox() : given, spot = mesh ? locate(mesh.faces ?? [], { face, u, v }) : null;
+    let placed = result?.transform, fault = nodeError();
+    if (preview && mesh && face !== undefined && u !== undefined && v !== undefined && rotation !== undefined) {
       try { placed = standing(mesh, spot, face, rotation).transform; } catch (error) { fault = String(error); }
     }
     return plate(

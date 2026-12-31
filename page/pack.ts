@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, normalize, parse as parsePath, relative, resolve, sep } from "node:path";
 import { deflateRawSync, gunzipSync } from "node:zlib";
 import type { Table } from "../libraries/core/index.ts";
-import { fileAddress, fileName } from "../libraries/core/internal.ts";
+import { endings, fileAddress, fileName } from "../libraries/core/internal.ts";
 import { refusal } from "../src/reach.ts";
 import { CORE, found as resolveLibrary, steer } from "../src/resolution.ts";
 import type { Answer } from "../src/sound.ts";
@@ -276,8 +276,8 @@ function copy(file: string) {
   copies.set(file, name);
   return name;
 }
-function sounds(root: string, tracks?: Record<string, Track | string>) {
-  return reader(path => {
+function trackOf(root: string, tracks?: Record<string, Track | string>) {
+  return (path: string) => {
     const file = realOf(path, root), sound = file ? indexed(file) : "The sound file could not be found";
     if (typeof sound === "string") {
       if (tracks) tracks[path] = sound;
@@ -288,7 +288,16 @@ function sounds(root: string, tracks?: Record<string, Track | string>) {
       tracks[path] = { ...sound.track, file: copy(sound.track.file), decoder: kept(name + ".bin", decoders.get(name)!.bytes) };
     }
     return sound;
-  }).sound;
+  };
+}
+
+function sounds(root: string, tracks?: Record<string, Track | string>) {
+  return reader(trackOf(root, tracks)).sound;
+}
+
+function children(step: Step) {
+  return Object.values(step.interface.slots ?? {}).flatMap(view =>
+    view.items.flatMap(({ node }) => step.enclosed?.[node]?.members ?? [node]));
 }
 
 function woven<F extends Function>(names: readonly string[], text: string) {
@@ -356,6 +365,10 @@ for (const { kept: chosen, ...task } of allScenes) {
   }, woven, decode, trial, takes, sounds(root), using);
   if (draws === false) unfit.push(task.name);
   const nodes = new Map(all.map(step => [step.id, step]));
+  for (const step of all) for (const child of children(step)) {
+    using(step.id, child);
+    using(child, step.id);
+  }
   for (const id of roots) {
     for (const source of Object.values(nodes.get(id)?.sources ?? {})) roots.add(source.node);
     for (const sender of sources.get(id) ?? []) roots.add(sender);
@@ -388,6 +401,23 @@ async function planned({ name, root, recorded, still, cache, ...scene }: typeof 
   const [ids, steps, hz] = scene.live;
   const tracks: Record<string, Track | string> = Object.create(null);
   const { audible, faults: found, shaders, plain, broke, lacks: missed, codes, reads } = await rehearse(look, woven, decode, scene, takes, sounds(root, tracks));
+  const held = new Set(steps.flatMap(children)), cards = new Map(steps.map(step => [step.id, step]));
+  const track = trackOf(root, tracks);
+  for (const id of held) {
+    const step = cards.get(id);
+    if (!step) continue;
+    for (const source of Object.values(step.sources)) held.add(source.node);
+    for (const { key, at, role, fed, endings: allowed } of step.interface.files ?? []) {
+      if (fed || role === "folder" || role === "target") continue;
+      const address = slot(step.interface.config, key, at);
+      if (!address || /^(?!file:)[a-z]{2,}:/i.test(address)) continue;
+      const path = normalize(fileName(address)).replaceAll("\\", "/");
+      if (Object.hasOwn(assets, path) || Object.hasOwn(tracks, path)) continue;
+      if (allowed.includes("wav") && endings.Sounds.includes(extname(path).slice(1).toLowerCase())) {
+        try { track(path); } catch {}
+      } else look(path);
+    }
+  }
   const custom = steps.some(({ kind }) => foreign.has(dirname(files[scene.kinds[kind]])));
   const audio = audible || custom ? { deferred: !audible, player: await scriptFor("playback"), worklet: await scriptFor("worklet") } : undefined;
   const library = Object.keys(tracks).length ? { tracks, reader: await scriptFor("reader"), worker: await scriptFor("files") } : undefined;

@@ -1,4 +1,4 @@
-import { all, gp, type Percent, type Picture, type Pull, type Sets, type Several, type Span } from "@gemma/core";
+import { gp, type Percent, type Picture, type Pull, type Sets, type Several, type Span } from "@gemma/core";
 import { canvas, column, moved, plate, row, travel, type Pen } from "@gemma/ui";
 import { choice, internal, keysOf, mustMatch, plugged, rowKeys } from "@gemma/core/internal.ts";
 import { laid } from "./pixels.ts";
@@ -95,8 +95,9 @@ const arranged = (names: readonly string[], order?: readonly (string | null)[] |
 };
 const chosenOf = (names: readonly string[], chosen?: string | null) => chosen && names.includes(chosen) ? chosen : names[0];
 type Share = Percent & Span<0, 1>;
-type Strength = Share | null | readonly (Share | null)[];
-const strengthOf = (strength: Strength, i: number) => (strength !== null && typeof strength === "object" ? strength[i] : strength) ?? 0;
+type Strength = Share | readonly Share[] | undefined;
+const picturesOf = (value?: Picture | readonly Picture[]): readonly Picture[] => !value ? [] : "width" in value ? [value] : value;
+const strengthOf = (strength: Strength, i: number) => (typeof strength === "object" ? strength[i] : strength) ?? 0;
 const called = (kind: string, name: string, names: readonly string[]) => names.length > 1 ? `${kind} ${names.indexOf(name) + 1}` : kind;
 
 const pitch = 47, wide = 168, right = 264, least = 314, inset = 6, long = wide - 2 * inset, near = wide - inset;
@@ -116,9 +117,9 @@ function lying(picture: Picture, top: number, deep: number, lean: number) {
     return [canvas(long, deep, p => p.show(picture, 36, 0, long - 72, deep)).absolute().left(inset).top(top)];
   }
 }
-function pane(y: number, high: number, pictures: readonly (Picture | null)[], strength: Strength, face: (p: Pen, front: number) => void) {
+function pane(y: number, high: number, pictures: readonly Picture[], strength: Strength, face: (p: Pen, front: number) => void) {
   const open = high > pitch, front = high - (open ? 31 : 17), lean = open ? 6 : 12, step = open ? 6 : 4;
-  const given = pictures.flatMap((picture, i) => picture ? { picture, i, level: strengthOf(strength, i) } : []).sort((a, b) => a.level - b.level).slice(-3);
+  const given = pictures.map((picture, i) => ({ picture, i, level: strengthOf(strength, i) })).sort((a, b) => a.level - b.level).slice(-3);
   const thick = step * max(0, given.length - 1), deep = front - 3 - thick, places = given.map(({ i }) => i).sort((a, b) => b - a);
   const paint = (paint: (p: Pen) => void) => canvas(wide, high, paint).absolute().left(0).top(0);
   return gp.div().absolute().left(0).top(y).size(wide, high).children([
@@ -136,16 +137,16 @@ function pane(y: number, high: number, pictures: readonly (Picture | null)[], st
 
 type Row = {
   /** A picture, or a list of pictures with the first one lowest, to lay on the layers below. */
-  layer: Several<readonly (Picture | null)[] | null>;
+  layer: Several<Picture | readonly Picture[] | undefined>;
   /** The lowest picture, which sets the size. */
-  background: Picture | null;
+  background: Picture | undefined;
   /** How strongly the layer shows, from 0 to 1, or a number for each of its pictures. */
   opacity: Several<Strength>;
 };
 
 type Result = {
   /** All pictures in one. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Composite {
@@ -164,32 +165,30 @@ export default class Composite {
   modes: Record<string, Mode> = Object.freeze({});
   opacity: Strength[] = [1];
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ layer, background, opacity }: Row): Result | undefined {
     const layers = rowKeys("layer"), stack = arranged(layers, this.order).toReversed();
-    return rows.map(({ layer, background, opacity }) => {
-      const plates = stack.flatMap(name => {
-        const slot = layers.indexOf(name), pictures = layer[slot] ?? [], strength = opacity[slot], way = modes.indexOf(this.modes[name] ?? "Over");
-        if (pictures.length && strength !== null && typeof strength === "object") mustMatch([called("Opacity", name, layers), called("Layer", name, layers)], strength, pictures);
-        return pictures.map((picture, i) => ({ picture, level: strengthOf(strength, i), way }));
-      });
-      foreseePass(() => (plates.length > most ? [most, plates.length % most || most] : [plates.length || 1]).map(code));
-      const lowest = background ?? plates.find(({ picture }) => picture)?.picture;
-      if (!lowest) return { image: null };
-      let image = background;
-      for (let at = 0; at < plates.length; at += most) {
-        const part = plates.slice(at, at + most);
-        if (image && !part.some(({ picture, level }) => picture && level)) continue;
-        image = pass(code(part.length), {
-          size: [lowest.width, lowest.height], background: image, layers: part.map(({ level, way }) => [level, way]),
-          ...Object.fromEntries(part.map(({ picture, level }, i) => [names[i], level ? picture : null])),
-        })?.image ?? null;
-      }
-      return { image };
+    const plates = stack.flatMap(name => {
+      const slot = layers.indexOf(name), pictures = picturesOf(layer[slot]), strength = opacity[slot], way = modes.indexOf(this.modes[name] ?? "Over");
+      if (pictures.length && typeof strength === "object") mustMatch([called("Opacity", name, layers), called("Layer", name, layers)], strength, pictures);
+      return pictures.map((picture, i) => ({ picture, level: strengthOf(strength, i), way }));
     });
+    foreseePass(() => (plates.length > most ? [most, plates.length % most || most] : [plates.length || 1]).map(code));
+    const lowest = background ?? plates[0]?.picture;
+    if (!lowest) return;
+    let image = background;
+    for (let at = 0; at < plates.length; at += most) {
+      const part = plates.slice(at, at + most);
+      if (image && !part.some(({ level }) => level)) continue;
+      image = pass(code(part.length), {
+        size: [lowest.width, lowest.height], background: image, layers: part.map(({ level, way }) => [level, way]),
+        ...Object.fromEntries(part.map(({ picture, level }, i) => [names[i], level ? picture : null])),
+      }).image;
+    }
+    if (image) return { image };
   }
 
-  display({ layer, background, opacity }: Row) {
-    const { outputs, index } = all<Composite>(), image = outputs[index]?.image;
+  display({ layer = [], background, opacity = [] }: Partial<Row>, result?: Result) {
+    const image = result?.image;
     const { order, chosen } = this, empty = !layer.length;
     const layers = empty ? ["layer0"] : rowKeys("layer"), strengths = rowKeys("opacity");
     const port = (name: string) => "opacity" + layers.indexOf(name);
@@ -205,8 +204,8 @@ export default class Composite {
       return others.toSpliced(place, 0, name);
     };
     const panes = stack.toReversed().map(name => {
-      const high = highOf(name), strength = opacity[layers.indexOf(name)], level = strength !== null && typeof strength === "object" ? max(0, ...strength.map(one => one ?? 0)) : strength ?? 0, mode = this.modes[name] ?? "Over";
-      return pane(travel("y:" + name, tops[name]), high, layer[layers.indexOf(name)] ?? [], strength, (p, front) => {
+      const high = highOf(name), strength = opacity[layers.indexOf(name)], level = typeof strength === "object" ? max(0, ...strength) : strength ?? 0, mode = this.modes[name] ?? "Over";
+      return pane(travel("y:" + name, tops[name]), high, picturesOf(layer[layers.indexOf(name)]), strength, (p, front) => {
         if (high > pitch) {
           p.show(strength, inset, front, long, 28, { type: port(name) });
           if (name !== held && mode !== "Over") p.show(mode, inset + 8, front - 18, long - 18, 15, { size: 11, align: "end", color: "#dcebe7" });
@@ -232,7 +231,7 @@ export default class Composite {
           order: ({ from, dy }) => dy ? moveTo(at(from.y), dy) : undefined,
         } });
       }),
-      pane(floor, pitch, [background], 1, (p, front) => p.rect(inset, front, long, 13, { fill: glass.edge, radius: 2 })),
+      pane(floor, pitch, picturesOf(background), 1, (p, front) => p.rect(inset, front, long, 13, { fill: glass.edge, radius: 2 })),
       ...panes,
     ]).ports({ input: "background", at: (floor + pitch / 2) / tall });
     if (!empty) rack.ports({ input: "layer", at: (tops[stack[0]] - pitch / 2) / tall });

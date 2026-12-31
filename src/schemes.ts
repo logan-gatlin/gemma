@@ -1,3 +1,4 @@
+import { collection, contents, date, isCollection, restoredView, storedView } from "./native.ts";
 import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
 import { cacheFolder, escapeName, fileAddress, fileFault, fileName, mediaIn, unescapeName } from "../libraries/core/internal.ts";
@@ -138,7 +139,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
 
   function still<T>(value: T): T {
     if (value === null || typeof value !== "object" || ArrayBuffer.isView(value)) return value;
-    Object.values(value).forEach(still);
+    for (const item of contents(value)) still(item);
     return Object.freeze(value);
   }
 
@@ -165,8 +166,17 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
     return { value: Buffer.concat([...from < 0 && held.value ? [held.value as Buffer] : [], ...parts.filter(part => part !== null)]) };
   }
 
+  function kept(value: unknown, reading: boolean): unknown {
+    if (!value || typeof value !== "object" || date(value)) return value;
+    if (ArrayBuffer.isView(value)) return reading ? value : storedView(value);
+    const visit = (item: unknown) => kept(item, reading);
+    if (Array.isArray(value)) return (reading && restoredView(value)) || value.map(visit);
+    if (isCollection(value)) return collection(value, visit);
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, visit(item)]));
+  }
+
   function lent({ kind, whole }: Pick<Source, "kind" | "whole">, value: unknown): unknown {
-    if (kind === "kept") return value && still(deserialize(value as Uint8Array));
+    if (kind === "kept") return value && still(kept(deserialize(value as Uint8Array), true));
     if (Array.isArray(value) && kind === "news") return whole ? Buffer.concat(value) : Object.freeze(value.map(part => typeof part === "string" ? part : Buffer.from(part)));
     return value instanceof Uint8Array ? Buffer.from(value) : value;
   }
@@ -174,7 +184,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
   function packed(value: unknown) {
     if (value === null) return null;
     try {
-      return Buffer.from(serialize(value) as unknown as Uint8Array);
+      return Buffer.from(serialize(kept(value, false)) as unknown as Uint8Array);
     } catch {
       return fail("keep", "only plain data can be kept");
     }

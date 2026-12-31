@@ -682,7 +682,7 @@ mod tests {
                     static meta = {{ name: {name:?} }};
                     value = 0;
                     static test = 'fields value:number; in value; out value:number';
-                    execute(given) {{ return given.map(({{ value }}) => ({{ value }})); }}
+                    execute({{ value }}) {{ return {{ value }}; }}
                 }}"#
             ),
         )
@@ -701,7 +701,7 @@ mod tests {
             r#"export default class {
                 at = 0;
                 static test = 'fields at:number; in at; out at:number';
-                execute(given) { return given.map(({ at }) => ({ at })); }
+                execute({ at }) { return { at }; }
                 display({ at }) { return gp.text("at " + at).edit("at"); }
             }"#,
         )
@@ -1296,7 +1296,7 @@ mod tests {
                     execute() {{
                         if (!this.started) appendFileSync({log:?}, "on ");
                         this.started = true;
-                        return [];
+                        return undefined;
                     }}
                 }}"#
             )
@@ -1379,7 +1379,7 @@ mod tests {
                     execute() {{
                         if (!this.note) appendFileSync("nodes/log.txt", `${{version}}\n`);
                         this.note = readFileSync("nodes/note.txt", "utf8");
-                        return [{{ note: this.note }}];
+                        return {{ note: this.note }};
                     }}
                 }}"#
             )

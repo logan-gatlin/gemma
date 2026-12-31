@@ -21,7 +21,7 @@
       "name": "Letters Fly In",
       "inputs": { "Text": null, "Size": null, "Time": null },
       "outputs": { "Drawing": "instance.copies" },
-      "ends": [[-420, 240], [4320, 160]],
+      "ends": [[-420, 240], [3200, 160]],
       "nodes": {
         "letters": {
           "kind": "text-layout",
@@ -42,42 +42,65 @@
           "inputs": { "list": "letters.textPieces", "time": "in.Time" },
           "values": { "delay": 0.06, "each": 0.9 }
         },
-        "ease": {
-          "kind": "@gemma/motion#curve",
-          "at": [1640, 0],
-          "inputs": { "progress": "stagger.progress" },
-          "values": {
-            "keys": [
-              { "at": 0, "value": 0, "shape": "Bezier" },
-              { "at": 1, "value": 1, "shape": "Bezier" }
-            ]
+        "instance": { "kind": "@gemma/scene#instance", "at": [2500, 0], "inputs": {"original": "letters.textPieces", "places": "positions.list"} },
+        "letter-flight": {
+          "name": "Fly Letter",
+          "inputs": { "Item": null, "Index": null, "Places": "scatter.places", "Progress": "stagger.progress" },
+          "outputs": { "Result": "position.item" },
+          "ends": [[-480, 200], [3950, 200]],
+          "nodes": {
+            "destination": { "kind": "@gemma/basics#item", "at": [0, 570], "inputs": {"list": "in.Places", "index": "in.Index"} },
+            "progress": { "kind": "@gemma/basics#item", "at": [0, 1150], "inputs": {"list": "in.Progress", "index": "in.Index"} },
+            "from": { "kind": "@gemma/basics#vector", "at": [1040, 0], "inputs": {"in0": "initial.value0", "in1": "initial.value1"} },
+            "to": { "kind": "@gemma/basics#vector", "at": [1040, 570], "inputs": {"in0": "final.value0", "in1": "final.value1"} },
+            "ease": {
+              "kind": "@gemma/motion#curve",
+              "at": [550, 1150],
+              "inputs": { "progress": "progress.item" },
+              "values": { "keys": [{"at": 0, "value": 0, "shape": "Bezier"}, {"at": 1, "value": 1, "shape": "Bezier"}] }
+            },
+            "flight": {
+              "kind": "@gemma/math#linear-interpolate",
+              "at": [1540, 0],
+              "inputs": { "progress": "ease.value", "toLow": "to.value", "toHigh": "from.value" }
+            },
+            "away": {
+              "kind": "@gemma/math#linear-interpolate",
+              "at": [1540, 950],
+              "inputs": { "progress": "ease.value" },
+              "values": { "toLow": 1, "toHigh": 0 }
+            },
+            "pose": {
+              "kind": "@gemma/scene#pose",
+              "at": [2570, 0],
+              "inputs": { "items": "one.value", "strength": "away.result" },
+              "values": { "rotation": [0, 0, 200], "scale": [0.4, 0.4, 1], "opacity": 0 }
+            },
+            "position": { "kind": "@gemma/basics#item", "at": [3460, 0], "values": {"index": 0}, "inputs": {"list": "pose.items"} },
+            "initial": {
+              "kind": "@gemma/data#pick",
+              "at": [550, 0],
+              "values": {
+                "picks": [{"port": "x", "path": ["position", 0], "type": "number", "lists": 0}, {"port": "y", "path": ["position", 1], "type": "number", "lists": 0}]
+              },
+              "inputs": { "data": "in.Item" }
+            },
+            "final": {
+              "kind": "@gemma/data#pick",
+              "at": [550, 570],
+              "values": {
+                "picks": [{"port": "x", "path": ["position", 0], "type": "number", "lists": 0}, {"port": "y", "path": ["position", 1], "type": "number", "lists": 0}]
+              },
+              "inputs": { "data": "destination.item" }
+            },
+            "one": { "kind": "@gemma/basics#list", "at": [2130, 0], "inputs": {"in0": "flight.result"} }
           }
         },
-        "flight": {
-          "kind": "@gemma/math#linear-interpolate",
-          "at": [2260, 400],
-          "inputs": {
-            "progress": "ease.value",
-            "toLow": "scatter.places",
-            "toHigh": "letters.textPieces"
-          }
-        },
-        "away": {
-          "kind": "@gemma/math#linear-interpolate",
-          "at": [2260, 0],
-          "inputs": { "progress": "ease.value" },
-          "values": { "toLow": 1, "toHigh": 0 }
-        },
-        "pose": {
-          "kind": "@gemma/scene#pose",
-          "at": [2900, 340],
-          "inputs": { "items": "flight.result", "strength": "away.result" },
-          "values": { "rotation": [0, 0, 200], "scale": [0.4, 0.4, 1], "opacity": 0 }
-        },
-        "instance": {
-          "kind": "@gemma/scene#instance",
-          "at": [3740, 0],
-          "inputs": { "original": "letters.textPieces", "places": "pose.items" }
+        "positions": {
+          "kind": "@gemma/basics#map",
+          "at": [1780, 180],
+          "inputs": { "list": "letters.textPieces" },
+          "slots": { "step": {"node": "letter-flight", "inputs": {"item": "Item", "index": "Index"}, "outputs": {"result": "Result"}} }
         }
       },
       "at": [0, 0]

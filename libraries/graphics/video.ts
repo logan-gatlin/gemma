@@ -1,4 +1,4 @@
-import { all, type Address, type Names, type Picture } from "@gemma/core";
+import { type Address, type Names, type Picture } from "@gemma/core";
 import { asClock, cabled, clamp, momentOf, nodeError, openFilm, soon, wrapped } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { warmUp } from "./develop.ts";
@@ -11,20 +11,20 @@ function playhead(time: number | null, length: number | null, loop: boolean | nu
 
 type Row = {
   /** The path of the film. */
-  file: Address<"video/*"> | null;
+  file: Address<"video/*">;
   /** The moment to play, in seconds, instead of running by itself. */
-  time?: number | null;
+  time?: number;
   /** Whether it starts again after the end. */
-  loop: boolean & Names<["Once","Loop"]> | null;
+  loop: boolean & Names<["Once","Loop"]>;
 };
 
 type Result = {
   /** The picture of the film at this moment. */
-  image: Picture | null;
+  image: Picture | undefined;
   /** On when the picture for this file and time has been decoded. */
-  ready: boolean | null;
+  ready: boolean;
   /** How long it lasts, in seconds. */
-  duration: number | null;
+  duration: number | undefined;
 };
 
 export default class Video {
@@ -40,24 +40,22 @@ export default class Video {
   file: Address<"video/*"> = "";
   loop: boolean & Names<["Once","Loop"]> = true;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map((row, index) => {
-      const { file: path, loop } = row;
-      if (path && cabled("ready")) soon();
-      const film = path?.trim() ? openFilm(path, index) : null;
-      if (!film) {
-        warmUp();
-        return { image: null, ready: false, duration: null };
-      }
-      const { seconds } = film, at = playhead(momentOf(row), seconds, loop);
-      const image = at === null ? null : film.show(at);
-      return { image, ready: at !== null && film.ready(at), duration: seconds };
-    });
+  execute(row: Row): Result {
+    const { file: path, loop } = row;
+    if (path && cabled("ready")) soon();
+    const film = path.trim() ? openFilm(path) : null;
+    if (!film) {
+      warmUp();
+      return { image: undefined, ready: false, duration: undefined };
+    }
+    const { seconds } = film, at = playhead(momentOf(row), seconds, loop);
+    const image = at === null ? undefined : film.show(at) ?? undefined;
+    return { image, ready: at !== null && film.ready(at), duration: seconds ?? undefined };
   }
 
-  display({ file, time, loop }: Row) {
-    const { outputs, index } = all<Video>(), { image, duration, ready } = outputs[index] ?? {};
-    const length = file && !nodeError() && duration, at = length ? playhead(momentOf({ time }), length, loop) : null;
+  display({ file, time, loop }: Partial<Row>, result?: Result) {
+    const { image, duration, ready } = result ?? {};
+    const length = file && !nodeError() && duration, at = length ? playhead(momentOf({ time }), length, loop ?? null) : null;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       p.show(image, 5, 5, width - 10, length ? rail - 10 : height - 10);

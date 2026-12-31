@@ -1,4 +1,4 @@
-import { all, dense, gp, rgba, transforms, type Degrees, type Fields, type Drawing, type Gappy, type Kind, type Handler, type Mesh, type Points, type Range, type Step, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, rgba, transforms, type Degrees, type Fields, type Drawing, type Kind, type Handler, type Mesh, type Points, type Range, type Step, type Vector2, type Vector3 } from "@gemma/core";
 import { kindOf, kindsOf, plural, plugged, rangeOf, spaces, typeOf, vectors } from "@gemma/core/internal.ts";
 import { bounds } from "@gemma/graphics";
 import { canvas, column, field, moved, plate, readout, row, type Look } from "@gemma/ui";
@@ -26,7 +26,7 @@ const axisLetters = { Wall: ["X", "Y"], Floor: ["X", "Z"] };
 const flatten = { Wall: ([x, y]: Vector3): Vector2 => [x, y], Floor: ([x, , z]: Vector3): Vector2 => [x, -z] };
 const spin = (degrees: number, v: Vector2) => spaces.direction(transforms.from({ rotation: degrees }), v);
 
-function spotsOf(places: ReturnType<typeof arrange>, plane: Plane): Spots {
+function spotsOf(places: ReturnType<typeof arrange> | null, plane: Plane): Spots {
   const from = places?.position ?? [], count = from.length / 3, [axis, sign] = plane === "Floor" ? [2, -1] : [1, 1];
   const [x, y] = [new Float64Array(count), new Float64Array(count)];
   for (let i = 0; i < count; i++) x[i] = from[3 * i], y[i] = sign * from[3 * i + axis];
@@ -160,13 +160,11 @@ function studs({ draw }: { draw: Drawing }, spots: Spots, tipOf: (i: number) => 
 
 const isGuided = (layout: unknown) => layout === "Path" || layout === "Scatter";
 const isSolid = (kind: Kind): boolean => !!(kind.mesh || kind.fields?.geometry || kind.items && kindsOf(kind.items).every(isSolid));
-function laidOut(layout: Layout, guide?: Guide | null): Layout {
+function laidOut(layout: Layout, guide?: Guide): Layout {
   const kind = typeOf<Kind>("guide");
   if (guide === undefined || !kind || isGuided(layout)) return layout;
   return kindsOf(kind).every(isSolid) || guide && !isFlat(guide) ? "Scatter" : "Path";
 }
-const filled = (given?: Gappy<Path> | Gappy<Drawn> | Exclude<Guide, Path | Drawn> | null) => given && ("layers" in given || "contours" in given) ? dense(given) : given;
-
 function covered(solids: NonNullable<ReturnType<typeof solidsOf>>, places: Listed | null, view: Vector2) {
   const things = solids.map(({ mesh, placement }): Solid => objects.from({ geometry: mesh, placement, material: materials.from({ tint: rgba(0.13, 0.27, 0.26) }) })), box = reachOf(things);
   if (!places || !box) return null;
@@ -175,32 +173,32 @@ function covered(solids: NonNullable<ReturnType<typeof solidsOf>>, places: Liste
   return portrait([...things, ...marks], view);
 }
 
-type GuideInput = Path | Drawn | Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3> }> | Thing | readonly (Thing | null)[];
+type GuideInput = Path | Drawn | Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3> }> | Thing | readonly Thing[];
 type LayoutPlace = Fields<typeof fields>;
 type Row = {
   /** The path to follow, or the shape to fill. */
-  guide?: GuideInput | null;
+  guide?: GuideInput;
   /** Makes one place for each item of this list, instead of a set number. */
-  items?: readonly unknown[] | null;
+  items?: readonly unknown[];
   /** How many places there are, or how many in each row of a grid. */
-  count: Range<0> & Step<1> | null;
+  count: Range<0> & Step<1>;
   /** How many rows the grid has. */
-  rows: Range<0> & Step<1> | null;
+  rows: Range<0> & Step<1>;
   /** How large the ring is. */
-  radius: number | null;
+  radius: number;
   /** How far the whole pattern is turned, in degrees. */
-  rotation: Degrees | null;
+  rotation: Degrees;
   /** How far apart the places are. */
-  spacing: number | Vector2 | null;
+  spacing: number | Vector2;
   /** Where the middle of the pattern lies. */
-  position: Vector2 | Vector3 | null;
+  position: Vector2 | Vector3;
   /** Each number gives a different random pattern. */
-  seed: Step<1> | null;
+  seed: Step<1>;
 };
 
 type Result = {
   /** The places in order. */
-  places: Points<LayoutPlace> | null;
+  places: Points<LayoutPlace>;
 };
 
 function controls(layout: Layout, listed: boolean) {
@@ -236,25 +234,23 @@ export default class Distribute {
   position: Vector2 | Vector3 = Object.freeze([0, 0, 0]);
   seed: Step<1> = 0;
 
-  execute(rows: readonly Row[]): Result[] {
-    const { plane, turn } = this;
-    return rows.map(({ guide: given, items, ...others }) => {
-      const guide = filled(given), layout = laidOut(this.layout, guide);
-      const active = controls(layout, items !== undefined), settings: Partial<typeof others> = others;
-      for (const key of keys) if (!active[key]) delete settings[key];
-      return { places: arrange({ ...settings, items, layout, guide, plane, turn }) };
-    });
+  execute({ guide, items, ...others }: Row): Result | undefined {
+    const { plane, turn } = this, layout = laidOut(this.layout, guide);
+    if (isGuided(layout) && !guide) return;
+    const active = controls(layout, items !== undefined), settings: Partial<typeof others> = others;
+    for (const key of keys) if (!active[key]) delete settings[key];
+    return { places: arrange({ ...settings, items, layout, guide, plane, turn }) };
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Distribute>(), made = outputs[index]?.places;
+  display(given: Partial<Row>, result?: Result) {
+    const made = result?.places;
     const { items, count: columns, rows, spacing, radius, rotation, position, seed } = given, wired = typeOf<Kind>("guide");
     const { plane, turn } = this;
-    const guide = filled(given.guide), layout = laidOut(this.layout, guide);
+    const guide = given.guide, layout = laidOut(this.layout, guide);
     const grid = layout === "Grid", guided = isGuided(layout), scattered = layout === "Scatter", active = controls(layout, plugged("items"));
     const own = {
       count: columns ?? 0, rows: rows ?? 0, spacing: spacing ?? 0, radius: radius ?? 0, rotation: rotation ?? 0,
-      position: position ?? [0, 0, 0] as const, seed: seed ?? 0, items: items ?? undefined,
+      position: position ?? [0, 0, 0] as const, seed: seed ?? 0, items,
     };
     const values = made ? { ...own, ...sized(layout, own), layout, plane, turn } : null;
     const solids = scattered && guide && solidsOf(guide), solid = solids || scattered && !guide && wired && kindsOf(wired).every(isSolid);

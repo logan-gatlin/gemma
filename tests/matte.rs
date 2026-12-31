@@ -47,12 +47,12 @@ impl Lab {
             "import {{ {name} }} from '{ROOT}/tests/fixtures/matte-checks.js';
             export default class {{
                 static test = 'out found:string';
-                async execute() {{ return [{{ found: JSON.stringify(await {name}()) }}]; }}
+                async execute() {{ return {{ found: JSON.stringify(await {name}()) }}; }}
             }};"
         );
         let nodes = json!({"ticks":1000,"nodes":{"check":{"kind":"check"}}});
         let lab = Self::new(&[("check", source)], nodes);
-        let found = lab.graph.results()["check"]["found"][0].clone();
+        let found = lab.graph.results()["check"]["found"].clone();
         serde_json::from_str(found.as_str().unwrap()).unwrap()
     }
 
@@ -74,7 +74,7 @@ fn the_subject_stays_and_the_rest_turns_clear() {
                 x >= 20 && y < 14 ? 100 : 255,
             ];
             const data = Array.from({ length: 2400 }, (_, i) => pixel(i % 60, Math.floor(i / 60)));
-            return [{ image: { width: 60, height: 40, data: Uint8Array.from(data.flat()) } }];
+            return { image: { width: 60, height: 40, data: Uint8Array.from(data.flat()) } };
         }
     };";
     let cut = format!(
@@ -141,7 +141,7 @@ fn a_film_without_the_models_says_so() {
     let folder = tempfile::tempdir().unwrap();
     let photo = "export default class {
         static test = 'out image:texture';
-        execute() { return [{ image: { width: 1, height: 1, data: new Uint8Array(4) } }]; }
+        execute() { return { image: { width: 1, height: 1, data: new Uint8Array(4) } }; }
     };";
     let cut = format!(
         "for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {};
@@ -166,6 +166,13 @@ fn a_film_without_the_models_says_so() {
         )
         .unwrap();
     let mut film = engine.compile(&graph).unwrap();
-    let error = film.run_at(Duration::ZERO).unwrap_err().to_string();
-    assert!(error.contains("Press Download on its card"), "{error}");
+    let frame = film.run_at(Duration::ZERO).unwrap();
+    assert!(frame["cut"].is_empty());
+    let warnings = film.warned();
+    assert!(
+        warnings
+            .iter()
+            .any(|(id, reason)| id == "cut" && reason.contains("Press Download on its card")),
+        "{warnings:?}"
+    );
 }

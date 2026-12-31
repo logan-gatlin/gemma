@@ -48,7 +48,7 @@ function lever(on: boolean) {
 
 type Result = {
   /** Whether the switch is on. */
-  on: boolean | null;
+  on: boolean;
 };
 
 export default class Toggle {
@@ -64,8 +64,8 @@ export default class Toggle {
   };
   on = false;
 
-  execute(): Result[] {
-    return [{ on: this.on }];
+  execute(): Result {
+    return { on: this.on };
   }
 
   display() {

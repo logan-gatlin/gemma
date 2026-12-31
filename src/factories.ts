@@ -7,7 +7,6 @@ import ferry from "./ferry.ts";
 import film from "./film.ts";
 import groups from "./groups.ts";
 import helper from "./helper.ts";
-import items from "./items.ts";
 import kinds from "./kinds.ts";
 import late from "./late.ts";
 import live from "./live.ts";
@@ -26,6 +25,6 @@ import values from "./values.ts";
 import type { Makes } from "./types.ts";
 
 export default (budget: number): Makes => ({
-  values, kinds, late, media, steps, cards, simulation, groups, background, items, sound, helper,
+  values, kinds, late, media, steps, cards, simulation, groups, background, sound, helper,
   addresses, ferry, radio, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(budget),
 });

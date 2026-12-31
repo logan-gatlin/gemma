@@ -13,25 +13,48 @@
     "step": {
       "name": "Step Through",
       "inputs": { "List": "series.numbers", "Next": "next.on", "Back": "back.on", "Reset": null },
-      "outputs": { "Item": "step-pick.item", "Index": "step-index.result" },
+      "outputs": { "Item": "step-pick.item", "Index": "step-reset.selected" },
       "nodes": {
-        "step-empty": { "kind": "@gemma/math#equals", "inputs": {"a": "in.List"} },
-        "step-slots": { "kind": "@gemma/basics#total", "values": {"way": "Count"}, "inputs": {"list": "step-empty.result"} },
-        "step-length": { "kind": "@gemma/math#math", "values": { "op": "Max", "b": 1 }, "inputs": {"a": "step-slots.value"} },
-        "step-next": { "kind": "@gemma/signals#rising-edge", "values": {"hold": 0}, "inputs": {"trigger": "in.Next"} },
-        "step-back": { "kind": "@gemma/signals#rising-edge", "values": {"hold": 0}, "inputs": {"trigger": "in.Back"} },
-        "step-move": { "kind": "@gemma/math#math", "values": { "op": "Subtract" }, "inputs": {"a": "step-next.pulse", "b": "step-back.pulse"} },
-        "step-previous": { "kind": "@gemma/signals#switch", "values": {"case1": 0}, "inputs": {"case0": "~step-index.result"} },
-        "step-advance": { "kind": "@gemma/math#math", "values": { "op": "Add" }, "inputs": {"a": "step-move.result", "b": "step-previous.selected"} },
-        "step-wrap": { "kind": "@gemma/math#math", "values": { "op": "Mod" }, "inputs": {"a": "step-advance.result", "b": "step-length.result"} },
-        "step-reset": { "kind": "@gemma/signals#switch", "values": {"case1": 0}, "inputs": {"index": "in.Reset", "case0": "step-wrap.result"} },
-        "step-slot": { "kind": "@gemma/basics#item", "inputs": {"list": "step-slots.soFar", "index": "step-reset.selected"} },
-        "step-index": { "kind": "@gemma/math#math", "values": { "op": "Subtract", "b": 1 }, "inputs": {"a": "step-slot.item"} },
-        "step-pick": { "kind": "@gemma/basics#item", "inputs": {"list": "in.List", "index": "step-index.result"} }
+        "step-slots": { "kind": "@gemma/basics#total", "values": { "way": "Count" }, "inputs": { "list": "in.List" } },
+        "step-length": { "kind": "@gemma/math#math", "values": { "op": "Max", "b": 1 }, "inputs": { "a": "step-slots.value" } },
+        "step-next": { "kind": "@gemma/signals#rising-edge", "values": { "hold": 0 }, "inputs": { "trigger": "in.Next" } },
+        "step-back": { "kind": "@gemma/signals#rising-edge", "values": { "hold": 0 }, "inputs": { "trigger": "in.Back" } },
+        "step-move": {
+          "kind": "@gemma/math#math",
+          "values": { "op": "Subtract" },
+          "inputs": { "a": "step-next.pulse", "b": "step-back.pulse" }
+        },
+        "step-previous": { "kind": "@gemma/signals#switch", "values": { "case1": 0 }, "inputs": { "case0": "~step-reset.selected" } },
+        "step-advance": {
+          "kind": "@gemma/math#math",
+          "values": { "op": "Add" },
+          "inputs": { "a": "step-move.result", "b": "step-previous.selected" }
+        },
+        "step-wrap": {
+          "kind": "@gemma/math#math",
+          "values": { "op": "Mod" },
+          "inputs": { "a": "step-advance.result", "b": "step-length.result" }
+        },
+        "step-reset": {
+          "kind": "@gemma/signals#switch",
+          "values": { "case1": 0 },
+          "inputs": { "index": "in.Reset", "case0": "step-wrap.result" }
+        },
+        "step-pick": { "kind": "@gemma/basics#item", "inputs": { "list": "in.List", "index": "step-reset.selected" } }
       }
     },
-    "series": { "kind": "@gemma/basics#number-series", "values": {"count": 5, "to": 4} },
-    "next": { "kind": "@gemma/motion#steps", "values": {"pads": [false, false, true, false, false, false, true, false, false, false, false, false, false, false, false, false]} },
-    "back": { "kind": "@gemma/motion#steps", "values": {"pads": [false, false, false, false, false, false, false, false, false, false, true, false, false, false, true, false]} }
+    "series": { "kind": "@gemma/basics#number-series", "values": { "count": 5, "to": 4 } },
+    "next": {
+      "kind": "@gemma/motion#steps",
+      "values": {
+        "pads": [false, false, true, false, false, false, true, false, false, false, false, false, false, false, false, false]
+      }
+    },
+    "back": {
+      "kind": "@gemma/motion#steps",
+      "values": {
+        "pads": [false, false, false, false, false, false, false, false, false, false, true, false, false, false, true, false]
+      }
+    }
   }
 }

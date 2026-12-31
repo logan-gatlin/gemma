@@ -15,7 +15,7 @@ export interface Eye extends About, Fetched { readonly module: string; parts(): 
 interface Look { readonly image: Picture; readonly small: Picture; readonly left: number; readonly at: number }
 export interface Asked { readonly turn: string; readonly image: Picture; readonly small: Picture; readonly at: number }
 interface State { readonly looks: readonly Look[]; readonly asked: Asked | null; readonly mark: string; readonly known: readonly number[] | null; readonly gain: Vector2; readonly at: number; readonly shown: Picture | null; readonly still: number }
-export interface Seen { readonly image?: Picture | null; readonly depthMap?: Picture | null; readonly state?: State | null }
+export interface Seen { readonly image?: Picture; readonly depthMap?: Picture; readonly state?: State }
 
 const { ceil, exp, floor, max, min, round, sqrt } = Math;
 export const nearest = 500, farthest = 5000;
@@ -127,10 +127,9 @@ function drawn({ image, small, at }: Omit<Asked, "turn">, found: Float32Array, o
 
 const none: State = { looks: [], asked: null, mark: "", known: null, gain: [1, 0], at: 0, shown: null, still: 0 };
 
-export async function depth({ image }: { readonly image: Picture | null }, last: Seen, eye: Eye) {
-  if ((image || again()) && !await ready(eye)) return null;
+export async function depth({ image }: { readonly image: Picture }, last: Seen, eye: Eye) {
+  if (!await ready(eye)) return;
   told(null);
-  if (!image) return { image, depthMap: null, state: null };
   foreseePass(() => [resampling("cubic")]);
   foreseePass(() => [code], format);
   if (eye.failed && !again()) throw eye.failed;

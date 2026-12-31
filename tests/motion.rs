@@ -1,5 +1,4 @@
-use crate::common::{graph, graphics, library_node, needs_graphics};
-use crate::fixture::Fixture;
+use crate::common::{graph, library_node};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -46,13 +45,13 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
         let expected: Vec<_> = (0..5)
             .map(|i| clamp((elapsed - 40. * f64::from(i)) / 300.))
             .collect();
-        close(&out["progress"][0], &expected);
-        assert!((out["totalDuration"][0].as_f64().unwrap() - 0.46).abs() < 1e-12);
+        close(&out["progress"], &expected);
+        assert!((out["totalDuration"].as_f64().unwrap() - 0.46).abs() < 1e-12);
     }
-    assert_eq!(at(0.)["progress"][0], json!([0, 0, 0, 0, 0]));
-    assert_eq!(at(0.46)["progress"][0], json!([1, 1, 1, 1, 1]));
-    assert_eq!(at(0.3)["progress"][0][0], 1);
-    assert_eq!(at(0.16)["progress"][0][4], 0);
+    assert_eq!(at(0.)["progress"], json!([0, 0, 0, 0, 0]));
+    assert_eq!(at(0.46)["progress"], json!([1, 1, 1, 1, 1]));
+    assert_eq!(at(0.3)["progress"][0], 1);
+    assert_eq!(at(0.16)["progress"][4], 0);
 }
 
 #[tokio::test]
@@ -64,13 +63,13 @@ async fn the_earliest_element_starts_at_once_wherever_a_stagger_begins() {
         let mut inputs = values(json!({"time":0,"list":vec![0; count]}));
         let total = {
             let out = engine.execute("stagger", &config, &inputs).unwrap();
-            out["totalDuration"][0].as_f64().unwrap()
+            out["totalDuration"].as_f64().unwrap()
         };
         let mut delays = vec![f64::NAN; 0];
         for tick in 0..=(total / 10.) as i32 {
             inputs.insert("time".into(), json!(tick * 10));
             let out = engine.execute("stagger", &config, &inputs).unwrap();
-            let progress: Vec<f64> = serde_json::from_value(out["progress"][0].clone()).unwrap();
+            let progress: Vec<f64> = serde_json::from_value(out["progress"].clone()).unwrap();
             delays.resize(progress.len(), f64::NAN);
             for (delay, p) in delays.iter_mut().zip(progress) {
                 if delay.is_nan() && p > 0. {
@@ -114,7 +113,7 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
         let out = engine
             .execute("stagger", &values(config), &values(inputs))
             .unwrap();
-        json!([out["progress"][0], out["totalDuration"][0]])
+        json!([out["progress"], out["totalDuration"]])
     };
     for from in ["First", "Center", "Edges", "Last"] {
         for by in ["Order", "Distance"] {
@@ -150,16 +149,6 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
             let config = json!({"each":duration});
             assert_eq!(run(config, inputs), json!([on, 0.08]));
         }
-    }
-    assert_eq!(run(json!({}), json!({})), json!([null, null]));
-    for (key, total) in [
-        ("time", json!(0.16 + 0.3)),
-        ("delay", Value::Null),
-        ("each", Value::Null),
-    ] {
-        let mut inputs = row(5);
-        inputs[key] = Value::Null;
-        assert_eq!(run(json!({}), inputs), json!([null, total]), "{key}");
     }
     for delay in [0.1, 0.7, 33.3, 1e-9] {
         for duration in [0.1, 0.3, 16.7] {
@@ -206,7 +195,7 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
         let elapsed = settings.swap_remove("time");
         let inputs = values(json!({"time":elapsed,"list":elements}));
         let out = engine.execute("stagger", &settings, &inputs).unwrap();
-        (out["progress"][0].clone(), out["totalDuration"][0].clone())
+        (out["progress"].clone(), out["totalDuration"].clone())
     };
     let grid: Vec<_> = (0..25)
         .map(|i| [f64::from(i % 5) - 2., f64::from(i / 5) - 2.])
@@ -276,7 +265,7 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
         settings.extend(values(config));
         let mut weigh = |place: &Value| {
             let inputs = values(json!({"place":place}));
-            engine.execute("falloff", &settings, &inputs).unwrap()["weight"][0].clone()
+            engine.execute("falloff", &settings, &inputs).unwrap()["weight"].clone()
         };
         places
             .as_array()
@@ -346,59 +335,6 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
 }
 
 #[tokio::test]
-async fn a_falloff_without_a_needed_value_is_silent() {
-    let mut engine = library(&["falloff"]).await;
-    let mut run = |shape: &str, missing: Value| {
-        let mut inputs = values(json!({"place":[1, 0]}));
-        inputs.extend(values(missing));
-        let config = values(json!({"shape":shape}));
-        engine.execute("falloff", &config, &inputs).unwrap()["weight"][0].clone()
-    };
-    for key in ["place", "position", "reach", "fadeWidth"] {
-        assert_eq!(run("Line", json!({(key):null})), Value::Null, "{key}");
-    }
-    for key in ["rotation", "tilt"] {
-        assert_eq!(run("Line", json!({(key):null})), Value::Null);
-        assert_eq!(run("Circle", json!({(key):null})), json!(1));
-    }
-}
-
-#[tokio::test]
-async fn a_falloff_weighs_places_that_are_on_the_graphics_card() {
-    if !graphics() {
-        return;
-    }
-    let mut engine = library(&["falloff"]).await;
-    let source = format!(
-        r#"import {{ kindOf }} from "@gemma/core/internal.ts";
-        import {{ computeColumns, fromRecord }} from "{}/libraries/graphics/pass.ts";
-        const code = `@group(0) @binding(1) var<storage, read_write> position: array<f32>;
-            @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) {{ position[id.x] = f32(id.x * 32u); }}`;
-        export default class {{
-            static test = 'out places:points(position:vector3) angles:number[]';
-            execute() {{ return [{{ places: fromRecord(kindOf("places"), {{ length: 3, ...computeColumns({{ code, groups: 1, columns: {{ position: 9 }} }}) }}), angles: [0, 0, 90] }}]; }}
-        }};"#,
-        env!("GEMMA_TEST_ROOT")
-    );
-    engine.fixture("places", source).unwrap();
-    let limited = "export default class { static test = 'in list:number(0.125,0.25)[]; out list:number[]'; execute(rows) { return rows.map(({ list }) => ({ list })); } };";
-    engine.fixture("limited", limited).unwrap();
-    let mut film = engine
-        .compile(&graph(json!({
-            "places":{"kind":"places"},
-            "one":{"kind":"falloff","values":{"shape":"Line","reach":0,"fadeWidth":192},"inputs":{"place":"places.places"}},
-            "many":{"kind":"falloff","values":{"shape":"Line","reach":0,"fadeWidth":192},"inputs":{"place":"places.places","rotation":"places.angles"}},
-            "limited":{"kind":"limited","inputs":{"list":"one.weight"}}
-        })))
-        .unwrap();
-    let results = film.run().unwrap_or_else(|error| needs_graphics(error));
-    let gives = |node: &str, port: &str| json!(results[node][port]);
-    assert_eq!(gives("one", "weight"), json!([1, 0.5, 0]));
-    assert_eq!(gives("many", "weight"), json!([1, 0.5, 0]));
-    assert_eq!(gives("limited", "list")[0], json!([0.25, 0.25, 0.125]));
-}
-
-#[tokio::test]
 async fn a_pulse_keeps_its_place_when_the_rate_changes() {
     let engine = library(&["oscillator"]).await;
     let mut graph = graph(json!({"p":{"kind":"oscillator"}}));
@@ -410,7 +346,7 @@ async fn a_pulse_keeps_its_place_when_the_rate_changes() {
         live.refresh_at(&["p".into()], Duration::from_millis(ms))
             .unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        live.results()["p"]["value"][0].as_f64().unwrap()
+        live.results()["p"]["value"].as_f64().unwrap()
     };
     for (rate, ms, phase) in [
         (0.5, 1500, 0.75),
@@ -434,8 +370,8 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
         let mut plan = engine.compile(&graph).unwrap();
         for (frame, beats) in [(120, 8.), (15, 1.), (135, 9.)] {
             let sample = plan.run_frame(frame, 30).unwrap();
-            assert_eq!(sample["t"]["beats"][0], beats);
-            assert_eq!(sample["t"]["barPosition"][0], beats % 4.);
+            assert_eq!(sample["t"]["beats"], beats);
+            assert_eq!(sample["t"]["barPosition"], beats % 4.);
         }
     }
     graph.ticks = 1000;
@@ -458,7 +394,7 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
             .unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
         ["beatPhase", "barPosition", "beatDuration", "beats"]
-            .map(|port| live.results()["t"][port][0].as_f64().unwrap())
+            .map(|port| live.results()["t"][port].as_f64().unwrap())
     };
     for ms in [3000, 3510, 3990, 4500, 5010, 5490, 6000] {
         act(&mut graph, ms, None);
@@ -489,7 +425,7 @@ async fn steps_strike_once_for_each_lit_pad_even_beside_another() {
         let inputs = values(json!({"position":f64::from(tick) / 16.}));
         let out = engine.execute("steps", &config, &inputs).unwrap();
         let on = lit.contains(&tick.rem_euclid(64).div_euclid(4)) && tick.rem_euclid(4) < 2;
-        assert_eq!(out["on"][0], json!(on), "{tick}");
+        assert_eq!(out["on"], json!(on), "{tick}");
     }
 }
 
@@ -500,10 +436,7 @@ async fn tempo_follows_the_device_only_during_live_playback() {
         graph(json!({"t":{"kind":"tempo","values":{"source":"MIDI In","receive":"midi:Desk"}}}));
     {
         let mut plan = engine.compile(&graph).unwrap();
-        assert_eq!(
-            plan.run_frame(90, 30).unwrap()["t"]["beats"][0],
-            Value::Null
-        );
+        assert!(!plan.run_frame(90, 30).unwrap()["t"].contains_key("beats"));
     }
     graph.ticks = 1000;
     let mut live = engine.live(&graph).unwrap();
@@ -524,14 +457,19 @@ async fn tempo_follows_the_device_only_during_live_playback() {
         live.results()["t"].clone()
     };
     let held = sample(1, 6.75, "Stopped", json!([]));
-    assert_eq!(held["barPosition"][0], 2.75);
-    assert_eq!(held["beatPhase"][0], 0.75);
-    assert_eq!(held["bpm"][0], 120.);
-    assert_eq!(held["pulse"][0], false);
+    assert_eq!(held["barPosition"], 2.75);
+    assert_eq!(held["beatPhase"], 0.75);
+    assert_eq!(held["bpm"], 120.);
+    assert_eq!(held["pulses"], 0);
     let start = json!([{"kind":"Start","pulse":true,"at":0.001,"beats":0.}]);
-    assert_eq!(sample(2, 0.066, "Playing", start)["pulse"][0], true);
+    assert_eq!(sample(2, 0.066, "Playing", start)["pulses"], 1);
     let jump = json!([{"kind":"Jump","pulse":false,"at":0.002,"beats":2.25}]);
-    assert_eq!(sample(3, 2.25, "Playing", jump)["pulse"][0], false);
+    assert_eq!(sample(3, 2.25, "Playing", jump)["pulses"], 0);
+    let strikes = json!([
+        {"kind":"Start","pulse":true,"at":0.003,"beats":0.},
+        {"kind":"Jump","pulse":true,"at":0.0035,"beats":3.}
+    ]);
+    assert_eq!(sample(4, 3., "Playing", strikes)["pulses"], 2);
 }
 
 #[tokio::test]
@@ -542,7 +480,7 @@ async fn midi_output_tracks_the_tempo_until_the_sender_leaves() {
     graph.ticks = 1000;
     {
         let mut plan = engine.compile(&graph).unwrap();
-        assert_eq!(plan.run_frame(75, 30).unwrap()["t"]["beats"][0], 5.);
+        assert_eq!(plan.run_frame(75, 30).unwrap()["t"]["beats"], 5.);
     }
     let mut live = engine.live(&graph).unwrap();
     live.perform(true).unwrap();

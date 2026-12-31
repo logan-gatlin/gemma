@@ -7,7 +7,7 @@ export type Asset = (path: string, whole?: boolean) => Found | null | undefined;
 type Hear = (event: { readonly data: unknown }) => unknown;
 type Waiting = readonly [cell: number, wake: (how: string) => void];
 interface Handle { readonly bytes?: Uint8Array; read?(into: Uint8Array): number; write?(from: Uint8Array): void }
-type Walked = readonly ["u"] | readonly ["n" | "f", string] | readonly ["a", readonly unknown[]] | readonly ["o", readonly (readonly [key: string, item: unknown])[]] | readonly ["t", type: number, at: number, length: number];
+type Walked = readonly ["u"] | readonly ["n" | "f", string] | readonly ["d", number | null] | readonly ["a" | "s", readonly unknown[]] | readonly ["m", readonly (readonly [unknown, unknown])[]] | readonly ["o", readonly (readonly [key: string, item: unknown])[]] | readonly ["t", type: number, at: number, length: number];
 interface Codes { readonly most: number; readonly table: Uint16Array }
 interface Sources { readonly asset: Asset; webgpu(): unknown; readonly mode?: "page" | "rehearsal"; readonly memory?: { totalmem(): number; freemem(): number } }
 type Encoding = string | { readonly encoding?: string | null } | null;
@@ -433,6 +433,9 @@ export function serialize(value: unknown) {
     if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) return ["f", Object.is(value, -0) ? "-0" : String(value)];
     if (value === null || typeof value !== "object") return value;
     if (Array.isArray(value)) return ["a", value.map(walk)];
+    if (value instanceof Date) return ["d", value.getTime()];
+    if (value instanceof Map) return ["m", Array.from(value, ([key, item]) => [walk(key), walk(item)])];
+    if (value instanceof Set) return ["s", Array.from(value, walk)];
     const type = TYPES.indexOf(value instanceof Uint8Array ? Uint8Array : value.constructor as typeof Uint8Array);
     if (type >= 0 && ArrayBuffer.isView(value)) {
       const at = size, bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
@@ -459,6 +462,9 @@ export function deserialize(bytes: Uint8Array) {
       case "n": return BigInt(value);
       case "f": return Number(value);
       case "a": return value.map(walk);
+      case "d": return new Date(value ?? NaN);
+      case "m": return new Map(value.map(([key, item]) => [walk(key), walk(item)]));
+      case "s": return new Set(value.map(walk));
       case "o": return Object.fromEntries(value.map(([key, item]) => [key, walk(item)]));
       default: return new TYPES[value](own.buffer.slice(start + at, start + at + length * TYPES[value].BYTES_PER_ELEMENT));
     }

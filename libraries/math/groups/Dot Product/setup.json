@@ -1,19 +1,49 @@
 {
   "source": "3a9f617e19ef4c29a3af778a98e378d9",
   "main": "dot-product",
-  "description": "Multiply matching coordinates and add them up, once for each pair of vectors",
-  "tags": ["list", "scalar product", "projection", "inner product", "vector", "angle", "between directions", "cosine", "similarity", "facing"],
+  "description": "Multiply matching coordinates of two vectors and add them up",
+  "tags": [
+    "list",
+    "scalar product",
+    "projection",
+    "inner product",
+    "vector",
+    "angle",
+    "between directions",
+    "cosine",
+    "similarity",
+    "facing"
+  ],
   "nodes": {
     "dot-product": {
       "name": "Dot Product",
       "at": [0, 0],
       "inputs": { "A": null, "B": null },
       "outputs": { "Product": "sum.value" },
-      "ends": [[-480, 220], [1320, 120]],
+      "ends": [[-480, 220], [1140, 120]],
       "nodes": {
-        "second": { "kind": "math", "at": [0, 480], "values": { "op": "Multiply", "b": 1 }, "inputs": { "a": "in.B" } },
-        "product": { "kind": "math", "at": [440, 0], "values": { "op": "Multiply" }, "inputs": { "a": "in.A", "b": "second.result" } },
-        "sum": { "kind": "@gemma/basics#total", "at": [880, 0], "values": { "axis": "Vector" }, "inputs": { "list": "product.result" } }
+        "terms": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "in.A" },
+          "slots": { "step": { "node": "term", "inputs": { "item": "Item", "index": "Index" }, "outputs": { "result": "Result" } } },
+          "at": [0, 0]
+        },
+        "term": {
+          "name": "Multiply coordinates",
+          "inputs": { "Item": null, "Index": null, "B": "in.B" },
+          "outputs": { "Result": "product.result" },
+          "nodes": {
+            "second": { "kind": "@gemma/basics#item", "inputs": { "list": "in.B", "index": "in.Index" }, "at": [0, 0] },
+            "product": {
+              "kind": "@gemma/math#math",
+              "inputs": { "a": "in.Item", "b": "second.item" },
+              "values": { "op": "Multiply" },
+              "at": [480, 0]
+            }
+          },
+          "ends": [[-480, 220], [960, 120]]
+        },
+        "sum": { "kind": "@gemma/basics#total", "inputs": { "list": "terms.list" }, "at": [680, 0] }
       }
     }
   }

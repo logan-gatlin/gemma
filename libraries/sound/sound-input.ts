@@ -23,7 +23,7 @@ function microphone(p: Pen, push: number) {
 
 type Result = {
   /** The live sound of the input. */
-  sound: Sound | null;
+  sound: Sound;
 };
 
 export default class SoundInput {
@@ -39,11 +39,11 @@ export default class SoundInput {
 
   constructor(public device: Address<"sound:"> = "sound:") {}
 
-  execute(): Result[] {
+  execute(): Result | undefined {
     if (this.device) delta();
-    const sound = this.device ? read<Sound>(this.device) : null;
+    const sound = this.device && read<Sound>(this.device);
     this.history = sound ? peaks(sound, this.history) : undefined;
-    return [{ sound }];
+    if (sound) return { sound };
   }
 
   display() {

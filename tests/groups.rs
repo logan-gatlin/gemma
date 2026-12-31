@@ -16,32 +16,32 @@ fn ms(n: u64) -> Duration {
 
 const SUM: &str = "export default class {
     static test = 'in in*?:number; out total:number';
-    execute(rows) { return rows.map(({ in: wires }) => ({ total: wires.reduce((a, b) => a + (b ?? 0), 0) })); }
+    execute({ in: wires }) { return { total: wires.reduce((a, b) => a + (b ?? 0), 0) }; }
 }";
 const LOUD: &str = "export default class {
     static test = 'in text:string; out text:string';
-    execute(rows) { return rows.map(({ text }) => ({ text: (text ?? 'nothing').toUpperCase() })); }
+    execute({ text }) { return { text: text.toUpperCase() }; }
 }";
 
 const ABOVE: &str = "export default class {
     static test = 'in a:number b:number; out result:boolean';
-    execute(rows) { return rows.map(({ a, b }) => ({ result: a > b })); }
+    execute({ a, b }) { return { result: a > b }; }
 }";
 
 const COUNT: &str = "export default class {
     static test = 'in list:(number|string)[]; out count:number';
-    execute(rows) { return rows.map(({ list }) => ({ count: list.length })); }
+    execute({ list }) { return { count: list.length }; }
 }";
 
 const SENDER: &str = "import { write } from '@gemma/core'; export default class {
     transmits = '';
     static test = 'fields transmits:string; in transmits value:T';
-    execute(rows) { return rows.map(({ transmits, value }) => { if (transmits) write(transmits, value); return {}; }); }
+    execute({ transmits, value }) { if (transmits) write(transmits, value); return {}; }
 }";
 const RECEIVER: &str = "import { read } from '@gemma/core'; export default class {
     receives = '';
     static test = 'fields receives:string; in receives; out value:unknown';
-    execute(rows) { return rows.map(({ receives }) => ({ value: receives ? read(receives) : null })); }
+    execute({ receives }) { return { value: receives ? read(receives) : null }; }
 }";
 
 fn engine() -> Engine {
@@ -130,7 +130,7 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
     let interfaces = engine.check(&flat).unwrap();
     assert_eq!(engine.check(&grouped).unwrap(), interfaces);
     let results = engine.compile(&flat).unwrap().run().unwrap();
-    assert_eq!(results["end"]["value"][0], 64);
+    assert_eq!(results["end"]["value"], 64);
     assert_eq!(engine.compile(&grouped).unwrap().run().unwrap(), results);
 
     let mut air = nested();
@@ -155,11 +155,11 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
     air.connections.extend(wires.map(wire));
     let mut plan = engine.compile(&air).unwrap();
     let sent = plan.run().unwrap();
-    assert_eq!(sent["second"]["value"][0], 2);
+    assert_eq!(sent["second"]["value"], 2);
     let sent = plan.run_at(ms(20)).unwrap();
     drop(plan);
     assert_eq!(sent["twice"], results["twice"]);
-    assert_eq!(sent["end"]["value"][0], 32);
+    assert_eq!(sent["end"]["value"], 32);
     for receiver in ["first", "second"] {
         let source = air.routes().unwrap();
         let source = source.source(&port(receiver, "value")).cloned();
@@ -169,7 +169,7 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
         sender.config.clear();
     }
     let sent = engine.compile(&air).unwrap().run().unwrap();
-    assert_eq!(sent["second"]["value"][0], Value::Null);
+    assert_eq!(sent["second"]["value"], Value::Null);
 
     let routes = grouped.routes().unwrap();
     for (from, source) in [
@@ -199,8 +199,31 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
     assert_eq!(feeds.seconds, None);
     let part = grouped.only(&feeds.nodes);
     let results = engine.compile(&part).unwrap().run().unwrap();
-    assert_eq!(results["sum"]["total"][0], 32);
+    assert_eq!(results["sum"]["total"], 32);
     assert!(results.keys().eq(["a", "b", "sum"]));
+}
+
+#[test]
+fn a_group_input_keeps_the_members_that_fit_every_port_inside() {
+    let mut engine = Engine::new().unwrap();
+    engine
+        .fixture(
+            "pair",
+            "export default class {
+                static test = 'vars T:number|sound; in a:T b:number|texture';
+                execute() {}
+            }",
+        )
+        .unwrap();
+    let graph = graph(json!({
+        "g": {
+            "inputs": {"x": null},
+            "outputs": {},
+            "nodes": {"pair": {"kind":"pair","inputs":{"a":"in.x","b":"in.x"}}}
+        }
+    }));
+    let nodes = engine.check(&graph).unwrap();
+    assert_eq!(around(&graph, &nodes)["g"].inputs["x"], Shape::Number);
 }
 
 #[tokio::test]
@@ -213,7 +236,6 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
             "outputs":{"number":"relay.value","open":"compare.result","spare":null},
             "nodes":{
                 "count":{"kind":"count","inputs":{"list":"in.numbers"}},
-                "each":{"kind":"above","inputs":{"a":"in.numbers"}},
                 "compare":{"kind":"above","inputs":{"a":"in.number"}},
                 "relay":{"kind":"relay","inputs":{"value":"in.number"}},
                 "loud":{"kind":"loud","inputs":{"text":"in.word"}}
@@ -222,13 +244,19 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
     }));
     let nodes = engine.check(&graph).unwrap();
     let ports = around(&graph, &nodes);
-    let nothing = Shape::Literal {
-        literal: gemma::Literal::Null,
-    };
+    let nothing = Shape::Undefined;
     let inputs = &ports["g"].inputs;
     assert_eq!(inputs["number"], Shape::Number);
     assert_eq!(inputs["word"], Shape::String);
-    assert_eq!(inputs["numbers"], Shape::array(Shape::Number, None));
+    assert_eq!(
+        inputs["numbers"],
+        Shape::array(
+            Shape::Union {
+                union: vec![Shape::Number, Shape::String]
+            },
+            None
+        )
+    );
     assert_eq!(inputs["spare"], Shape::Any);
     assert_eq!(ports["g"].role("word"), Role::Required);
     assert_eq!(ports["g"].role("spare"), Role::Optional);
@@ -296,8 +324,8 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
         assert_eq!(live.results(), plain.results(), "at {at} ms");
         live.update(graph).unwrap();
     }
-    assert_eq!(live.results()["count"]["value"][0], 1);
-    assert!(live.results()["sum"]["total"][0].as_f64().unwrap() > 400.);
+    assert_eq!(live.results()["count"]["value"], 1);
+    assert!(live.results()["sum"]["total"].as_f64().unwrap() > 400.);
 }
 
 #[tokio::test]
@@ -320,15 +348,15 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
     assert_eq!(ports["sum"].groups["in"].members, ["in0", "in4"]);
     assert_eq!(open.routes().unwrap().source(&port("g", "open")), None);
     let results = engine.compile(&open).unwrap().run().unwrap();
-    assert_eq!(results["sum"]["total"][0], 0);
-    assert_eq!(results["relay"]["value"][0], 7);
-    assert_eq!(results["end"]["value"][0], 4);
+    assert_eq!(results["sum"]["total"], 0);
+    assert_eq!(results["relay"]["value"], 7);
+    assert_eq!(results["end"]["value"], 4);
 
     nodes["g"]["inputs"] = json!({"first":null,"second":"a.value","value":"a.value"});
     let fed = graph(nodes.clone());
     let results = engine.compile(&fed).unwrap().run().unwrap();
-    assert_eq!(results["sum"]["total"][0], 3);
-    assert_eq!(results["relay"]["value"][0], 3);
+    assert_eq!(results["sum"]["total"], 3);
+    assert_eq!(results["relay"]["value"], 3);
 
     nodes["g"]["nodes"]["relay"]["inputs"] = json!({"gone":"in.first"});
     let lost = graph(nodes);
@@ -345,7 +373,7 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
         }}
     }));
     let results = engine.compile(&behind).unwrap().run().unwrap();
-    assert_eq!(results["loud"]["text"][0], "NOTHING");
+    assert!(results["loud"].is_empty());
 }
 
 #[tokio::test]
@@ -493,7 +521,7 @@ fn a_group_runs_on_another_engine_as_if_it_were_here() {
                         const count = this.count++;
                         performance.now();
                         const samples = new Float32Array(1600).map((_, i) => count * 800 + (i >> 1) + 1);
-                        return [{ count: count + 1, sound: { rate: 48000, samples } }];
+                        return { count: count + 1, sound: { rate: 48000, samples } };
                     }
                 }",
             ),
@@ -501,7 +529,7 @@ fn a_group_runs_on_another_engine_as_if_it_were_here() {
                 "louder",
                 "export default class {
                     static test = 'in count:number sound:sound; out count:number sound:sound';
-                    execute(rows) { return rows.map(({ count, sound }) => ({ count: count * 10, sound: sound && { rate: sound.rate, samples: sound.samples.map(value => value * 2) } })); }
+                    execute({ count, sound }) { return { count: count * 10, sound: sound && { rate: sound.rate, samples: sound.samples.map(value => value * 2) } }; }
                 }",
             ),
             (
@@ -511,14 +539,14 @@ fn a_group_runs_on_another_engine_as_if_it_were_here() {
                     frames = 0;
                     broken = 0;
                     before = 0;
-                    execute([{ sound }]) {
+                    execute({ sound }) {
                         for (let i = 0; i < (sound?.samples.length ?? 0); i += 2) {
                             const value = sound.samples[i];
                             if (this.frames >= 240 && value !== this.before + 2) this.broken++;
                             if (value) this.frames++;
                             this.before = value;
                         }
-                        return [{ frames: this.frames, broken: this.broken, before: this.before }];
+                        return { frames: this.frames, broken: this.broken, before: this.before };
                     }
                 }",
             ),
@@ -565,15 +593,15 @@ fn a_group_runs_on_another_engine_as_if_it_were_here() {
     }
     let ids = ["relay", "louder", "ear"].map(str::to_owned);
     here.refresh(&ids).unwrap();
-    let count = here.results()["relay"]["value"][0].as_f64().unwrap();
+    let count = here.results()["relay"]["value"].as_f64().unwrap();
     assert!(count >= 510., "{count} {:?}", here.errors());
-    assert_eq!(here.results()["ear"]["broken"][0], 0);
-    assert!(here.results()["ear"]["frames"][0].as_f64().unwrap() >= 800. * 50.);
-    assert!(here.results()["louder"]["count"][0].as_f64().unwrap() >= 510.);
+    assert_eq!(here.results()["ear"]["broken"], 0);
+    assert!(here.results()["ear"]["frames"].as_f64().unwrap() >= 800. * 50.);
+    assert!(here.results()["louder"]["count"].as_f64().unwrap() >= 510.);
     here.share(Share::Whole, &graph).unwrap();
     here.play_to(ms(1600)).unwrap();
     here.play_to(ms(1700)).unwrap();
     assert!(here.gifts().is_empty());
     here.refresh(&ids).unwrap();
-    assert_eq!(here.results()["louder"]["count"][0], 610);
+    assert_eq!(here.results()["louder"]["count"], 610);
 }

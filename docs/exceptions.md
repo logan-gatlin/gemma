@@ -5,23 +5,20 @@ Gemma reports the exception as a fault on the node.
 [`warn()`](#warn) reports a problem while the node continues to produce results.
 
 ```ts
-type Row = { value: number | null };
-type Result = { root: number | null };
+type Row = { value: number };
+type Result = { root: number };
 
 export default class Root {
   static meta = { name: "Root" };
   value = 9;
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ value }) => {
-      if (value === null) return { root: null };
-      if (value < 0) throw "Enter a number of 0 or more";
-      return { root: Math.sqrt(value) };
-    });
+  execute({ value }: Row): Result {
+    if (value < 0) throw "Enter a number of 0 or more";
+    return { root: Math.sqrt(value) };
   }
 }
 ```
 
-Root returns `[{ root: 3 }, { root: 0 }]` for the input values 9 and 0.
+Root returns `{ root: 3 }` for 9 and `{ root: 0 }` for 0.
 A negative input throws a message and leaves the output empty.
 [Shots](shots_and_demos.md) can record these cases and the expected message.
 
@@ -34,7 +31,9 @@ The last working version keeps running until you fix the error.
 ## Effects of a fault
 
 A **fault** in `execute` empties the output cables for that call.
-For example, a negative number in `[9, -1, 4]` interrupts Root’s `map` before it can return a result list.
+The cables stay connected.
+A node that accepts `undefined` at the receiving input can continue to run.
+Gemma [skips](execute.md#empty-inputs) a node that needs the missing value.
 Assignments to instance fields before the exception stay in effect.
 
 Throwing a string shows the text on the card.
@@ -47,27 +46,25 @@ A [film export](time.md#exact-runs) stops only for a fault on a branch the film 
 ### warn(message)
 
 `warn` from `@gemma/core` displays a message on the node and includes it in the film report.
-The call continues, so other rows can still supply values.
+The call continues and can return a result.
 The next execution clears the warning unless the node reports it again.
 
 ```ts
 import { warn } from "@gemma/core";
 
-type Row = { width: number | null };
-type Result = { width: number | null };
+type Row = { width: number };
+type Result = { width: number };
 
 export default class Width {
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ width }) => {
-      if (width === null || width > 0) return { width };
-      warn("Using a width of 1");
-      return { width: 1 };
-    });
+  execute({ width }: Row): Result {
+    if (width > 0) return { width };
+    warn("Using a width of 1");
+    return { width: 1 };
   }
 }
 ```
 
-For widths `[4, 0, 6]`, the output is `[4, 1, 6]` with a warning on the card.
+For a width of 0, the output is 1 with a warning on the card.
 
 ## Errors in code fields
 
@@ -82,11 +79,12 @@ Both numbers start at 1.
 
 | Symptom | Possible cause |
 | --- | --- |
-| An input stays empty | An empty cable overrides the local value with `null`. A [loop](time.md#loops) starts with `null`. |
-| An output has fewer items than expected | A [result list](execute.md#results) can be shorter than the input list. |
+| An input stays empty | An empty cable overrides the local value with `undefined`. |
+| A [loop](time.md#loops) stays empty | The node receiving the first `undefined` needs an [optional input](execute.md#empty-inputs) and a starting value. |
+| An output stays empty | A required input has no value, or `execute` returned [no result](execute.md#results). |
 | A node stops running | Gemma tracks [values read by the last call](execute.md#when-it-runs-again). An input read only by the face triggers only a redraw. |
 | A number causes a fault | Division by zero can produce `NaN` or infinity, including when a [list](execute.md#lists) has no usable items. |
-| A cable fails | [Incompatible types](io.md#what-connects) can prevent a connection. A mismatch on an `unknown` output or unequal [list lengths](execute.md#pairing-inputs) can cause a fault when values arrive. |
+| A cable fails | [Incompatible types](io.md#what-connects) can prevent a connection. |
 | A texture has a width but no pixels | Its deferred [`data` function](textures.md#pixel-faults) may have failed at the source node. |
 | A promise or generator causes a fault | Promises require [`async execute`](time.md#one-answer). Generators require [`async *execute`](time.md#several-answers). |
 | A run times out or a group stalls | Synchronous work has a two-second limit. A pending [async call](time.md#async-work) holds the tick until it returns or yields. |

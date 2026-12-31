@@ -1,7 +1,7 @@
-import { all, dense, gp, type Transform, type Vector2, type View, type Unit, type Span, type Range } from "@gemma/core";
+import { gp, type Transform, type Vector2, type Unit, type Span, type Range } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
 import { vectors, plugged } from "@gemma/core/internal.ts";
-import { apart, fitBoard, outline, plot, view } from "./board.ts";
+import { fitBoard, outline, plot, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { type Path } from "./knots.ts";
 import { measure } from "./measure.ts";
@@ -10,10 +10,10 @@ import { carriage, inside, neat, practice, rider, stand, type Rail } from "./rai
 const { abs, atan2, floor } = Math, { plus } = vectors;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = 47;
 
-function survey(path: Path, at: number | null) {
+function survey(path: Path, at: number | undefined) {
   const line = measure(path), { length } = line;
   if (!Number.isFinite(length)) throw "The path is too large";
-  return { line, length, place: at === null ? null : line.at(at * length) };
+  return { line, length, place: at === undefined ? null : line.at(at * length) };
 }
 
 const frame = ({ position, tangent, normal }: NonNullable<ReturnType<ReturnType<typeof measure>["at"]>>) => tangent && normal && { x: tangent, y: normal, origin: position };
@@ -26,14 +26,6 @@ function cross(p: Pen, at: Vector2, [x, y]: Vector2, length: number) {
   };
   arrow([y, -x], "y");
   arrow([x, y], "x");
-}
-
-function crowd(p: Pen, transforms: readonly Transform<2>[], to: View) {
-  const spots = transforms.map(({ origin, x: [x, y] }) => ({ at: to.at(origin), way: [x, -y] as const })).filter(({ at }) => inside(at, sheet));
-  if (!spots.length) return;
-  const few = apart(spots.map(({ at }) => at)) >= 20, r = few ? 3.6 : 2;
-  if (few) for (const { at, way } of spots) cross(p, at, way, 17);
-  p.path(spots.map(({ at }) => gp.oval(at, r)).join(""), { fill: "#0f1416" });
 }
 
 const lines = ["transform", "position", "tangent", "normal", "distance", "length"] as const;
@@ -65,24 +57,24 @@ function register(results: { readonly [K in Line]?: number | Vector2 | Transform
 
 type Row = {
   /** The path to follow. */
-  path: Path | null;
+  path: Path;
   /** How far along the path to go, from 0 to 1. */
-  progress: Unit<"%"> & Span<0, 1> | null;
+  progress: Unit<"%"> & Span<0, 1> | undefined;
 };
 
 type Result = {
   /** The place reached on the path. */
-  position: Vector2 | null;
+  position: Vector2 | undefined;
   /** The direction the path runs there. */
-  tangent: Vector2 | null;
+  tangent: Vector2 | undefined;
   /** The direction straight away from the path there. */
-  normal: Vector2 | null;
+  normal: Vector2 | undefined;
   /** The place and direction together, to put something on the path. */
-  transform: Transform<2> | null;
+  transform: Transform<2> | undefined;
   /** How far that is from the start, along the path. */
-  distance: number | null;
+  distance: number | undefined;
   /** How long the whole path is. */
-  length: number | null;
+  length: number;
 };
 
 export default class PointOnPath {
@@ -99,31 +91,24 @@ export default class PointOnPath {
   progress: Unit<"%"> & Span<0, 1> = 0.5;
   square: Range<0.000001> | null = null;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ path, progress }) => {
-      if (path === null) return { position: null, tangent: null, normal: null, transform: null, distance: null, length: null };
-      const { place, length } = survey(dense(path), progress);
-      return {
-        position: place && place.position, tangent: place && place.tangent, normal: place && place.normal,
-        transform: place && frame(place), distance: place && place.distance, length,
-      };
-    });
+  execute({ path, progress }: Row): Result {
+    const { place, length } = survey(path, progress);
+    return {
+      position: place?.position, tangent: place?.tangent ?? undefined, normal: place?.normal ?? undefined,
+      transform: place ? frame(place) ?? undefined : undefined, distance: place?.distance, length,
+    };
   }
 
-  display({ path: input, progress }: Row) {
-    const { outputs, index } = all<PointOnPath>(), result = outputs[index];
-    const path = plugged("path") ? dense(input) : practice, size = fitBoard(sheet, path && boxOf(path), this.square), to = view(size);
-    const others: Transform<2>[] = [];
-    outputs.forEach(({ transform }, i) => { if (i !== index && transform) others.push(transform); });
+  display({ path: input, progress }: Partial<Row>, result?: Result) {
+    const path = plugged("path") ? input : practice, size = fitBoard(sheet, path && boxOf(path), this.square), to = view(size);
     const found = path && (path === practice || result?.length != null) ? survey(path, progress) : null;
     const face = plot({ ...size, zoomTo: value => { this.square = value; }, lines(p) {
       outline(p, path, to, sheet, accent, { trace: true });
       if (found?.place) outline(p, found.line.slice(0, found.place.distance), to, sheet, accent);
     } }, p => {
       if (!found) return void p.show(null, 0, 0, sheet.width, sheet.height);
-      if (others.length) crowd(p, others, to);
       if (path === practice) p.rect(0, 0, sheet.width, sheet.height, { fill: "#f7f3e4", opacity: 0.45 });
-      if (!found.place || !found.length || progress === null) return;
+      if (!found.place || !found.length || progress === undefined) return;
       const line = found.line as Rail, { place, along } = stand(line, progress, 0, to);
       if (!inside(place, sheet)) return;
       carriage(p, place, along, "progress");

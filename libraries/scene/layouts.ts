@@ -1,5 +1,5 @@
 import type { Numbers, Vector2, Vector3 } from "@gemma/core";
-import { atMost, filled, keysOf, number, points, spaces, string, vector } from "@gemma/core/internal.ts";
+import { atMost, keysOf, number, points, spaces, string, vector } from "@gemma/core/internal.ts";
 import { layersOf, together } from "@gemma/graphics";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { isFlat, scatter, type Guide } from "./scatter.ts";
@@ -9,7 +9,7 @@ import { about, fromRecord } from "@gemma/graphics/pass.ts";
 
 export type Layout = typeof layouts[number];
 export type Plane = keyof typeof planes;
-interface Count { readonly count: number; readonly rows: number; readonly items?: { readonly length: number } | null }
+interface Count { readonly count: number; readonly rows: number; readonly items?: { readonly length: number } }
 export interface Setting extends Count {
   readonly spacing: number | Numbers; readonly radius: number; readonly rotation: number; readonly plane: Plane; readonly turn: string; readonly position: Vector2 | Vector3; readonly seed: number;
 }
@@ -106,10 +106,9 @@ function numbered(length: number, id: (i: number) => string) {
 }
 
 type Chosen = Pick<Setting, "plane" | "turn"> & { readonly layout: Layout };
-type Sizes = { readonly [K in Exclude<keyof Setting, "plane" | "turn">]?: Setting[K] | null };
+type Sizes = { readonly [K in Exclude<keyof Setting, "plane" | "turn">]?: Setting[K] };
 export function arrange({ layout, plane, turn, guide = null, items, count = 0, rows = 0, spacing = 0, radius = 0, rotation: turned = 0, position = [0, 0, 0], seed = 0 }: Chosen & Sizes & { readonly guide?: Guide | null }) {
   const settings = { plane, turn, count, rows, spacing, radius, rotation: turned, position, seed };
-  if (!filled(settings) || items === null || (layout === "Path" || layout === "Scatter") && !guide) return null;
   const laid = plane === "Floor", wanted = total(layout, { ...settings, items });
   atMost(wanted, limit, "places");
   if (layout === "Scatter") {

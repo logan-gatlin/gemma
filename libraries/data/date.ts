@@ -1,4 +1,3 @@
-import { all } from "@gemma/core";
 import { exampleTime, plugged } from "@gemma/core/internal.ts";
 import { canvas, plate, readout } from "@gemma/ui";
 
@@ -55,28 +54,28 @@ const width = 236, row = 47, height = keys.length * row, leaf = 5 * row - 5, wat
 
 type Row = {
   /** The date to read, as text or seconds since 1970, instead of now. */
-  date?: string | number | null;
+  date?: string | number;
 };
 
 type Result = {
   /** The name of the day, such as Monday. */
-  weekday: string | null;
+  weekday: string;
   /** The day of the month, from 1 to 31. */
-  day: number | null;
+  day: number;
   /** The month, from 1 to 12. */
-  month: number | null;
+  month: number;
   /** The name of the month, such as March. */
-  monthName: string | null;
+  monthName: string;
   /** The year. */
-  year: number | null;
+  year: number;
   /** The hour, from 0 to 23. */
-  hour: number | null;
+  hour: number;
   /** The minute, from 0 to 59. */
-  minute: number | null;
+  minute: number;
   /** The second, from 0 to 59. */
-  second: number | null;
+  second: number;
   /** The whole date as one number, to add to and compare. @label Seconds since 1970 */
-  time: number | null;
+  time: number;
 };
 
 export default class Calendar {
@@ -90,15 +89,13 @@ export default class Calendar {
     accent: "#9bd3a6",
   };
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ date }) => {
-      if (date === undefined) return partsOf(new Date(exampleTime() ?? Date.now()));
-      return date === null || date === "" ? { weekday: null, day: null, month: null, monthName: null, year: null, hour: null, minute: null, second: null, time: null } : partsOf(dateOf(date));
-    });
+  execute({ date }: Row): Result | undefined {
+    if (date === "" || date === undefined && plugged("date")) return;
+    return partsOf(date === undefined ? new Date(exampleTime() ?? Date.now()) : dateOf(date));
   }
 
-  display({ date }: Row) {
-    const view = all<Calendar>(), { weekday, day, monthName, year, hour, minute, second, time } = view.outputs[view.index] ?? {};
+  display({ date }: Partial<Row>, output?: Result) {
+    const { weekday, day, monthName, year, hour, minute, second, time } = output ?? {};
     const calendar = canvas(width, height, p => {
       for (const i of [0, 1, 2]) p.rect(i, 9 - i * 3, width - 2 * i, leaf - 9, {
         radius: 4, fill: i === 2 ? ["#fdfbf0", "#efe9d6"] : "#e4ddc8", stroke: "#b9b19a", lift: 1,

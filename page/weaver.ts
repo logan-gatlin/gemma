@@ -62,20 +62,9 @@ function cells({ fields, cols, loose, isRecord, sizeOf, dictionary }: Parameters
   }
   return {
     read, write,
-    same(c: Held, i, d: Held, j) {
-      for (const { f, size, kind } of parts) for (let k = 0; k < size; k++) {
-        const a = c[f][i * size + k], b = d[f][j * size + k];
-        if (kind === "number" ? !Object.is(a, b) : a !== b) return false;
-      }
-      return true;
-    },
-    move(c: Held, i, d: Held, j) {
-      for (const { f, size } of parts) for (let k = 0; k < size; k++) c[f][i * size + k] = d[f][j * size + k];
-      return there(c, i);
-    },
     open: (c: Held, length) => Array.from({ length }, (_, i) => read(c, i)),
     fill(c: Held, list, skip) {
-      for (let i = 0; i < list.length; i++) if (!(list[i] === null && skip(i)) && !write(c, i, list[i])) return false;
+      for (let i = 0; i < list.length; i++) if (!(list[i] == null && skip(i, list[i])) && !write(c, i, list[i])) return false;
       return true;
     },
     holds(c: Held, list, from = 0, to = list.length) {
@@ -172,11 +161,9 @@ function rows({ spec, walk, isRecord, kindOf, SHORT, dictionary }: Parameters<No
   return {
     write,
     read: ([rows]: Held, i) => clone(rows[i]),
-    same: ([a]: Held, i, [b]: Held, j) => same(a[i], b[j]),
-    move: ([a]: Held, i, [b]: Held, j) => (a[i] = b[j]) !== null,
     open: ([rows]: Held, length) => Array.from({ length }, (_, i) => clone(rows[i])),
     fill(c: Held, list, skip) {
-      for (let i = 0; i < list.length; i++) if (!(list[i] === null && skip(i)) && !write(c, i, list[i])) return false;
+      for (let i = 0; i < list.length; i++) if (!(list[i] == null && skip(i, list[i])) && !write(c, i, list[i])) return false;
       return true;
     },
     holds([rows]: Held, list, from = 0, to = list.length) {

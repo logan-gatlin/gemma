@@ -1,18 +1,18 @@
-import { all, type Seconds } from "@gemma/core";
+import type { Seconds } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { hourglass, period } from "./hourglass.ts";
 
-interface Change<T> { readonly at: number; readonly value: T | null }
+interface Change<T> { readonly at: number; readonly value: T }
 const near = 1e-9;
 
 class Queue<T> {
-  value: T | null = null;
-  came: T | null = null;
+  value?: T;
+  came?: T;
   flow: { start: number; end: number } | null = null;
   changes: Change<T>[] = [];
   first = 0;
 
-  advance(value: T | null, delay: number) {
+  advance(value: T, delay: number) {
     if (value === this.came && !this.flow) return this.value;
     const now = performance.now() / 1000;
     const start = this.flow && now < this.flow.end ? this.flow.start : now;
@@ -40,14 +40,14 @@ class Queue<T> {
 
 type Row<T> = {
   /** The value to delay. */
-  value: T | null;
+  value: T;
   /** How much later it comes out, in seconds. */
-  delay: Seconds<0> | null;
+  delay: Seconds<0>;
 };
 
 type Result<T> = {
   /** The value as it was that long ago. */
-  value: T | null;
+  value: T;
 };
 
 export default class Delay<T> {
@@ -62,21 +62,15 @@ export default class Delay<T> {
   };
   delay: Seconds<0> = 0.1;
 
-  private queues: (Queue<T> | undefined)[] = [];
+  private queue = new Queue<T>();
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    this.queues.length = given.length;
-    return given.map(({ value, delay }, i) => {
-      if (delay === null) {
-        this.queues[i] = undefined;
-        return { value: null };
-      }
-      return { value: (this.queues[i] ??= new Queue<T>()).advance(value, delay) };
-    });
+  execute({ value, delay }: Row<T>): Result<T> | undefined {
+    const delayed = this.queue.advance(value, delay);
+    if (delayed !== undefined) return { value: delayed };
   }
 
   display() {
-    const flow = this.queues[all().index]?.flow ?? null;
+    const flow = this.queue.flow;
     return plate(hourglass(flow).ports({ input: "value", output: "value" }), field("delay").width(148));
   }
 }

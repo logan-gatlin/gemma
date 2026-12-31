@@ -77,12 +77,12 @@ pub(super) struct Strung {
 }
 
 impl Placed {
-    fn new(card: usize, layout: &CardLayout, at: Pos) -> Self {
+    fn new(card: usize, layout: &CardLayout, pose: slots::Pose) -> Self {
         Self {
             card,
-            at,
-            extent: layout.bounds + at,
-            footprint: layout.footprint() + at,
+            at: pose.at,
+            extent: pose.bounds(layout.bounds),
+            footprint: pose.bounds(layout.footprint()),
         }
     }
 }
@@ -129,7 +129,10 @@ impl Editor {
     }
 
     fn moved(&self, old: &Plan, source: &Source) -> Option<Plan> {
-        if old.source.edits[2..] != source.edits[2..] || old.source.open != source.open {
+        if !self.worker.snapshot.parents.is_empty()
+            || old.source.edits[2..] != source.edits[2..]
+            || old.source.open != source.open
+        {
             return None;
         }
         let cards = old.cards.iter().map(|card| {
@@ -138,7 +141,7 @@ impl Editor {
             if at == card.at {
                 return Some(card.clone());
             }
-            Some(Placed::new(card.card, self.shown(id)?, at))
+            Some(Placed::new(card.card, self.shown(id)?, self.pose(id)?))
         });
         let cards: Vec<_> = cards.collect::<Option<_>>()?;
         let cables = old.cables.iter().map(|cable| {
@@ -166,10 +169,16 @@ impl Editor {
 
     fn survey(&self, source: Source) -> Plan {
         let cards = self.order.iter().enumerate();
-        let cards = cards
-            .filter(|(_, id)| self.here(id))
-            .filter_map(|(i, id)| Some(Placed::new(i, self.shown(id)?, self.seen_at(id)?)));
-        let cards: Vec<_> = cards.collect();
+        let cards = cards.filter(|(_, id)| self.here(id)).filter_map(|(i, id)| {
+            let pose = self.pose(id)?;
+            pose.visible
+                .then_some(Placed::new(i, self.shown(id)?, pose))
+        });
+        let mut cards: Vec<_> = cards.collect();
+        let snapshot = &self.worker.snapshot;
+        if !snapshot.parents.is_empty() {
+            cards.sort_by_cached_key(|card| snapshot.ancestors(&self.order[card.card]).count());
+        }
         let places = cards.iter().enumerate();
         let places = places.map(|(place, card)| (self.order[card.card].as_str(), place));
         let places: HashMap<_, _> = places.collect();
@@ -177,7 +186,7 @@ impl Editor {
         let cables = cables.filter(|(_, wire)| self.here(&wire.to.node));
         let cables = cables.filter_map(|(i, wire)| {
             let extent =
-                |end: &Endpoint| Some(self.shown(&end.node)?.bounds + self.seen_at(&end.node)?);
+                |end: &Endpoint| Some(self.pose(&end.node)?.bounds(self.shown(&end.node)?.bounds));
             let [from, to] = [&wire.from, &wire.to].map(extent);
             let cards = [&wire.from, &wire.to].map(|end| places.get(end.node.as_str()).copied());
             Some(Strung {

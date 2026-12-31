@@ -13,7 +13,7 @@ export interface Doll {
 }
 export interface Figure { readonly list: Joints; readonly lit: Numbers; readonly tag?: { readonly text: string; readonly on: Numbers; readonly below: number } }
 
-export function picture(image: Picture | null, figures: readonly Figure[], chains: readonly Numbers[]) {
+export function picture(image: Picture | undefined, figures: readonly Figure[], chains: readonly Numbers[]) {
   return canvas(wide, glass.height, p => {
     p.rect(0, 0, wide, glass.height, "glass");
     const frame = p.show(image, 5, 5, wide - 10, glass.height - 10);
@@ -51,7 +51,7 @@ export function board(height: number, dolls: readonly Doll[], chains: readonly N
   });
 }
 
-export function strip(name: string, value: Joints | Vector2 | null, picked: readonly string[]) {
+export function strip(name: string, value: Joints | Vector2 | undefined, picked: readonly string[]) {
   return canvas(wide, 46, p => {
     p.rect(0, 0, wide, 46, "glass");
     p.show("×", 6, 6, 34, 34, { size: 20, fill: "key", onPress: { picks: picked.filter(other => other !== name) } });

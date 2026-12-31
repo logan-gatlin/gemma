@@ -5,7 +5,7 @@ import { handle, traced } from "@gemma/graphics/board.ts";
 import { intensityOf, lightFrom, lights } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
-type Aimed = { readonly [K in keyof Source]: Source[K] | null } & { readonly size: number | null; readonly cone?: number | null };
+type Aimed = Source & { readonly size: number; readonly cone?: number };
 const dish = 132, wide = 137, middle = dish / 2, knob = 8, ball = 44, ring = middle - 1 - knob - ball, behind = 75;
 const radians = Math.PI / 180;
 
@@ -60,12 +60,12 @@ export function sphere(draw: Pen, [cx, cy]: Vector2, ball: number, [x, y, z]: Ve
   }
 }
 
-function dial({ rotation, tilt, color, intensity, cone }: Aimed) {
+function dial({ rotation, tilt, color, intensity, cone }: Partial<Aimed>) {
   const round = cone === 360, around = travel("around", round ? 1 : 0);
   const seen: Vector3 | null = round ? [0, 0, 1] : typeof rotation === "number" && typeof tilt === "number" ? lightFrom(rotation, tilt) : null;
   return canvas(dish, dish, p => {
     p.circle(middle, middle, middle, "glass");
-    if (!color || intensity === null || !seen) return void p.circle(middle, middle, ball, "#3f4a4d");
+    if (!color || intensity === undefined || !seen) return void p.circle(middle, middle, ball, "#3f4a4d");
     sphere(p, [middle, middle], ball, seen, t => rgb(color, intensity * (around + (1 - around) * t)));
     p.circle(middle, middle, ball + 0.5, { stroke: "#12191b", width: 1.8 });
     if (round) return;
@@ -87,18 +87,17 @@ export class Source {
   shadowDetail: Percent & Span<0, 1> = 1;
 }
 
-const aimed = ({ cone }: Aimed) => cone !== 360 || plugged("cone");
-const detailed = ({ shadows }: Aimed) => shadows || plugged("shadows");
+const aimed = ({ cone }: Partial<Aimed>) => cone !== 360 || plugged("cone");
+const detailed = ({ shadows }: Partial<Aimed>) => shadows || plugged("shadows");
 
 export function beam(given: Aimed) {
   const { intensity, color, size, shadows } = given;
   const { rotation, tilt } = aimed(given) ? given : { rotation: 0, tilt: 0 };
   const detail = detailed(given) ? given.shadowDetail : 1;
-  if (rotation === null || tilt === null || !color || intensity === null || size === null || shadows === null || detail === null) return null;
   return lights.from({ toward: lightFrom(rotation, tilt), color, intensity, size, shadows, detail });
 }
 
-export function panel(given: Aimed, ...extra: Box[]) {
+export function panel(given: Partial<Aimed>, ...extra: Box[]) {
   const aims = aimed(given), detail = detailed(given);
   const card = plate(...extra,
     row(column(

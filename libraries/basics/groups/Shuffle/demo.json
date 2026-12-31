@@ -15,15 +15,24 @@
       "inputs": { "List": "series.numbers", "Seed": "loop.result" },
       "outputs": { "Shuffled": "shuffle-sort.sorted", "Order": "shuffle-sort.order" },
       "nodes": {
-        "shuffle-empty": { "kind": "@gemma/math#equals", "inputs": {"a": "in.List"} },
-        "shuffle-slots": { "kind": "@gemma/basics#total", "values": {"way": "Count"}, "inputs": {"list": "shuffle-empty.result"} },
-        "shuffle-keys": { "kind": "@gemma/motion#noise", "inputs": {"place": "shuffle-slots.soFar", "seed": "in.Seed"} },
-        "shuffle-sort": { "kind": "@gemma/basics#sort", "inputs": {"list": "in.List", "by": "shuffle-keys.value"} }
+        "shuffle-slots": { "kind": "@gemma/basics#total", "values": { "way": "Count" }, "inputs": { "list": "in.List" } },
+        "shuffle-keys": { "kind": "@gemma/motion#noise", "inputs": { "seed": "in.Seed" } },
+        "shuffle-sort": { "kind": "@gemma/basics#sort", "inputs": { "list": "in.List", "by": "shuffle-map.list" } },
+        "shuffle-map": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "shuffle-slots.soFar" },
+          "slots": { "step": { "node": "shuffle-keys", "inputs": { "item": "place" }, "outputs": { "result": "value" } } }
+        }
       }
     },
-    "loop": { "kind": "@gemma/math#math", "values": { "op": "Mod", "b": 4 }, "inputs": {"a": "count.total"} },
-    "series": { "kind": "@gemma/basics#number-series", "values": {"count": 5, "to": 4} },
-    "beat": { "kind": "@gemma/motion#steps", "values": {"pads": [false, false, true, false, false, false, false, false, false, false, true, false, false, false, false, false]} },
-    "count": { "kind": "@gemma/signals#counter", "inputs": {"trigger": "beat.on"} }
+    "loop": { "kind": "@gemma/math#math", "values": { "op": "Mod", "b": 4 }, "inputs": { "a": "count.total" } },
+    "series": { "kind": "@gemma/basics#number-series", "values": { "count": 5, "to": 4 } },
+    "beat": {
+      "kind": "@gemma/motion#steps",
+      "values": {
+        "pads": [false, false, true, false, false, false, false, false, false, false, true, false, false, false, false, false]
+      }
+    },
+    "count": { "kind": "@gemma/signals#counter", "inputs": { "trigger": "beat.on" } }
   }
 }

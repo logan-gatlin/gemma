@@ -15,9 +15,9 @@ fn single(kind: &str) -> Graph {
 }
 
 const BLEND: &str = "export default class {
-    static test = 'in color*:color weights:number[]; out mixed:color';
-    execute([{ color: all }]) {
-        return [{ mixed: [0, 1, 2, 3].map(i => all.reduce((sum, color) => sum + color[i], 0) / all.length) }];
+    static test = 'in color*:color weights?:number[]; out mixed:color';
+    execute({ color: all }) {
+        return { mixed: [0, 1, 2, 3].map(i => all.reduce((sum, color) => sum + color[i], 0) / all.length) };
     }
 }";
 
@@ -64,7 +64,7 @@ async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
     ] {
         let inputs = Values::from([("color0".into(), left), ("color1".into(), right)]);
         let result = engine.execute("mix", &config, &inputs).unwrap();
-        assert_eq!(result["mixed"][0], expected);
+        assert_eq!(result["mixed"], expected);
     }
 }
 
@@ -77,14 +77,14 @@ fn groups_expand_only_real_wires_and_share_dimension_constraints() {
             r#"
         export default class {
           static test = 'out rgb:vector3 title:string';
-          execute() { return [{ rgb: [1,2,3], title: "hello" }]; }
+          execute() { return { rgb: [1,2,3], title: "hello" }; }
       }"#,
         )
         .unwrap();
     engine.fixture("join", r#"
         export default class {
-          static test = 'in point*?:vector3 bias:number label*?:string; out first:vector3 keys:string[]';
-          execute(rows) { return rows.map(given => ({ first: given.point[0], keys: Object.keys(given) })); }
+          static test = 'in point*?:vector3 bias?:number label*?:string; out first:vector3 keys:string[]';
+          execute(given) { return { first: given.point[0], keys: Object.keys(given) }; }
       }"#).unwrap();
     let mut g = graph(json!({"nodes":{
         "s":{"kind":"source"},
@@ -99,8 +99,8 @@ fn groups_expand_only_real_wires_and_share_dimension_constraints() {
             compiled.interfaces()["s"].outputs["rgb"]
         );
         let result = compiled.run().unwrap();
-        assert_eq!(result["j"]["keys"][0], json!(["bias", "point", "label"]));
-        assert_eq!(result["j"]["first"][0], json!([1, 2, 3]));
+        assert_eq!(result["j"]["keys"], json!(["bias", "point", "label"]));
+        assert_eq!(result["j"]["first"], json!([1, 2, 3]));
     }
     for malformed in ["point", "point01", "point-1", "point4294967296"] {
         g.connections[0].to.port = malformed.into();
@@ -117,8 +117,8 @@ fn open_inputs_round_trip_per_group_and_are_left_free_until_connected() {
             "pair",
             r#"
         export default class {
-          static test = 'in left*?:number right*?:number right01:number; out out:number';
-          execute(rows) { return rows.map(({ left, right }) => ({ out: [...left, ...right].filter(x => x === undefined).length })); }
+          static test = 'in left*?:number right*?:number right01?:number; out out:number';
+          execute({ left, right }) { return { out: [...left, ...right].filter(x => x === undefined).length }; }
       }"#,
         )
         .unwrap();
@@ -137,7 +137,7 @@ fn open_inputs_round_trip_per_group_and_are_left_free_until_connected() {
         let b = &compiled.interfaces()["b"];
         assert_eq!(b.groups["left"].members, ["left3", "left10"]);
         assert_eq!(b.groups["right"].members, ["right1", "right2"]);
-        assert_eq!(compiled.run().unwrap()["b"]["out"][0], 2);
+        assert_eq!(compiled.run().unwrap()["b"]["out"], 2);
     }
     for invalid in ["fixed", "left", "right01", "gone2"] {
         restored.nodes[1].open = [invalid.to_string()].into();
@@ -158,13 +158,13 @@ fn config_is_static_and_validated_before_callbacks() {
             "split",
             r#"
         export default class {
-          static test = 'args enabled:boolean count:number(0,5,1) label:string mode:{"type":"choice","union":[{"type":"literal","literal":"xy"},{"type":"literal","literal":"xyz"}]}; in progress:number; out labels:string[]';
+          static test = 'args enabled:boolean count:number(0,5,1) label:string mode:{"type":"choice","union":[{"type":"literal","literal":"xy"},{"type":"literal","literal":"xyz"}]}; in progress?:number; out labels:string[]';
           constructor(enabled = false, count = 2, label = "name", mode = "xy") {
             Object.assign(this, { enabled, count, label, mode });
           }
           execute() {
             if (this.enabled) throw Error("deliberate");
-            return [{ labels: Array.from({ length: this.count }, (_, i) => this.label + i) }];
+            return { labels: Array.from({ length: this.count }, (_, i) => this.label + i) };
           }
         }"#,
         )
@@ -189,7 +189,7 @@ fn config_is_static_and_validated_before_callbacks() {
     for (count, held) in [(-1.0, 0), (1.5, 1), (6.0, 5)] {
         let config = Values::from([("count".into(), json!(count))]);
         let result = engine.execute("split", &config, &Values::new()).unwrap();
-        assert_eq!(result["labels"][0].as_array().unwrap().len(), held);
+        assert_eq!(result["labels"].as_array().unwrap().len(), held);
     }
 }
 
@@ -278,7 +278,7 @@ fn shared_outputs_are_immutable() {
         let runs = 0;
         export default class {
           static test = 'out frame:record(active:boolean,pixels:vector2[])';
-          execute() { performance.now(); return [{frame:{active:true,pixels:[[++runs,2]]}}]; }
+          execute() { performance.now(); return {frame:{active:true,pixels:[[++runs,2]]}}; }
       }"#,
         )
         .unwrap();
@@ -288,9 +288,9 @@ fn shared_outputs_are_immutable() {
             r#"
         export default class {
           static test = 'in a:record(active:boolean,pixels:vector2[]) b:record(active:boolean,pixels:vector2[])';
-          execute([{ a, b }]) {
+          execute({ a, b }) {
             if (!Object.isFrozen(a.pixels[0]) || a !== b || !b.active) throw Error("bad input");
-            return [{}];
+            return {};
           }
       }"#,
         )
@@ -303,7 +303,7 @@ fn shared_outputs_are_immutable() {
     let mut plan = engine.compile(&g).unwrap();
     for n in 1..=3 {
         let results = plan.run().unwrap();
-        assert_eq!(results["s"]["frame"][0]["pixels"], json!([[n, 2]]));
+        assert_eq!(results["s"]["frame"]["pixels"], json!([[n, 2]]));
         assert!(results["left"].is_empty() && results["right"].is_empty());
     }
 }
@@ -318,7 +318,7 @@ fn checks_every_output_on_every_run_before_forwarding() {
         let tick = 0;
         export default class {
           static test = 'out x:number unused:record(position:vector2)';
-          execute() { performance.now(); return [{x:++tick, unused:{position:[0,tick === 2 ? "oops" : 1]}}]; }
+          execute() { performance.now(); return {x:++tick, unused:{position:[0,tick === 2 ? "oops" : 1]}}; }
       }"#,
         )
         .unwrap();
@@ -329,7 +329,7 @@ fn checks_every_output_on_every_run_before_forwarding() {
         let count = 0;
         export default class {
           static test = 'in x:number; out count:number';
-          execute(rows) { return rows.map(({ x }) => ({count:++count})); }
+          execute({ x }) { return {count:++count}; }
       }"#,
         )
         .unwrap();
@@ -338,40 +338,31 @@ fn checks_every_output_on_every_run_before_forwarding() {
         "consumer":{"kind":"count","inputs":{"x":"producer.x"}}
     }}));
     let mut plan = engine.compile(&g).unwrap();
-    assert_eq!(plan.run().unwrap()["consumer"]["count"][0], 1);
+    assert_eq!(plan.run().unwrap()["consumer"]["count"], 1);
     let err = plan.run().unwrap_err().to_string();
     assert!(
-        err.contains("producer: outputs.unused[0].position[1]: expected number"),
+        err.contains("producer: outputs.unused.position[1]: expected number"),
         "{err}"
     );
-    assert_eq!(plan.run().unwrap()["consumer"]["count"][0], 2);
+    assert_eq!(plan.run().unwrap()["consumer"]["count"], 2);
 }
 
 #[test]
 fn rejects_missing_extra_and_non_json_outputs_even_without_wires() {
     let mut engine = Engine::new().unwrap();
     for (i, (result, message)) in [
-        ("{}", "missing output"),
         ("{p:[1],q:0}", "undeclared output"),
         ("{p:[1,2]}", "expected length 1"),
-        ("{p:Array(1)}", "missing array item"),
+        ("{p:Array(1)}", "expected number"),
         ("{p:[NaN]}", "expected number"),
         ("{p:[Infinity]}", "expected number"),
         ("{p:[undefined]}", "expected number"),
-        (
-            "Promise.resolve([{p:[]}])",
-            "expected a list of output records",
-        ),
+        ("[{}]", "expected an output record"),
     ]
     .iter()
     .enumerate()
     {
         let kind = format!("bad{i}");
-        let result = if result.starts_with("Promise") {
-            result.to_string()
-        } else {
-            format!("[{result}]")
-        };
         engine
             .fixture(
                 &kind,
@@ -385,12 +376,10 @@ fn rejects_missing_extra_and_non_json_outputs_even_without_wires() {
             )
             .unwrap();
         let err = engine
-            .compile(&single(&kind))
-            .unwrap()
-            .run()
+            .execute(&kind, &Values::new(), &Values::new())
             .unwrap_err()
             .to_string();
-        assert!(err.contains("n: ") && err.contains(message), "{err}");
+        assert!(err.contains(message), "{err}");
     }
 }
 
@@ -407,13 +396,10 @@ fn zero_ports_still_executes_and_reports_exceptions() {
       }"#,
         )
         .unwrap();
-    let err = engine
-        .compile(&single("empty"))
-        .unwrap()
-        .run()
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("n: render failed"), "{err}");
+    let mut plan = engine.compile(&single("empty")).unwrap();
+    assert!(plan.run().unwrap()["n"].is_empty());
+    let warnings = plan.warned();
+    assert!(warnings[0].1.contains("render failed"), "{warnings:?}");
 }
 
 #[test]
@@ -425,7 +411,7 @@ fn individual_nodes_trust_inputs_and_check_outputs() {
         ("color1".into(), json!([1, 1, 0, 1])),
     ]);
     assert_eq!(
-        engine.execute("blend", &config, &inputs).unwrap()["mixed"][0],
+        engine.execute("blend", &config, &inputs).unwrap()["mixed"],
         json!([0.5, 1, 0, 1])
     );
     inputs.insert("color1".into(), json!([0, "wrong", 0, 1]));
@@ -433,14 +419,14 @@ fn individual_nodes_trust_inputs_and_check_outputs() {
         .execute("blend", &config, &inputs)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("outputs.mixed[0][1]"), "{error}");
+    assert!(error.contains("outputs.mixed[1]"), "{error}");
     engine
         .fixture(
             "wrong",
             r#"
         export default class {
           static test = 'out tag:string';
-          execute() { return [{tag:true}]; }
+          execute() { return {tag:true}; }
       }"#,
         )
         .unwrap();
@@ -499,7 +485,7 @@ fn variable_vectors_change_length_without_recompiling() {
         const frames = [[], [1, 2, 3], [4], [5, "oops"], Array(1)];
         export default class {
           static test = 'out samples:{"type":"vector","items":{"type":"number"}}';
-          execute() { performance.now(); return [{ samples: frames.shift() }]; }
+          execute() { performance.now(); return { samples: frames.shift() }; }
       }"#,
         )
         .unwrap();
@@ -509,14 +495,14 @@ fn variable_vectors_change_length_without_recompiling() {
             r#"
         export default class {
           static test = 'in samples:number[]; out result:number[]';
-          execute(rows) { return rows.map(({ samples }) => ({ result: samples.map(x => x * 2) })); }
+          execute({ samples }) { return { result: samples.map(x => x * 2) }; }
       }"#,
         )
         .unwrap();
 
     let bad = Values::from([("samples".into(), json!([1, false]))]);
     assert_eq!(
-        engine.execute("double", &Values::new(), &bad).unwrap()["result"][0],
+        engine.execute("double", &Values::new(), &bad).unwrap()["result"],
         json!([2, 0])
     );
 
@@ -530,11 +516,11 @@ fn variable_vectors_change_length_without_recompiling() {
         Shape::vector(None, None)
     );
     for expected in [json!([]), json!([2, 4, 6]), json!([8])] {
-        assert_eq!(plan.run().unwrap()["b"]["result"][0], expected);
+        assert_eq!(plan.run().unwrap()["b"]["result"], expected);
     }
     for message in [
-        "a: outputs.samples[0][1]: expected number",
-        "a: outputs.samples[0][0]: missing array item",
+        "a: outputs.samples[1]: expected number",
+        "a: outputs.samples[0]: expected number, got undefined",
     ] {
         let err = plan.run().unwrap_err().to_string();
         assert!(err.contains(message), "{err}");
@@ -546,11 +532,11 @@ fn vector_connections_check_length_direction_and_nested_item_shapes() {
     let mut engine = Engine::new().unwrap();
     let source = r#"export default class {
         static test = 'out data:DATA';
-        execute() { return [{ data: {points: [[1, 2], [3, 4]]} }]; }
+        execute() { return { data: {points: [[1, 2], [3, 4]]} }; }
     }"#;
     let sink = r#"export default class {
         static test = 'in data:DATA; out count:number';
-        execute([{ data }]) { return [{ count: data.points.length }]; }
+        execute({ data }) { return { count: data.points.length }; }
     }"#;
     let fixed = r#"{"type":"struct","fields":{"points":{"type":"array","items":{"type":"vector","items":{"type":"number"},"length":2},"length":2}}}"#;
     let variable = "record(points:vector2[])";
@@ -564,10 +550,7 @@ fn vector_connections_check_length_direction_and_nested_item_shapes() {
         "a":{"kind":"points"},
         "b":{"kind":"count","inputs":{"data":"a.data"}}
     }}));
-    assert_eq!(
-        engine.compile(&g).unwrap().run().unwrap()["b"]["count"][0],
-        2
-    );
+    assert_eq!(engine.compile(&g).unwrap().run().unwrap()["b"]["count"], 2);
     engine
         .fixture("deep", source.replace("DATA", "record(points:vector3[])"))
         .unwrap();
@@ -594,11 +577,14 @@ fn vector_connections_check_length_direction_and_nested_item_shapes() {
 fn input_shapes_propagate_through_a_graph_before_execution() {
     let mut engine = Engine::new().unwrap();
     engine
-        .fixture("repeat", r#"export default class {
+        .fixture(
+            "repeat",
+            r#"export default class {
             count = 2;
             static test = 'fields count:number; in count list:T; out repeated:T[]';
-            execute(rows) { return rows.map(({ list, count }) => ({ repeated: Array(count).fill(list) })); }
-        }"#)
+            execute({ list, count }) { return { repeated: Array(count).fill(list) }; }
+        }"#,
+        )
         .unwrap();
     engine
         .fixture(
@@ -606,7 +592,7 @@ fn input_shapes_propagate_through_a_graph_before_execution() {
             r#"
         export default class {
           static test = 'in x:T; out y:T';
-          execute(rows) { return rows.map(({ x }) => ({ y: x })); }
+          execute({ x }) { return { y: x }; }
       }"#,
         )
         .unwrap();
@@ -616,14 +602,14 @@ fn input_shapes_propagate_through_a_graph_before_execution() {
             r#"
         export default class {
           static test = 'in x:color[]';
-          execute() { return [{}]; }
+          execute() { return {}; }
       }"#,
         )
         .unwrap();
     engine
         .fixture(
             "red",
-            "export default class { static test = 'out color:color'; execute() { return [{ color: [1, 0, 0, 1] }]; } }",
+            "export default class { static test = 'out color:color'; execute() { return { color: [1, 0, 0, 1] }; } }",
         )
         .unwrap();
     let mut g = graph(json!({"nodes":{
@@ -644,7 +630,7 @@ fn input_shapes_propagate_through_a_graph_before_execution() {
         let mut plan = engine.compile(&g).unwrap();
         assert_eq!(plan.interfaces(), &checked);
         assert_eq!(
-            plan.run().unwrap()["r"]["repeated"][0],
+            plan.run().unwrap()["r"]["repeated"],
             json!([[1, 0, 0, 1], [1, 0, 0, 1]])
         );
     }
@@ -670,21 +656,25 @@ fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
             execute() {
                 const { card } = globalThis[Symbol.for('gemma.media')];
                 if (tries++ < 9) throw card.trouble('late');
-                return [{ tries }];
+                return { tries };
             }
-            display() { const {tries} = all().outputs[0] ?? {}; return plate(screen(tries == null ? null : 'here', {width:480, height:100})); }
+            display(_, result) { const {tries} = result ?? {}; return plate(screen(tries == null ? null : 'here', {width:480, height:100})); }
         };";
     engine.fixture("shy", source).unwrap();
     let mut live = engine.live(&single("shy")).unwrap();
     let ids = ["n".to_owned()];
     let mut cards = vec![];
-    while live.results().get("n").is_none_or(|n| n["tries"].is_null()) {
+    while live
+        .results()
+        .get("n")
+        .is_none_or(|n| !n.contains_key("tries"))
+    {
         live.refresh(&ids).unwrap();
         assert!(live.errors().is_empty());
         let mut frame = look(&mut live, &ids, None);
         cards.push(frame.displays.remove("n").unwrap());
     }
-    assert_eq!(live.results()["n"]["tries"][0], 10);
+    assert_eq!(live.results()["n"]["tries"], 10);
     let last = cards.pop().unwrap()["card"].to_string();
     assert!(cards.len() > 4 && last.contains("here"), "{last}");
     for card in cards {
@@ -698,12 +688,12 @@ fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
 
 const CLOCK: &str = "export default class {
     static test = 'out n:number on:boolean';
-    execute() { const n = globalThis.now = Math.round(performance.now() / 100); return [{ n, on: n === 3 }]; }
+    execute() { const n = globalThis.now = Math.round(performance.now() / 100); return { n, on: n === 3 }; }
 }";
 const COUNT: &str = "export default class {
     static test = 'in a:number b:number; out a:number b:number runs:number';
     runs = 0;
-    execute([{ a, b }]) { return [{ a, b, runs: ++this.runs }]; }
+    execute({ a, b }) { return { a, b, runs: ++this.runs }; }
 }";
 
 fn late_node(execute: &str) -> LiveGraph {
@@ -713,10 +703,10 @@ fn late_node(execute: &str) -> LiveGraph {
         static test = 'in n:number on:boolean; out n:number hits:number runs:number';
         hits = 0;
         runs = 0;
-        execute([{{ n, on }}]) {{
+        execute({{ n, on }}) {{
             const {{ card }} = globalThis[Symbol.for('gemma.media')];
             {execute}
-            return [{{ n, hits: this.hits += Number(on), runs: ++this.runs }}];
+            return {{ n, hits: this.hits += Number(on), runs: ++this.runs }};
         }}
     }}"
     );
@@ -764,7 +754,7 @@ fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_before() {
     let source = "const proofs = new Map();
         export default class {
             static test = 'in from:number count:number; out count:number';
-            execute([{ from, count }]) {
+            execute({ from, count }) {
             const { card } = globalThis[Symbol.for('gemma.media')];
             setImmediate(() => Bun.gc(true));
             for (let i = from; i < from + count; i++) {
@@ -773,7 +763,7 @@ fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_before() {
                 proofs.set(i, new WeakRef(proof));
                 if (!known) throw card.trouble('late');
             }
-            return [{ count }];
+            return { count };
         }
         }";
     let mut engine = Engine::new().unwrap();
@@ -782,7 +772,7 @@ fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_before() {
         from = 0;
         count = 0;
         static test = 'fields from:number count:number; in from count; out from:number count:number';
-        execute(rows) { return rows.map(({ from, count }) => ({ from, count })); }
+        execute({ from, count }) { return { from, count }; }
     }";
     engine.fixture("pair", pair).unwrap();
     let list = |from: u32, count: u32| {
@@ -801,7 +791,7 @@ fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_before() {
         for _ in 0..=count {
             live.refresh(&ids).unwrap();
         }
-        assert_eq!(live.results()["n"]["count"][0], count);
+        assert_eq!(live.results()["n"]["count"], count);
     }
 }
 
@@ -821,12 +811,12 @@ fn what_the_card_has_proven_for_pictures_that_a_node_reads_stays_known_too() {
                 if (!known) throw card.trouble('late');
                 return new Uint8Array(4);
             };
-            return [{ images: Array.from({ length: 20 }, (_, i) => ({ width: 1, height: 1, data: numbers(i) })) }];
+            return { images: Array.from({ length: 20 }, (_, i) => ({ width: 1, height: 1, data: numbers(i) })) };
         }
         }";
     let read = "export default class {
         static test = 'in images:texture[]; out bytes:number';
-        execute(rows) { return rows.map(({ images }) => ({ bytes: images.reduce((sum, { data }) => sum + data.length, 0) })); }
+        execute({ images }) { return { bytes: images.reduce((sum, { data }) => sum + data.length, 0) }; }
     }";
     let mut engine = Engine::new().unwrap();
     engine.fixture("many", many).unwrap();
@@ -844,7 +834,7 @@ fn what_the_card_has_proven_for_pictures_that_a_node_reads_stays_known_too() {
         live.advance_to(time, 1).unwrap();
         live.refresh_at(&ids, time).unwrap();
     }
-    assert_eq!(live.results()["read"]["bytes"][0], 80);
+    assert_eq!(live.results()["read"]["bytes"], 80);
 }
 
 #[test]
@@ -859,16 +849,16 @@ fn a_step_with_a_late_node_leaves_no_trace_until_it_is_whole() {
     live.refresh_at(&ids, Duration::from_millis(100)).unwrap();
     assert_eq!(
         json!(live.results()),
-        json!({"shy": {"n": [1], "hits": [0], "runs": [2]}, "count": {"a": [1], "b": [1], "runs": [2]}})
+        json!({"shy": {"n": 1, "hits": 0, "runs": 2}, "count": {"a": 1, "b": 1, "runs": 2}})
     );
 }
 #[test]
 fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     let mut engine = Engine::new().unwrap();
     let make = "export default class {
-        static test = 'out list:texture';
-        execute() { return Object.entries({ rgba8: [255, 128, 0, 51], rgba16f: [2, 0.25, -1, 1], r8: [51], r32f: [0.25], rg32f: [0.25, -3] })
-            .map(([format, samples]) => ({ list: { width: 1, height: 1, data: (format === 'rgba16f' ? Float16Array : format.endsWith('32f') ? Float32Array : Uint8Array).from(samples) } })); }
+        static test = 'out list:texture[]';
+        execute() { return { list: Object.entries({ rgba8: [255, 128, 0, 51], rgba16f: [2, 0.25, -1, 1], r8: [51], r32f: [0.25], rg32f: [0.25, -3] })
+            .map(([format, samples]) => ({ width: 1, height: 1, data: (format === 'rgba16f' ? Float16Array : format.endsWith('32f') ? Float32Array : Uint8Array).from(samples) })) }; }
     }";
     let read = "const show = image => Object.entries({ rgba8: Uint8Array, rgba16f: Float16Array, r8: Uint8Array, r32f: Float32Array, rg32f: Float32Array })
         .map(([format, List]) => {
@@ -876,12 +866,14 @@ fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
             return list.constructor === List && Array.from(list, n => Math.round(1000 * n) / 1000).join();
         }).join(' ');
     export default class {
-        static test = 'in image:texture; out text:string';
-        execute(rows) { return rows.map(({ image }) => ({ text: show(image) })); }
-        display() { return gp.text(all().inputs.map(({ image: one }) => {
-            const data = glance(one)?.data ?? [];
-            return data.constructor.name + ' ' + Array.from(data, n => Math.round(1000 * n) / 1000).join();
-        }).join(' ')); }
+        static test = 'in image:texture[]; out text:string[]';
+        execute({ image }) { return { text: image.map(show) }; }
+        display({ image }) {
+            return gp.text(image.map(one => {
+                const data = glance(one).data;
+                return data.constructor.name + ' ' + Array.from(data, n => Math.round(1000 * n) / 1000).join();
+            }).join(' '));
+        }
     }";
     engine.fixture("make", make).unwrap();
     engine.fixture("read", read).unwrap();
@@ -919,7 +911,7 @@ fn a_checked_value_passes_through_a_node_without_a_copy() {
             "source",
             "export default class {
                 static test = 'out list:LIST';
-                execute() { return [{ list: [{ id: 'a', at: [1, 2] }, { id: 'b', at: [3, 4] }] }]; }
+                execute() { return { list: [{ id: 'a', at: [1, 2] }, { id: 'b', at: [3, 4] }] }; }
             }",
         ),
         (
@@ -935,24 +927,26 @@ fn a_checked_value_passes_through_a_node_without_a_copy() {
             export default class {
                 edit = 'none';
                 static test = 'fields edit:string; in edit list:LIST; out list:RESULT';
-                execute(rows) { return rows.map(({ list, edit }) => ({ list: edits[edit](list) })); }
+                execute({ list, edit }) { return { list: edits[edit](list) }; }
             }",
         ),
         (
             "compare",
             "export default class {
                 static test = 'in a:LIST b:LIST; out list:boolean items:boolean frozen:boolean';
-                execute(rows) { return rows.map(({ a, b }) => ({
+                execute({ a, b }) { return {
                     list: a === b, items: b.every(item => a.includes(item)),
                     frozen: [b, b[0], b[0].at].every(Object.isFrozen),
-                })); }
+                }; }
             }",
         ),
     ] {
         let source = source.replace("LIST", list);
         if kind == "pass" {
             let narrow = r#"{"type":"array","items":{"type":"struct","fields":{"id":{"type":"literal","literal":"a"},"at":{"type":"vector","items":{"type":"number"},"length":2}}}}"#;
-            engine.fixture("narrow", source.replace("RESULT", narrow)).unwrap();
+            engine
+                .fixture("narrow", source.replace("RESULT", narrow))
+                .unwrap();
         }
         let source = source.replace("RESULT", list);
         engine.fixture(kind, source).unwrap();
@@ -972,13 +966,10 @@ fn a_checked_value_passes_through_a_node_without_a_copy() {
         );
     }
     for (edit, message) in [
-        ("id", "p: outputs.list[0][2].id: expected string, got 3"),
-        (
-            "length",
-            "p: outputs.list[0][1].at: expected length 2, got 3",
-        ),
-        ("missing", "p: outputs.list[0][1]: missing at"),
-        ("narrow", "p: outputs.list[0][1].id: expected literal \"a\""),
+        ("id", "p: outputs.list[2].id: expected string, got 3"),
+        ("length", "p: outputs.list[1].at: expected length 2, got 3"),
+        ("missing", "p: outputs.list[1]: missing at"),
+        ("narrow", "p: outputs.list[1].id: expected literal \"a\""),
     ] {
         let error = run(edit).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
@@ -993,7 +984,7 @@ fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
             "source",
             "export default class {
                 static test = 'out list:number[]';
-                execute() { return [{ list: Array.from({ length: 1000 }, (_, i) => i) }]; }
+                execute() { return { list: Array.from({ length: 1000 }, (_, i) => i) }; }
             }",
         ),
         (
@@ -1013,16 +1004,16 @@ fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
             export default class {
                 edit = 'none';
                 static test = 'fields edit:string; in edit list:number[]; out list:RESULT';
-                execute(rows) { return rows.map(({ list, edit }) => ({ list: edits[edit](list) })); }
+                execute({ list, edit }) { return { list: edits[edit](list) }; }
             }",
         ),
         (
             "compare",
             "export default class {
                 static test = 'in a:number[] b:unknown[]; out same:boolean equal:boolean';
-                execute(rows) { return rows.map(({ a, b }) => ({
+                execute({ a, b }) { return {
                     same: a === b, equal: a.length === b.length && a.every((n, i) => n === b[i]),
-                })); }
+                }; }
             }",
         ),
     ] {
@@ -1030,10 +1021,18 @@ fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
             for (name, output) in [
                 ("pass", "number[]"),
                 ("words", "string[]"),
-                ("short", r#"{"type":"array","items":{"type":"number"},"length":999}"#),
-                ("fixed", r#"{"type":"array","items":{"type":"number"},"length":1000}"#),
+                (
+                    "short",
+                    r#"{"type":"array","items":{"type":"number"},"length":999}"#,
+                ),
+                (
+                    "fixed",
+                    r#"{"type":"array","items":{"type":"number"},"length":1000}"#,
+                ),
             ] {
-                engine.fixture(name, source.replace("RESULT", output)).unwrap();
+                engine
+                    .fixture(name, source.replace("RESULT", output))
+                    .unwrap();
             }
         } else {
             engine.fixture(kind, source).unwrap();
@@ -1054,8 +1053,19 @@ fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
                 "values":{"edit":edit}
             }
         }}));
-        engine.compile(&g)?.run()
+        let mut plan = engine.compile(&g)?;
+        let result = plan.run()?;
+        if edit == "write" {
+            assert!(
+                plan.warned()
+                    .iter()
+                    .any(|(_, warning)| warning.contains("readonly"))
+            );
+            assert!(result["p"].is_empty());
+        }
+        Ok::<_, gemma::Error>(result)
     };
+    run("write", 0).unwrap();
     for (edit, length, same) in [
         ("none", 0, true),
         ("none", 1000, true),
@@ -1068,26 +1078,21 @@ fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
         );
     }
     for (edit, length, message) in [
-        ("none", 999, "list[0]: expected length 999, got 1000"),
-        ("longer", 1000, "list[0]: expected length 1000, got 1001"),
-        ("text", 0, "list[0][700]: expected number, got string"),
-        ("infinite", 0, "list[0][999]: expected number, got Infinity"),
-        (
-            "undefined",
-            0,
-            "list[0][999]: expected number, got undefined",
-        ),
-        ("words", 0, "list[0][0]: expected string, got 0"),
-        ("write", 0, "readonly"),
+        ("none", 999, "list: expected length 999, got 1000"),
+        ("longer", 1000, "list: expected length 1000, got 1001"),
+        ("text", 0, "list[700]: expected number, got string"),
+        ("infinite", 0, "list[999]: expected number, got Infinity"),
+        ("undefined", 0, "list[999]: expected number, got undefined"),
+        ("words", 0, "list[0]: expected string, got 0"),
     ] {
         let error = run(edit, length).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
     }
     let late = "export default class {
         static test = 'in list:number[]; out last:number';
-        execute([{ list }]) {
+        execute({ list }) {
             if (Math.round(performance.now() / 1000 / delta()) === 5) list[900] = -1;
-            return [{ last: list[900] }];
+            return { last: list[900] };
         }
     }";
     engine.fixture("late", late).unwrap();
@@ -1110,66 +1115,6 @@ fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
 }
 
 #[test]
-fn a_scalar_operation_keeps_a_vector_distinct_from_a_batch_of_numbers() {
-    let mut engine = Engine::new().unwrap();
-    let source = r#"export default class {
-        static test = 'out size:vector2 width:number';
-        execute() { return [{ size: [12, 6], width: 12 }, { size: [2, 8], width: 6 }]; }
-    }"#;
-    let step = r#"export default class {
-        static test = 'in n:number; out half:number';
-        execute(rows) { return rows.map(({ n }) => ({ half: n / 2 })); }
-    }"#;
-    let fit = r#"export default class {
-        static test = 'in gap:number|vector2; out gap:number|vector2';
-        execute(rows) { return rows; }
-    }"#;
-    let copy = r#"export default class {
-        static test = 'in gap:T; out gap:T';
-        execute(rows) { return rows; }
-    }"#;
-    engine.fixture("copy", copy).unwrap();
-    for (name, code) in [("source", source), ("step", step), ("fit", fit)] {
-        engine.fixture(name, code).unwrap();
-    }
-    for (port, expected) in [("size", json!([[6, 3], [1, 4]])), ("width", json!([6, 3]))] {
-        let g = graph(json!({"nodes":{
-            "s":{"kind":"source"},
-            "n":{"kind":"step","inputs":{"n":format!("s.{port}")}},
-            "f":{"kind":"fit","inputs":{"gap":"n.half"}},
-            "c":{"kind":"copy","inputs":{"gap":"n.half"}}
-        }}));
-        let mut plan = engine.compile(&g).unwrap();
-        let result = plan.run().unwrap();
-        assert_eq!(result["f"]["gap"], expected, "{port}");
-        assert_eq!(result["c"]["gap"], result["n"]["half"], "{port}");
-    }
-}
-
-#[test]
-fn a_vector_or_a_record_gives_one_place() {
-    let mut engine = Engine::new().unwrap();
-    let source = r#"export default class {
-        static test = 'out flat:vector2 deep:vector3 site:record(position:vector3)';
-        execute() { return [{ flat: [1,2], deep: [3,4,5], site: { position: [6,7,8] } }]; }
-    }"#;
-    let count = r#"
-    export default class {
-        static test = 'in items:points(position:number|vector2|vector3)|(number|vector2|vector3|record(position:number|vector2|vector3))[]; out count:number';
-        execute([{ items }]) { return [{ count: items.length }]; }
-    }"#;
-    engine.fixture("source", source).unwrap();
-    engine.fixture("count", count).unwrap();
-    for port in ["flat", "deep", "site"] {
-        let g = graph(json!({"nodes":{"s":{"kind":"source"},
-            "n":{"kind":"count","inputs":{"items":format!("s.{port}")}}}}));
-        let mut plan = engine.compile(&g).unwrap();
-        let values = plan.run().unwrap();
-        assert_eq!(values["n"]["count"], json!([1]), "{port}");
-    }
-}
-
-#[test]
 fn a_list_first_in_a_union_keeps_point_columns_intact() {
     let mut engine = Engine::new().unwrap();
     let source = r#"import { number, points, array, struct, union } from "@gemma/core/internal.ts";
@@ -1179,115 +1124,18 @@ fn a_list_first_in_a_union_keeps_point_columns_intact() {
             execute() {
                 const fields = { x: number() }, columns = points(fields);
                 const rows = array(struct(fields)), either = union(rows, columns);
-                return [{ intact: [4, 1000].every(length => {
+                return { intact: [4, 1000].every(length => {
                     const data = fromRecord(columns, { length, x: new Float64Array(length) });
                     const list = take(rows, data, "data");
                     const page = take(struct({ list: either }), { list }, "page");
                     return take(either, data, "data") === data && page.list === data;
-                }) }];
+                }) };
             }
         }"#;
     engine.fixture("probe", source).unwrap();
     let empty = Values::new();
     let result = engine.execute("probe", &empty, &empty).unwrap();
-    assert_eq!(result["intact"][0], true);
-}
-
-#[tokio::test]
-async fn a_point_table_stays_packed_inside_an_output_array() {
-    let mut engine = Engine::new().unwrap();
-    let source = r#"import { vector, points, array, struct } from "@gemma/core/internal.ts";
-        import { fromRecord, take } from "@gemma/graphics/pass.ts";
-        const fields = { position: vector(3) }, columns = points(fields);
-        export default class {
-            static test = 'fields count:number; in count; out intact:boolean list:points(position:vector3) loose:unknown';
-            count = 1;
-            execute([{ count }]) {
-                const data = fromRecord(columns, { length: 1000, position: Float64Array.from({ length: 3000 }, (_, i) => i) });
-                const rows = take(array(array(struct(fields))), [data], "outputs.list");
-                const intact = take(array(columns), rows, "input")[0] === data;
-                return Array(count).fill({ intact, list: data, loose: data });
-            }
-        }"#;
-    engine.fixture("probe", source).unwrap();
-    engine.register("pick", library_node("pick")).await.unwrap();
-    engine.fixture("first", library_node("first")).unwrap();
-    for (port, count) in [("list", 1), ("loose", 2)] {
-        let g = graph(json!({"nodes":{
-            "s":{"kind":"probe","values":{"count":count}},
-            "p":{"kind":"pick","inputs":{"data":format!("s.{port}")},"values":{"picks":[
-                {"port":"spot","path":[true,"position"],"type":"any","lists":0}
-            ]}},
-            "read":{"kind":"first","inputs":{"a":"p.value0"}}
-        }}));
-        let result = engine.compile(&g).unwrap().run().unwrap();
-        assert_eq!(result["s"]["intact"][0], true);
-        let tables = result["p"]["value0"].as_array().unwrap();
-        assert_eq!(tables.len(), count);
-        for positions in tables {
-            assert_eq!(positions.as_array().unwrap().len(), 1000);
-            assert_eq!(positions[999], json!([2997, 2998, 2999]));
-        }
-    }
-}
-
-#[test]
-fn spreading_points_preserves_unchanged_columns() {
-    let mut engine = Engine::new().unwrap();
-    for (kind, source) in [
-        (
-            "source",
-            "export default class {
-                length = 0;
-                sparse = false;
-                static test = 'fields length:number sparse:boolean; in length sparse; out list:record(position:vector3,size?:number,id:string)[]';
-                execute(rows) { return rows.map(({ length, sparse }) => ({ list: Array.from({ length }, (_, i) =>
-                    ({ position: [i, 0, -i], ...!(sparse && i % 2) && { size: i / 4 }, id: 'p' + i })) })); }
-            }",
-        ),
-        (
-            "move",
-            r#"export default class {
-                static test = 'in list:points(position:vector3); out list:points(position:vector3)';
-                execute([{ list }]) {
-                    const position = list.position.slice();
-                    for (let i = 0; i < position.length; i += 3) position[i] += 1;
-                    return [{ list: { ...list, position } }];
-                }
-            }"#,
-        ),
-        (
-            "compare",
-            "import { equalValues } from '@gemma/core/internal.ts';
-            export default class {
-                static test = 'in a:points(position:vector3,size?:number) b:points(position:vector3); out same:string[]';
-                execute(rows) { return rows.map(({ a, b }) => ({ same: Object.keys(a).filter(name => name !== 'length' && equalValues(a[name], b[name])) })); }
-            }",
-        ),
-    ] {
-        engine.fixture(kind, source).unwrap();
-    }
-    for (length, sparse) in [(3, false), (1000, false), (1000, true)] {
-        let config = json!({"length": length, "sparse": sparse});
-        let g = graph(json!({"nodes":{
-            "s":{"kind":"source","values":config},
-            "m":{"kind":"move","inputs":{"list":"s.list"}},
-            "n":{"kind":"move","inputs":{"list":"m.list"}},
-            "c":{"kind":"compare","inputs":{"a":"m.list","b":"n.list"}}
-        }}));
-        let found = engine.compile(&g).unwrap().run().unwrap();
-        assert_eq!(found["c"]["same"][0], json!(["size", "id"]));
-        let (mut given, moved) = (json!(found["s"]["list"][0]), json!(found["n"]["list"][0]));
-        for item in given.as_array_mut().unwrap() {
-            item["position"][0] = json!(item["position"][0].as_f64().unwrap() + 2.0);
-        }
-        assert_eq!(moved.as_array().unwrap().len(), length);
-        assert_eq!(moved[1]["size"], given[1]["size"]);
-        assert_eq!(
-            moved[2]["position"].to_string(),
-            json!([4, 0, -2]).to_string()
-        );
-    }
+    assert_eq!(result["intact"], true);
 }
 
 #[test]
@@ -1295,13 +1143,13 @@ fn points_travel_inside_a_struct() {
     let mut engine = Engine::new().unwrap();
     let source = "export default class {
         static test = 'out thing:record(dots:points(position:vector3))';
-        execute() { return [{ thing: {
+        execute() { return { thing: {
         dots: { length: 1000, position: Float64Array.from({ length: 3000 }, (_, i) => i) },
-    } }]; }
+    } }; }
     }";
     let reader = "export default class {
         static test = 'in thing:record(dots:points(position:vector3)); out sum:number length:number';
-        execute(rows) { return rows.map(({ thing: { dots } }) => ({ length: dots.length, sum: dots.position.reduce((a, b) => a + b) })); }
+        execute({ thing: { dots } }) { return { length: dots.length, sum: dots.position.reduce((a, b) => a + b) }; }
     }";
     for (kind, code) in [("source", source), ("reader", reader)] {
         engine.fixture(kind, code).unwrap();
@@ -1323,10 +1171,10 @@ fn a_wrong_item_is_named_in_a_list_of_any_length() {
     let source = "export default class {
             length = 0;
             static test = 'fields length:number; in length; out list:LIST';
-            execute([{ length }]) {
+            execute({ length }) {
                 const list = Array.from({ length }, (_, i) => i);
                 delete list[2];
-                return [{ list }];
+                return { list };
             }
         }";
     engine
@@ -1340,7 +1188,7 @@ fn a_wrong_item_is_named_in_a_list_of_any_length() {
         let g = graph(json!({"nodes":{"s":{"kind":kind,"values":config}}}));
         let error = engine.compile(&g).unwrap().run().unwrap_err().to_string();
         assert!(
-            error.contains("list[0][2]: missing array item"),
+            error.contains("list[2]: expected number, got undefined"),
             "{config}: {error}"
         );
     }
@@ -1363,31 +1211,12 @@ fn a_wrong_item_is_named_in_a_list_of_any_length() {
             count = 0;
             wrong = 0;
             static test = 'fields kind:string count:number wrong:number; in kind count wrong; out list:LIST';
-            execute([{ kind, count, wrong }]) {
+            execute({ kind, count, wrong }) {
                 const [item, ...others] = kinds[kind], list = Array.from({ length: count }, (_, i) => item(i));
                 if (wrong) list[5] = others[wrong - 1];
-                return [{ list }];
+                return { list };
             }
         }";
-    let kinds = source.split_once("export default").unwrap().0;
-    let each = format!(
-        "{kinds} export default class {{
-            kind = 'gappy';
-            wrong = 0;
-            static test = 'fields kind:string wrong:number; in kind wrong i:number; out item:ITEM';
-            execute(rows) {{ return rows.map(({{ i, kind, wrong }}) => {{
-                const [item, ...others] = kinds[kind];
-                return {{ item: wrong && i === 5 ? others[wrong - 1] : item(i) }};
-            }});
-            }}
-        }}"
-    );
-    let count = "export default class {
-        count = 0;
-        static test = 'fields count:number; in count; out list:number';
-        execute([{ count }]) { return Array.from({ length: count }, (_, list) => ({ list })); }
-    }";
-    engine.fixture("count", count).unwrap();
     let gappy = "record(id:number,hue?:vector3)";
     for (kind, faults, item) in [
         ("gappy", 5, gappy),
@@ -1405,32 +1234,16 @@ fn a_wrong_item_is_named_in_a_list_of_any_length() {
         } else {
             format!("{item}[]")
         };
-        let scalar = format!("{kind}Each");
-        engine.fixture(&scalar, each.replace("ITEM", item)).unwrap();
         engine.fixture(kind, source.replace("LIST", &list)).unwrap();
-        for (wrong, each) in (0..=faults).flat_map(|wrong| [(wrong, false), (wrong, true)]) {
+        for wrong in 0..=faults {
             let mut run = |count: usize| {
                 let config = json!({"kind": kind, "count": count, "wrong": wrong});
-                let g = if each {
-                    json!({"nodes":{
-                        "c":{"kind":"count","values":{"count":count}},
-                        "s":{
-                            "kind":scalar,
-                            "inputs":{"i":"c.list"},
-                            "values":{"kind":kind,"wrong":wrong}
-                        }
-                    }})
-                } else {
-                    json!({"nodes":{"s":{"kind":kind,"values":config}}})
-                };
-                let found = engine.compile(&graph(g)).unwrap().run();
-                let port = ["list", "item"][usize::from(each)];
-                found
-                    .map(|found| {
-                        let column = &found["s"][port];
-                        let list = if each { column } else { &column[0] };
-                        list.as_array().unwrap()[..10].to_vec()
-                    })
+                let g = json!({"nodes":{"s":{"kind":kind,"values":config}}});
+                engine
+                    .compile(&graph(g))
+                    .unwrap()
+                    .run()
+                    .map(|found| found["s"]["list"].as_array().unwrap()[..10].to_vec())
                     .map_err(|error| error.to_string())
             };
             let short = run(10);
@@ -1441,13 +1254,11 @@ fn a_wrong_item_is_named_in_a_list_of_any_length() {
                     _ => assert_eq!(list[5]["place"]["y"], 2),
                 },
                 Ok(list) => {
-                    let gap = (kind, wrong) == ("gappy", 5);
+                    let gap = (kind, wrong) == ("loose", 3);
                     assert!(wrong == 0 || gap && list[5].is_null(), "{kind} {wrong}");
                 }
                 Err(error) => {
-                    let named = error.contains("list[5]")
-                        || error.contains("Item 5")
-                        || error.contains("[5]");
+                    let named = error.contains("list[5]");
                     assert!(wrong > 0 && named, "{kind} {wrong}: {error}");
                 }
             }
@@ -1469,7 +1280,7 @@ fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
         export default class {
           value = 0;
           static test = 'fields value:number; in value; out out:number calls:number';
-          execute(rows) { return rows.map(({ value }) => ({out: value, calls: ++calls})); }
+          execute({ value }) { return {out: value, calls: ++calls}; }
       }"#,
         )
         .unwrap();
@@ -1480,7 +1291,7 @@ fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
         let calls = 0;
         export default class {
           static test = 'in x:number; out out:number calls:number';
-          execute(rows) { return rows.map(({ x }) => ({out: x, calls: ++calls})); }
+          execute({ x }) { return {out: x, calls: ++calls}; }
       }"#,
         )
         .unwrap();
@@ -1493,33 +1304,37 @@ fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
     let preview = ["c".to_string()];
     assert!(!live.refresh(&preview).unwrap());
     assert_eq!(live.results().len(), 1);
-    assert_eq!(live.results()["c"]["calls"][0], 1);
+    assert_eq!(live.results()["c"]["calls"], 1);
     let all = ["a".into(), "b".into(), "c".into()];
     live.refresh(&all).unwrap();
-    assert_eq!(live.results()["a"]["calls"][0], 1);
-    assert_eq!(live.results()["b"]["calls"][0], 2);
-    assert_eq!(live.results()["c"]["calls"][0], 1);
+    assert_eq!(live.results()["a"]["calls"], 1);
+    assert_eq!(live.results()["b"]["calls"], 2);
+    assert_eq!(live.results()["c"]["calls"], 1);
 
     g.nodes[0].config.insert("value".into(), json!(42));
     live.update(&g).unwrap();
     live.refresh(&all[..2]).unwrap();
-    assert_eq!(live.results()["a"]["calls"][0], 3);
-    assert_eq!(live.results()["b"]["calls"][0], 2);
+    assert_eq!(live.results()["a"]["calls"], 3);
+    assert_eq!(live.results()["b"]["calls"], 2);
     assert!(!live.results().contains_key("c"));
     live.refresh(&preview).unwrap();
-    assert_eq!(live.results()["c"]["out"][0], 42);
-    assert_eq!(live.results()["c"]["calls"][0], 2);
+    assert_eq!(live.results()["c"]["out"], 42);
+    assert_eq!(live.results()["c"]["calls"], 2);
 
     g.connections[0].from.node = "b".into();
     live.update(&g).unwrap();
     live.refresh(&all).unwrap();
-    assert_eq!(live.results()["c"]["out"][0], 0);
-    assert_eq!(live.results()["c"]["calls"][0], 3);
-    assert_eq!(live.results()["b"]["calls"][0], 2);
+    assert_eq!(live.results()["c"]["out"], 0);
+    assert_eq!(live.results()["c"]["calls"], 3);
+    assert_eq!(live.results()["b"]["calls"], 2);
     g.connections[0].from.port = "missing".into();
     live.update(&g).unwrap();
     live.refresh(&all).unwrap();
-    assert_eq!(live.results()["c"]["calls"][0], 4);
+    assert!(live.results()["c"].is_empty());
+    g.connections[0].from.port = "out".into();
+    live.update(&g).unwrap();
+    live.refresh(&all).unwrap();
+    assert_eq!(live.results()["c"]["calls"], 4);
 }
 
 #[test]
@@ -1529,10 +1344,10 @@ fn edits_of_a_sleeping_graph_run_only_what_they_change() {
         let source = r#"let calls = 0;
             export default class {
                 value = 1;
-                static test = 'fields value:number; in value x:number; out out:number report:string';
-                execute([{ x, value }]) {
+                static test = 'fields value:number; in value x?:number; out out:number report:string';
+                execute({ x, value }) {
                     const out = value + (x ?? 0);
-                    return [{ out, report: out + " after " + ++calls }];
+                    return { out, report: out + " after " + ++calls };
                 }
             }"#;
         engine.fixture(kind, source).unwrap();
@@ -1588,11 +1403,11 @@ fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
         let calls = 0;
         export default class {
           static test = 'out fixed:vector1 tick:vector1 timing:vector2';
-          execute([given]) {
+          execute(given) {
             let wrote = false;
             try { given.more = 1; wrote = true; } catch {}
             if (wrote) throw Error("mutable inputs");
-            return [{fixed: [7], tick: [++calls], timing: [performance.now(), performance.now()]}];
+            return {fixed: [7], tick: [++calls], timing: [performance.now(), performance.now()]};
           }
       }"#,
         )
@@ -1604,7 +1419,7 @@ fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
         let calls = 0;
         export default class {
           static test = 'in x:vector1; out calls:number x:number';
-          execute(rows) { return rows.map(({ x }) => ({calls: ++calls, x: x[0]})); }
+          execute({ x }) { return {calls: ++calls, x: x[0]}; }
       }"#,
         )
         .unwrap();
@@ -1625,19 +1440,19 @@ fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
         "other".into(),
     ];
     assert!(live.refresh(&ids).unwrap());
-    assert_eq!(live.results()["t"]["timing"][0], json!([0, 0]));
-    assert_eq!(live.results()["other"]["timing"][0], json!([0, 0]));
+    assert_eq!(live.results()["t"]["timing"], json!([0, 0]));
+    assert_eq!(live.results()["other"]["timing"], json!([0, 0]));
     let fixed = live.results()["fixed"].clone();
-    let count = live.results()["changing"]["calls"][0].clone();
+    let count = live.results()["changing"]["calls"].clone();
     assert!(live.refresh(&ids).unwrap());
-    assert_eq!(live.results()["t"]["timing"][0], json!([1, 1]));
-    assert_eq!(live.results()["other"]["timing"][0], json!([1, 1]));
+    assert_eq!(live.results()["t"]["timing"], json!([1, 1]));
+    assert_eq!(live.results()["other"]["timing"], json!([1, 1]));
     assert_eq!(live.results()["fixed"], fixed);
-    assert_ne!(live.results()["changing"]["calls"][0], count);
+    assert_ne!(live.results()["changing"]["calls"], count);
     assert!(live.refresh(&[]).unwrap());
     assert!(live.results().is_empty());
     assert!(live.refresh(&ids[..2]).unwrap());
-    assert_eq!(live.results()["changing"]["x"][0], 7);
+    assert_eq!(live.results()["changing"]["x"], 7);
 }
 
 #[tokio::test]
@@ -1649,7 +1464,7 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
             r#"
         export default class {
           static test = 'out samples:number[]';
-          execute() { return [{samples: Array(performance.now() + 1).fill(0)}]; }
+          execute() { return {samples: Array(performance.now() + 1).fill(0)}; }
       }"#,
         )
         .unwrap();
@@ -1659,13 +1474,18 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
             r#"
         export default class {
           static test = 'in samples:number[]; out out:number[]';
-          execute(rows) { return rows.map(({ samples }) => ({out: samples.length === 2 ? ["two"] : samples})); }
+          execute({ samples }) { return {out: samples.length === 2 ? ["two"] : samples}; }
       }"#,
         )
         .unwrap();
     engine
-        .register("repeat", library_node("repeat"))
-        .await
+        .fixture(
+            "repeat",
+            "export default class {
+            static test = 'in list:number[]; out repeated:number[]';
+            execute({ list }) { return { repeated: list.concat(list) }; }
+        }",
+        )
         .unwrap();
     let g = graph(json!({
         "ticks":1000,
@@ -1679,25 +1499,27 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
     let mut live = engine.live(&g).unwrap();
     let ids = ["r".into(), "good".into()];
     assert!(live.refresh(&ids).unwrap());
-    assert_eq!(live.results()["r"]["repeated"][0], json!([0, 0]));
+    assert_eq!(live.results()["r"]["repeated"], json!([0, 0]));
     assert!(live.refresh(&ids).unwrap());
-    assert!(live.errors()["b"].starts_with("outputs.out[0][0]: expected number"));
-    assert!(live.results()["r"]["repeated"][0].is_null());
-    assert_eq!(live.results()["good"]["repeated"][0], json!([0, 0, 0, 0]));
+    assert!(live.errors()["b"].starts_with("outputs.out[0]: expected number"));
+    assert!(live.results()["r"].is_empty());
+    assert_eq!(live.results()["good"]["repeated"], json!([0, 0, 0, 0]));
     assert!(live.refresh(&ids).unwrap());
     assert!(live.errors().is_empty());
-    assert_eq!(
-        live.results()["r"]["repeated"][0],
-        json!([0, 0, 0, 0, 0, 0])
-    );
+    assert_eq!(live.results()["r"]["repeated"], json!([0, 0, 0, 0, 0, 0]));
 }
 
 #[tokio::test]
 async fn open_sinks_also_demand_their_hidden_inputs() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register("oscillator", library_node("oscillator"))
-        .await
+        .fixture(
+            "clock",
+            "export default class {
+            static test = 'out value:number';
+            execute() { return { value: performance.now() }; }
+        }",
+        )
         .unwrap();
     engine
         .fixture(
@@ -1705,12 +1527,12 @@ async fn open_sinks_also_demand_their_hidden_inputs() {
             r#"
         export default class {
           static test = 'in a:number b:number';
-          execute([{ a, b }]) { if (a === null || b !== null) throw Error("sink ran"); return [{}]; }
+          execute() { throw Error("sink ran"); }
       }"#,
         )
         .unwrap();
     let mut g = graph(json!({"nodes":{
-        "p":{"kind":"oscillator"},
+        "p":{"kind":"clock"},
         "s":{"kind":"sink","inputs":{"a":"p.value"}}
     }}));
     let mut live = engine.live(&g).unwrap();
@@ -1731,18 +1553,18 @@ fn clocks_work_outside_the_editor() {
     let mut engine = Engine::new().unwrap();
     let source = r#"export default class {
         static test = 'out now:number';
-        execute() { return [{now: performance.now()}]; }
+        execute() { return {now: performance.now()}; }
     }"#;
     engine.fixture("clock", source).unwrap();
     assert_eq!(
         engine
             .execute("clock", &Values::new(), &Values::new())
-            .unwrap()["now"][0],
+            .unwrap()["now"],
         0
     );
     let mut plan = engine.compile(&single("clock")).unwrap();
-    assert_eq!(plan.run().unwrap()["n"]["now"][0], 0);
-    assert_eq!(plan.run().unwrap()["n"]["now"][0], 1000. / 120.);
+    assert_eq!(plan.run().unwrap()["n"]["now"], 0);
+    assert_eq!(plan.run().unwrap()["n"]["now"], 1000. / 120.);
 }
 
 #[test]
@@ -1754,10 +1576,10 @@ fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
         export default class {
           slow = true;
           static test = 'fields slow:boolean; in slow; out ok:boolean';
-          execute([{ slow }]) {
+          execute({ slow }) {
             if (slow) writeFileSync("STARTED", "");
             while (slow) Bun.sleepSync(1);
-            return [{ok: !slow}];
+            return {ok: !slow};
           }
       }"#;
     let slow = slow.replace("STARTED", &started.to_str().unwrap().replace('\\', "/"));
@@ -1777,11 +1599,11 @@ fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
     g.nodes[0].config.insert("slow".into(), json!(false));
     live.update(&g).unwrap();
     assert!(!live.refresh(&ids).unwrap());
-    assert_eq!(live.results()["n"]["ok"][0], true);
+    assert_eq!(live.results()["n"]["ok"], true);
 }
 
 #[tokio::test]
-async fn a_vector_waits_for_all_its_numbers() {
+async fn a_vector_keeps_its_default_components() {
     let mut engine = Engine::new().unwrap();
     engine
         .register("vector", library_node("vector"))
@@ -1789,7 +1611,6 @@ async fn a_vector_waits_for_all_its_numbers() {
         .unwrap();
     for (input, expected) in [
         (json!({"in0": -1.5}), json!([-1.5, 0])),
-        (json!({"in0": -1.5, "in1": null}), json!(null)),
         (
             json!({"in0": 1, "in1": 2, "in2": 3, "in3": 4}),
             json!([1, 2, 3, 4]),
@@ -1797,26 +1618,28 @@ async fn a_vector_waits_for_all_its_numbers() {
     ] {
         let values = serde_json::from_value(input).unwrap();
         let result = engine.execute("vector", &Values::new(), &values).unwrap();
-        assert_eq!(result["value"][0], expected);
+        assert_eq!(result["value"], expected);
     }
 }
 
 #[tokio::test]
-async fn a_list_keeps_gaps_and_the_union_of_its_rows() {
+async fn a_list_keeps_the_union_of_its_inputs() {
     let mut engine = Engine::new().unwrap();
     engine.register("list", library_node("list")).await.unwrap();
-    engine.fixture("s", r#"export default class {
-        static test = 'out n:number none:number text:string mixed:number|string pair:vector2 list:number[]';
-        execute() { return [{ n: 2, none: null, text: "hi", mixed: 1, pair: [3, 4], list: [5, 6] }]; }
-    }"#).unwrap();
+    engine
+        .fixture(
+            "s",
+            r#"export default class {
+        static test = 'out n:number text:string mixed:number|string pair:vector2 list:number[]';
+        execute() { return { n: 2, text: "hi", mixed: 1, pair: [3, 4], list: [5, 6] }; }
+    }"#,
+        )
+        .unwrap();
     let mut plan = engine.live(&Graph::default()).unwrap();
     for (ports, expected) in [
         (&[][..], json!([])),
         (&[(2, "text"), (10, "n")], json!(["hi", 2])),
-        (
-            &[(0, "mixed"), (1, "none"), (2, "text")],
-            json!([1, null, "hi"]),
-        ),
+        (&[(0, "mixed"), (1, "n"), (2, "text")], json!([1, 2, "hi"])),
         (&[(0, "pair"), (1, "list")], json!([[3, 4], [5, 6]])),
     ] {
         let wires = ports
@@ -1826,7 +1649,7 @@ async fn a_list_keeps_gaps_and_the_union_of_its_rows() {
         plan.update(&graph).unwrap();
         plan.refresh(&["l".into()]).unwrap();
         assert!(plan.errors().is_empty(), "{:?}", plan.errors());
-        assert_eq!(plan.results()["l"]["value"][0], expected);
+        assert_eq!(plan.results()["l"]["value"], expected);
         if ports.len() == 3 {
             let items = Shape::Union {
                 union: vec![Shape::Number, Shape::String],
@@ -1847,7 +1670,7 @@ fn ports_from_code_keep_their_own_values() {
               gain = 1;
               bias = 1;
               name = "none";
-              execute([given]) { return [{ told: JSON.stringify(given) }]; }
+              execute(given) { return { told: JSON.stringify(given) }; }
             }"#;
     let mut plan = engine.live(&Graph::default()).unwrap();
     for (kind, text, gain, told) in [
@@ -1866,7 +1689,7 @@ fn ports_from_code_keep_their_own_values() {
         g.nodes[0].config.insert("gain".into(), gain);
         plan.update(&g).unwrap();
         plan.refresh(&["n".into()]).unwrap();
-        assert_eq!(plan.results()["n"]["told"][0], told);
+        assert_eq!(plan.results()["n"]["told"], told);
     }
 }
 
@@ -1878,7 +1701,7 @@ fn failed_nodes_keep_their_arguments_and_can_be_reset() {
         constructor(columns = ["a"]) { this.columns = columns; }
         execute() {
             if (!this.columns.length) throw Error("A column needs a name");
-            return [{ count: this.columns.length }];
+            return { count: this.columns.length };
         }
     }"#;
     engine.fixture_at("table", source, None).unwrap();
@@ -1894,7 +1717,7 @@ fn failed_nodes_keep_their_arguments_and_can_be_reset() {
     g.nodes[0].args.clear();
     live.update(&g).unwrap();
     live.refresh(&ids).unwrap();
-    assert_eq!(live.results()["n"]["count"][0], 1);
+    assert_eq!(live.results()["n"]["count"], 1);
     assert!(live.errors().is_empty());
 }
 
@@ -1904,7 +1727,7 @@ fn an_execution_error_marks_the_source_without_replacing_it() {
     let source = r#"export default class {
         code = "ok";
         static test = 'fields code:{"type":"string","language":"javascript"}; in code';
-        execute([{ code }]) { if (code !== "ok") throw { message: "Unknown name", place: [2, 3] }; return [{}]; }
+        execute({ code }) { if (code !== "ok") throw { message: "Unknown name", place: [2, 3] }; return {}; }
     }"#;
     engine.fixture_at("source", source, None).unwrap();
     let mut g = single("source");
@@ -1925,36 +1748,32 @@ fn an_execution_error_marks_the_source_without_replacing_it() {
     }
 }
 
-#[tokio::test]
-async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
+#[test]
+fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
     let mut engine = Engine::new().unwrap();
     engine
         .fixture(
             "source",
             r#"
         export default class {
-          static test = 'out samples:number[] active:boolean';
+          static test = 'out samples:number[]|null active:boolean|null';
           execute() {
             const now = performance.now();
-            if (now === 0) return [{ samples: null, active: null }];
-            return [{ samples: now % 2 ? [now] : null, active: true }];
+            if (now === 0) return { samples: null, active: null };
+            return { samples: now % 2 ? [now] : null, active: true };
           }
       }"#,
         )
-        .unwrap();
-    engine
-        .register("repeat", library_node("repeat"))
-        .await
         .unwrap();
     engine
         .fixture(
             "read",
             r#"
         export default class {
-          static test = 'in x:number[] open:number[] active:boolean; out n:number active:boolean';
-          execute([{ x, open, active }]) {
-            if (open !== null) throw Error("unwired socket");
-            return [{ n: x === null ? -1 : x.length, active }];
+          static test = 'in x:number[]|null open?:number[] active:boolean|null; out n:number active:boolean|null';
+          execute({ x, open, active }) {
+            if (open !== undefined) throw Error("unwired socket");
+            return { n: x === null ? -1 : x.length, active };
           }
       }"#,
         )
@@ -1963,13 +1782,12 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
         "ticks":1000,
         "nodes":{
             "s":{"kind":"source"},
-            "r":{"kind":"repeat","inputs":{"list":"s.samples"}},
-            "n":{"kind":"read","inputs":{"x":"r.repeated","active":"s.active"}}
+            "n":{"kind":"read","inputs":{"x":"s.samples","active":"s.active"}}
         }
     }));
     let expected = [
         json!({"n":-1,"active":null}),
-        json!({"n":2,"active":true}),
+        json!({"n":1,"active":true}),
         json!({"n":-1,"active":true}),
     ];
     assert_eq!(
@@ -1978,13 +1796,12 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
                 .execute("read", &Values::new(), &Values::new())
                 .unwrap()
         ),
-        expected[0]
+        json!({})
     );
     let mut plan = engine.compile(&g).unwrap();
     for value in &expected {
         let results = plan.run().unwrap();
         assert_eq!(&crate::common::row(&results["n"]), value);
-        assert_eq!(results["r"]["repeated"][0].is_null(), value["n"] == -1);
     }
     drop(plan);
     let mut live = engine.live(&g).unwrap();
@@ -2006,7 +1823,7 @@ fn display_tracks_input_reads_and_binds_the_requested_port_before_and_after_exec
           static test = 'out first:number vector:vector2';
           execute() {
             const now = performance.now();
-            return [{first:12,vector:now===1?null:[now,2]}];
+            return {first:12,vector:now===1?undefined:[now,2]};
           }
       }"#,
         )
@@ -2023,7 +1840,7 @@ fn display_tracks_input_reads_and_binds_the_requested_port_before_and_after_exec
             return gp.text([plugged("pos"), given.pos?.[0] ?? "empty"].join("/"))
                 .child(gp.text(given.gain).edit("gain"));
           }
-          execute([{ pos, gain }]) { return [{ scaled: pos?.map(v => v*gain) ?? null }]; }
+          execute({ pos, gain }) { return { scaled: pos.map(v => v*gain) }; }
         }"#,
         )
         .unwrap();
@@ -2063,7 +1880,7 @@ fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         let calls = 0;
         export default class {
           static test = 'out calls:number';
-          execute() { return [{ calls: performance.now() < 0 ? null : ++calls }]; }
+          execute() { return { calls: performance.now() < 0 ? null : ++calls }; }
       }"#,
         )
         .unwrap();
@@ -2073,8 +1890,8 @@ fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
             r#"
         export default class {
           static test = 'in value:number; out echo:number';
-          display() { const {echo} = all().outputs[0] ?? {}; return gp.text(echo); }
-          execute(rows) { return rows.map(({ value }) => ({ echo: value })); }
+          display(_, result) { const {echo} = result ?? {}; return gp.text(echo); }
+          execute({ value }) { return { echo: value }; }
       }"#,
         )
         .unwrap();
@@ -2099,16 +1916,16 @@ fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
 }
 
 #[test]
-fn wire_flow_tracks_null_per_output_even_without_preview_bindings() {
+fn wire_flow_tracks_missing_outputs_even_without_preview_bindings() {
     let mut engine = Engine::new().unwrap();
     engine
         .fixture(
             "values",
             r#"
         export default class {
-            static test = 'out x:number flag:boolean text:string';
+            static test = 'out x:number flag:boolean text:string empty:number[] nothing:null';
             execute() {
-                return [{ x: performance.now() % 2 ? null : 0, flag: false, text: "" }];
+                return { x: performance.now() % 2 ? undefined : 0, flag: false, text: "", empty: [], nothing: null };
             }
         }
     "#,
@@ -2127,7 +1944,7 @@ fn wire_flow_tracks_null_per_output_even_without_preview_bindings() {
             })
         };
         assert_eq!(active("x"), on);
-        assert!(active("flag") && active("text"));
+        assert!(active("flag") && active("text") && active("empty") && active("nothing"));
     }
 }
 
@@ -2140,17 +1957,17 @@ fn wire_samples_count_what_is_large() {
             r#"
         export default class {
           static test = 'out empty:number text:string list:number[] sound:sound';
-          execute() { return [{
-            empty: null, text: "one\ntwo", list: Array.from({length:1000}, (_,i) => i),
+          execute() { return {
+            empty: undefined, text: "one\ntwo", list: Array.from({length:1000}, (_,i) => i),
             sound: {rate:48000, samples:new Float32Array(800)}
-          }]; }
+          }; }
       }"#,
         )
         .unwrap();
     let mut live = engine.live(&single("values")).unwrap();
     live.refresh(&["n".into()]).unwrap();
     for (port, expected) in [
-        ("empty", "Nothing"),
+        ("empty", "Unavailable"),
         ("text", "“one\ntwo”"),
         ("list", "1,000 items"),
         ("sound", "Sound"),
@@ -2177,7 +1994,7 @@ fn display_errors_are_local_and_the_other_cards_keep_updating() {
         export default class {
           static test = 'out unused:number level:number';
           display() { return gp.text(++calls); }
-          execute() { return [{unused:42, level:performance.now()}]; }
+          execute() { return {unused:42, level:performance.now()}; }
       }"#,
         )
         .unwrap();
@@ -2188,7 +2005,7 @@ fn display_errors_are_local_and_the_other_cards_keep_updating() {
         export default class {
           static test = '';
           display() {return gp.text("x").edit("missing")}
-          execute() {return [{}]}
+          execute() {return {}}
       }"#,
         )
         .unwrap();
@@ -2268,11 +2085,11 @@ fn a_box_can_align_both_ports() {
             r#"
         export default class {
           static test = 'in x:vector2; out x:vector2';
-          display() { const {x} = all().outputs[0] ?? {};
+          display(_, result) { const {x} = result ?? {};
             const ends = { input: "x", output: "x", at: 0.25, add: true };
             return gp.text(x).ports(ends);
           }
-          execute() { return [{ x: [1, 2] }]; }
+          execute() { return { x: [1, 2] }; }
       }"#,
         )
         .unwrap();
@@ -2316,7 +2133,7 @@ fn invalid_anchors_only_affect_the_display() {
             export default class {{
               static test = 'in x:number; out x:number';
               display() {{ return gp.row().children([{parts}]); }}
-              execute() {{ return [{{ x: 0 }}]; }}
+              execute() {{ return {{ x: 0 }}; }}
           }}"#
         );
         let mut engine = Engine::new().unwrap();
@@ -2353,11 +2170,11 @@ fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() {
         get output() { return 2; }
         a = 3;
         static test = 'fields a:number; in a; out b:number';
-        execute([{ a }]) { return [{ b: a * 2 }]; }
+        execute({ a }) { return { b: a * 2 }; }
     }"#,
         )
         .unwrap();
-    assert_eq!(engine.execute("own", &empty, &empty).unwrap()["b"][0], 6);
+    assert_eq!(engine.execute("own", &empty, &empty).unwrap()["b"], 6);
     engine
         .fixture(
             "stub",
@@ -2369,7 +2186,7 @@ fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() {
     }"#,
         )
         .unwrap();
-    assert!(engine.execute("stub", &empty, &empty).unwrap()["p"][0].is_null());
+    assert!(engine.execute("stub", &empty, &empty).unwrap().is_empty());
     assert!(engine.metadata("stub").unwrap().icon.starts_with("<svg"));
     for source in [
         "export default class { static test = ''; static meta = { tags: [2] }; }",
@@ -2398,7 +2215,7 @@ async fn a_text_can_have_any_line_break() {
         ))
         .unwrap();
     for _ in 0..3 {
-        assert_eq!(plan.run().unwrap()["n"]["text"][0], text);
+        assert_eq!(plan.run().unwrap()["n"]["text"], text);
     }
 }
 
@@ -2416,7 +2233,7 @@ async fn trig_is_exact_at_quarter_turns_and_tells_that_a_pole_has_no_value() {
         let mut sample = |value: f64| {
             let inputs = Values::from([("angle".into(), json!(value))]);
             let outputs = engine.execute("trig", &config, &inputs);
-            let result = outputs.map(|outputs| outputs["result"][0].as_f64().unwrap());
+            let result = outputs.map(|outputs| outputs["result"].as_f64().unwrap());
             result.map_err(|error| error.to_string())
         };
         assert!((sample(30.).unwrap() - at_thirty).abs() < 1e-12, "{name}");
@@ -2437,7 +2254,10 @@ async fn math_takes_one_or_two_operands_and_tells_why_there_is_no_result() {
         let mut inputs = Values::from([("a".into(), a), ("b".into(), b)]);
         inputs.retain(|_, value| !value.is_null());
         let outputs = engine.execute("math", &config, &inputs);
-        let value = outputs.map_err(|error| error.to_string())?["result"][0].as_f64();
+        let value = outputs
+            .map_err(|error| error.to_string())?
+            .get("result")
+            .and_then(Value::as_f64);
         assert!(value != Some(0.) || value.unwrap().is_sign_positive());
         Ok(value)
     };
@@ -2526,7 +2346,7 @@ async fn math_takes_one_or_two_operands_and_tells_why_there_is_no_result() {
 }
 
 #[test]
-fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack() {
+fn live_exceptions_publish_undefined_on_every_port_and_keep_the_original_stack() {
     let mut engine = Engine::new().unwrap();
     engine
         .fixture(
@@ -2536,7 +2356,7 @@ fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack() {
         function broken(): Both { throw new RangeError("outside bounds"); }
         export default class {
             static test = 'out a:number b:string';
-            execute() { return [broken()]; }
+            execute() { return broken(); }
             display() { throw new Error("also a display error"); }
         }
     "#,
@@ -2547,8 +2367,8 @@ fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack() {
             "reader",
             r#"
         export default class {
-            static test = 'in a:number b:string; out result:boolean';
-            execute(rows) { return rows.map(({ a, b }) => ({ result: a === null && b === null })); }
+            static test = 'in a?:number b?:string; out result:boolean';
+            execute({ a, b }) { return { result: a === undefined && b === undefined }; }
         }
     "#,
         )
@@ -2560,13 +2380,13 @@ fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack() {
     let ids = ["bad".into(), "reader".into()];
     let mut live = engine.live(&g).unwrap();
     live.refresh(&ids).unwrap();
-    assert_eq!(live.results()["reader"]["result"][0], true);
+    assert_eq!(live.results()["reader"]["result"], true);
     assert_eq!(
         serde_json::to_value(&live.results()["bad"]).unwrap(),
-        json!({"a":null,"b":null})
+        json!({})
     );
     let frame = look(&mut live, &ids, Some(&g.connections[0].from));
-    assert_eq!(frame.sample.as_deref(), Some("Nothing"));
+    assert_eq!(frame.sample.as_deref(), Some("Unavailable"));
     assert!(!frame.flowing.contains(&g.connections[0].from));
     assert_eq!(frame.errors.len(), 1);
     let trace = &frame.errors["bad"];
@@ -2594,7 +2414,7 @@ fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
         export default class {
             slow = true;
             static test = 'fields slow:boolean; in slow; out a:number';
-            execute([{ slow }]) { while(slow) {} return [{a:3}]; }
+            execute({ slow }) { while(slow) {} return {a:3}; }
             display({ slow }) { while(slow) Bun.sleepSync(1); return gp.div(); }
         }"#,
         )
@@ -2611,13 +2431,13 @@ fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
         let error = frame.displays.get("bad").map(|face| &face["error"]);
         error.is_some_and(|error| error.to_string().contains("took longer"))
     });
-    assert_eq!(live.results()["ok"]["a"][0], 3);
-    assert!(live.results()["bad"]["a"][0].is_null());
+    assert_eq!(live.results()["ok"]["a"], 3);
+    assert!(!live.results()["bad"].contains_key("a"));
     g.nodes[0].config.insert("slow".into(), json!(false));
     live.update(&g).unwrap();
     live.refresh(&ids).unwrap();
     assert!(live.errors().is_empty());
-    assert_eq!(live.results()["bad"]["a"][0], 3);
+    assert_eq!(live.results()["bad"]["a"], 3);
 }
 
 #[test]
@@ -2630,10 +2450,10 @@ fn execute_receives_null_and_returns_a_named_struct_even_with_one_output() {
         let calls = 0;
         export default class {
             gain = 2;
-            static test = 'fields gain:number; in x:number gain; out point:record(point:number,calls:number)';
-            execute([given]) {
-                const point = given.x === null ? -1 : given.x * given.gain;
-                return [{ point: { point, calls: ++calls } }];
+            static test = 'fields gain:number; in x?:number|null gain; out point:record(point:number,calls:number)';
+            execute(given) {
+                const point = given.x === undefined ? -2 : given.x === null ? -1 : given.x * given.gain;
+                return { point: { point, calls: ++calls } };
             }
         }
     "#,
@@ -2641,7 +2461,7 @@ fn execute_receives_null_and_returns_a_named_struct_even_with_one_output() {
         .unwrap();
     let empty = Values::new();
     for (x, expected) in [
-        (None, json!({"point":-1,"calls":1})),
+        (None, json!({"point":-2,"calls":1})),
         (Some(json!(0)), json!({"point":0,"calls":2})),
         (Some(json!(null)), json!({"point":-1,"calls":3})),
         (Some(json!(3)), json!({"point":6,"calls":4})),
@@ -2651,14 +2471,14 @@ fn execute_receives_null_and_returns_a_named_struct_even_with_one_output() {
             inputs.insert("x".into(), value);
         }
         assert_eq!(
-            engine.execute("scale", &empty, &inputs).unwrap()["point"][0],
+            engine.execute("scale", &empty, &inputs).unwrap()["point"],
             expected
         );
     }
     let mut plan = engine.compile(&single("scale")).unwrap();
     assert_eq!(
-        plan.run().unwrap()["n"]["point"][0],
-        json!({"point":-1,"calls":5})
+        plan.run().unwrap()["n"]["point"],
+        json!({"point":-2,"calls":5})
     );
 }
 
@@ -2673,7 +2493,7 @@ fn authoring_errors_suggest_a_fix_at_the_offending_field() {
         ),
         (
             "type",
-            "static test = 'out x:number'; execute() { return [{ x: 'oops' }]; }",
+            "static test = 'out x:number'; execute() { return { x: 'oops' }; }",
             "outputs.x",
         ),
     ] {
@@ -2701,18 +2521,18 @@ fn counted() -> (Engine, Graph) {
                 die = false;
                 static test = 'fields n:number die:boolean; in n die; out v:number[] runs:number';
                 runs = 0;
-                execute([{ die, n }]) { performance.now();
+                execute({ die, n }) { performance.now();
                     if (die) process.exit(3);
-                    return [{v:Array(n).fill(n), runs:++this.runs}];
+                    return {v:Array(n).fill(n), runs:++this.runs};
                 }
-                display() { const {runs} = all().outputs[0] ?? {}; return gp.text(runs); }
+                display(_, result) { const {runs} = result ?? {}; return gp.text(runs); }
             }"#,
         ),
         (
             "pass",
             r#"export default class {
                 static test = 'in v:number[]; out v:number[]';
-                execute(rows) { performance.now(); return rows; }
+                execute(row) { performance.now(); return row; }
                 display({v}) { return gp.text(JSON.stringify(v)); }
             }"#,
         ),
@@ -2777,7 +2597,7 @@ fn partial_plans_reach_every_presenter_and_survive_a_crash() {
 
 const DOUBLE: &str = "export default class {
     static test = 'in n:number; out n:number';
-    execute(rows) { return rows.map(({ n }) => ({ n: n === null ? null : n * 2 })); }
+    execute({ n }) { return { n: n * 2 }; }
 }";
 
 #[test]
@@ -2786,17 +2606,17 @@ fn uncertain_values_are_checked_where_they_arrive() {
     engine.fixture("double", DOUBLE).unwrap();
     let wrong = "N needs a number, but text arrived.";
     for (i, (value, expected, error)) in [
-        (json!(3), json!([6]), None),
-        (json!("x"), json!([null]), Some(wrong)),
-        (json!([1, 2]), json!([2, 4]), None),
-        (json!(null), json!([null]), None),
+        (json!(3), Some(json!(6)), None),
+        (json!("x"), None, Some(wrong)),
+        (json!([1, 2]), None, Some("needs a number")),
+        (json!(null), None, Some("needs a number")),
     ]
     .into_iter()
     .enumerate()
     {
         let kind = format!("source{i}");
         let source = format!(
-            "export default class {{ static test = 'out x:unknown'; execute() {{ return [{{ x: {value} }}]; }} }}"
+            "export default class {{ static test = 'out x:unknown'; execute() {{ return {{ x: {value} }}; }} }}"
         );
         engine.fixture_at(&kind, &source, None).unwrap();
         let g = graph(json!({"nodes":{
@@ -2805,7 +2625,7 @@ fn uncertain_values_are_checked_where_they_arrive() {
         }}));
         let mut plan = engine.compile(&g).unwrap();
         let result = plan.run().unwrap();
-        assert_eq!(result["d"]["n"], expected, "{value}");
+        assert_eq!(result["d"].get("n"), expected.as_ref(), "{value}");
         let warnings = plan.warned();
         if let Some(message) = error {
             assert!(
@@ -2813,67 +2633,6 @@ fn uncertain_values_are_checked_where_they_arrive() {
                     .iter()
                     .any(|(_, warning)| warning.contains(message)),
                 "{value}: {warnings:?}"
-            );
-        } else {
-            assert!(warnings.is_empty(), "{warnings:?}");
-        }
-    }
-    let strict = r#"{"type":"struct","fields":{"x":{"type":"array","items":{"type":"number"}}}}"#;
-    let values = json!([5, "foo", 7]);
-    let single = json!([[5], null, [7]]);
-    let points = json!([[1, 2], [3, 4]]);
-    let line = json!([points]);
-    let mixed = json!([5, "foo", "bar", true, 7]);
-    let numbers = json!([5, null, null, 1, 7]);
-    let list = json!([[3, 5]]);
-    let items = json!([3, 5]);
-    let records = json!([{"x":[2,3]}, {"x":[2,null]}]);
-    let kept = json!([{"x":[2,3]}, null]);
-    let gaps = "record(x:number[])";
-    for (i, (source, input, values, expected)) in [
-        ("unknown", "number", &mixed, &numbers),
-        ("unknown", "unknown", &list, &items),
-        ("number|number[]", "unknown", &list, &items),
-        ("unknown", "T", &list, &list),
-        ("unknown", "unknown[]", &list, &list),
-        ("unknown", "vector2", &list, &list),
-        ("unknown", "number[]", &values, &single),
-        ("number|string", "number[]", &values, &single),
-        ("vector2|vector3", "vector2[]", &points, &line),
-        (gaps, strict, &records, &kept),
-        ("unknown", strict, &records, &kept),
-        (gaps, gaps, &records, &records),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let from = format!("batch{i}");
-        let to = format!("receive{i}");
-        let batch = format!(
-            "export default class {{ static test = 'out x:{source}'; execute() {{ return {values}.map(x => ({{x}})); }} }}"
-        );
-        let receive = format!(
-            "export default class {{ static test = 'in x:{input}; out x:unknown'; execute(rows) {{ return rows; }} }}"
-        );
-        engine.fixture_at(&from, &batch, None).unwrap();
-        engine.fixture_at(&to, &receive, None).unwrap();
-        let g = graph(json!({"nodes":{
-            "s":{"kind":from},
-            "d":{"kind":to,"inputs":{"x":"s.x"}}
-        }}));
-        let mut plan = engine.compile(&g).unwrap();
-        let result = plan.run().unwrap();
-        let warnings = plan.warned();
-        assert_eq!(
-            &result["d"]["x"], expected,
-            "{source} to {input}: {warnings:?}"
-        );
-        if expected.get(1).is_some_and(Value::is_null) {
-            assert!(
-                warnings
-                    .iter()
-                    .any(|(_, warning)| warning.starts_with("Row 2:")),
-                "{warnings:?}"
             );
         } else {
             assert!(warnings.is_empty(), "{warnings:?}");
@@ -2923,7 +2682,7 @@ fn class_keeps_memory_until_its_arguments_change() {
               static test = 'args start:number; fields amount:number; in amount; out total:number';
               constructor(start = 0) { this.start = this.n = start }
               amount = 1;
-              execute(given) { return given.map(({amount}) => ({ total: this.n += amount })) }
+              execute({amount}) { return { total: this.n += amount }; }
               display() { return gp.text(String(this.n)) }
             }"#,
         )
@@ -2939,7 +2698,7 @@ fn class_keeps_memory_until_its_arguments_change() {
         live.update(&g).unwrap();
         live.refresh(&["n".into()]).unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        assert_eq!(live.results()["n"]["total"], json!([total]));
+        assert_eq!(live.results()["n"]["total"], json!(total));
         let frame =
             live.prepare_preview(&["n".into()], None, false)(&mut gemma::Presenter::default())
                 .unwrap();
@@ -2973,34 +2732,6 @@ fn a_circle_that_adds_a_list_at_each_step_names_the_node() {
 }
 
 #[test]
-fn class_pairs_columns_after_expanding_and_collecting_arrays() {
-    let mut engine = Engine::new().unwrap();
-    engine.fixture(
-        "batch",
-        r#"export default class {
-            static test = 'in item:number other:number together:number[]; out items:number[] value:number seen:number[]';
-            execute(rows) {
-                if (rows[0].together === null) return [[2, 4], [], null, [8]].map((items, i) =>
-                    ({ items, value: i, seen: [] }));
-                return rows.map(({item, other, together}) => ({items: [item, other], value: 0, seen: together}));
-            }
-        }"#,
-    ).unwrap();
-    let graph = graph(json!({"nodes": {
-        "a":{"kind":"batch"},
-        "b":{"kind":"batch","inputs":{"item":"a.items","other":"a.value","together":"a.value"}}
-    }}));
-    let mut live = engine.live(&graph).unwrap();
-    live.refresh(&["b".into()]).unwrap();
-    assert!(live.errors().is_empty(), "{:?}", live.errors());
-    assert_eq!(
-        live.results()["b"]["items"],
-        json!([[2, 0], [4, 1], [null, 2], [8, 3]])
-    );
-    assert_eq!(live.results()["b"]["seen"][0], json!([0, 1, 2, 3]));
-}
-
-#[test]
 fn edited_fields_keep_memory_and_stay_out_of_the_inputs() {
     let mut engine = Engine::new().unwrap();
     engine
@@ -3011,9 +2742,9 @@ fn edited_fields_keep_memory_and_stay_out_of_the_inputs() {
         side = "left";
         amounts = [2];
         total = 0;
-        execute([row]) {
+        execute(row) {
             if (Object.keys(row).join() !== "x" || "absent" in this) throw "Unexpected field";
-            return [{ side: this.side, total: this.total += this.amounts[0], missing: this.n === undefined }];
+            return { side: this.side, total: this.total += this.amounts[0], missing: this.n === undefined };
         }
     }"#,
         )
@@ -3039,11 +2770,11 @@ fn edited_fields_keep_memory_and_stay_out_of_the_inputs() {
         assert_eq!(spec.refused.len(), if total == 12 { 2 } else { 0 });
         live.refresh(&["n".into()]).unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        assert_eq!(live.results()["n"]["side"], json!([side]));
-        assert_eq!(live.results()["n"]["total"], json!([total]));
+        assert_eq!(live.results()["n"]["side"], json!(side));
+        assert_eq!(live.results()["n"]["total"], json!(total));
         assert_eq!(
             live.results()["n"]["missing"],
-            json!([!graph.nodes[0].config.contains_key("n")])
+            json!(!graph.nodes[0].config.contains_key("n"))
         );
     }
 }
@@ -3057,24 +2788,24 @@ fn a_growing_input_uses_its_initial_list_until_the_project_names_rows() {
             r#"export default class {
         static test = 'fields layer:number[]; in layer*:number; out result:number[]';
         layer = [1,2,3];
-        execute([{ layer }]) { return [{result:layer}]; }
+        execute({ layer }) { return {result:layer}; }
     }"#,
         )
         .unwrap();
     let mut graph = single("layers");
     let mut result =
         |graph: &Graph| engine.compile(graph).unwrap().run().unwrap()["n"]["result"].clone();
-    assert_eq!(result(&graph), json!([[1, 2, 3]]));
+    assert_eq!(result(&graph), json!([1, 2, 3]));
     graph.nodes[0].config.insert("layer1".into(), json!(5));
-    assert_eq!(result(&graph), json!([[5]]));
+    assert_eq!(result(&graph), json!([5]));
     graph.nodes[0].open.insert("layer2".into());
-    assert_eq!(result(&graph), json!([[5, 3]]));
+    assert_eq!(result(&graph), json!([5, 3]));
     let mut live = engine.live(&graph).unwrap();
     live.step().unwrap();
     graph.nodes[0].config.insert("layer1".into(), json!(7));
     live.update(&graph).unwrap();
     live.refresh(&["n".into()]).unwrap();
-    assert_eq!(live.results()["n"]["result"], json!([[7, 3]]));
+    assert_eq!(live.results()["n"]["result"], json!([7, 3]));
 }
 
 #[test]
@@ -3086,10 +2817,10 @@ fn class_keeps_the_current_field_under_a_cable_and_resets_to_the_initial_value()
             r#"export default class {
         x = 4;
         static test = 'fields x:number(,10); in x; out value:number field:number';
-        execute([{x}]) {
+        execute({x}) {
             const field = this.x;
             if (x === 4) this.x = 7;
-            return [{value: x, field}];
+            return {value: x, field};
         }
     }"#,
         )
@@ -3103,8 +2834,8 @@ fn class_keeps_the_current_field_under_a_cable_and_resets_to_the_initial_value()
         live.update(&g).unwrap();
         live.step().unwrap();
         live.refresh(&["n".into()]).unwrap();
-        assert_eq!(live.results()["n"]["value"], json!([value]));
-        assert_eq!(live.results()["n"]["field"], json!([field]));
+        assert_eq!(live.results()["n"]["value"], json!(value));
+        assert_eq!(live.results()["n"]["field"], json!(field));
         if g.connections.is_empty() {
             g.nodes[0].config.clear();
         }
@@ -3119,13 +2850,13 @@ fn class_observes_an_empty_input_growing_inside_a_row() {
         .fixture(
             "rows",
             r#"export default class {
-        static test = 'in x?:number; out items:number[] count:number';
-        execute(rows) {
-            if (!rows.length || rows[0].x !== undefined) return [{items: [], count: rows.length}];
+        static test = 'in x?:number[]; out items:number[] count:number';
+        execute({x}) {
+            if (x !== undefined) return {items: [], count: x.length};
             delta();
             const items = this.started ? [1,2,3] : [];
             this.started = true;
-            return [{items, count: 0}];
+            return {items, count: 0};
         }
     }"#,
         )
@@ -3139,6 +2870,42 @@ fn class_observes_an_empty_input_growing_inside_a_row() {
         let time = Duration::from_millis(ms);
         live.advance_to(time, 1).unwrap();
         live.refresh_at(&["n".into()], time).unwrap();
-        assert_eq!(live.results()["n"]["count"], json!([count]));
+        assert_eq!(live.results()["n"]["count"], json!(count));
     }
+}
+
+#[test]
+fn each_slot_call_keeps_its_own_inputs_and_results() {
+    let mut engine = Engine::new().unwrap();
+    let source = r#"export default class {
+        static test = 'in x?:number; out y:number';
+        answer = { y: 0 };
+        execute(row) {
+            if (this.step) {
+                const first = this.step.execute({ x: 3 });
+                const second = this.step.execute({ x: 7 });
+                return { y: first.y * 100 + second.y };
+            }
+            this.answer.y = (this.previous?.x ?? 0) * 10 + row.x;
+            this.previous = row;
+            return this.answer;
+        }
+    }"#;
+    let mut signature = crate::fixture::signature(source).unwrap();
+    signature.slots = serde_json::from_value(json!({"step":{
+        "rack":false, "inputs":{"ports":signature.inputs}, "outputs":{"ports":signature.outputs}
+    }}))
+    .unwrap();
+    engine
+        .register_signed_at("pair", source, None, Some(&signature))
+        .unwrap();
+    let g = graph(json!({"nodes":{
+        "outer":{"kind":"pair","slots":{"step":{"node":"inner","inputs":{"x":"x"},"outputs":{"y":"y"}}}},
+        "inner":{"kind":"pair"}
+    }}));
+    let mut live = engine.live(&g).unwrap();
+    live.step().unwrap();
+    live.refresh(&["outer".into(), "inner".into()]).unwrap();
+    assert_eq!(live.results()["outer"]["y"], 337);
+    assert_eq!(live.results()["inner"]["y"], 37);
 }

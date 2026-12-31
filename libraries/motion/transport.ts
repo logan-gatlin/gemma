@@ -1,6 +1,6 @@
 import { rises, runKey } from "@gemma/core/internal.ts";
 
-type Given = { readonly start?: boolean | null; readonly reset?: boolean | null };
+type Given = { readonly start?: boolean; readonly reset?: boolean };
 
 export class Button {
   down = false;
@@ -17,7 +17,7 @@ export class Button {
     this.down = held;
   }
 
-  key(port: "start" | "reset", on: boolean | null | undefined, width: number) {
+  key(port: "start" | "reset", on: boolean | undefined, width: number) {
     return runKey(port, this.down || !!on, width, held => this.press(held)).ports({ input: port });
   }
 }
@@ -25,16 +25,12 @@ export class Button {
 export class Transport {
   start = new Button();
   reset = new Button();
-  before: (boolean | null | undefined)[] = [];
+  private before?: boolean;
 
-  read(count: number) {
-    const start = this.start.read(), reset = this.reset.read() || this.reset.down;
-    this.before.length = count;
-    return (given: Given, index: number) => {
-      const pressed = start || rises(given, { start: this.before[index] }, "start");
-      this.before[index] = given.start;
-      return { held: this.start.down || given.start, pressed, reset: reset || given.reset };
-    };
+  read(given: Given) {
+    const pressed = this.start.read() || rises(given, { start: this.before }, "start");
+    this.before = given.start;
+    return { held: this.start.down || given.start, pressed, reset: this.reset.read() || this.reset.down || given.reset };
   }
 
   display(given: Given, width: number) {

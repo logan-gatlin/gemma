@@ -1,11 +1,12 @@
 {
-  "args": { "id": { "kind": { "type": "string", "nullable": true }, "optional": true, "initialized": true } },
+  "slots": {},
+  "args": { "id": { "kind": { "type": "string" }, "optional": true, "initialized": true } },
   "fields": { "count": { "kind": { "type": "number", "min": 1.0, "step": 1.0 }, "initialized": true } },
   "inputs": {
-    "list": { "kind": { "type": "array", "items": { "type": "variable", "id": 0, "nullable": true }, "nullable": true }, "help": "Items to repeat." },
-    "count": { "kind": { "type": "number", "nullable": true }, "field": "count", "label": "Copies" }
+    "list": { "kind": { "type": "array", "items": { "type": "variable", "id": 0 } }, "absent": true, "help": "Items to repeat." },
+    "count": { "kind": { "type": "number" }, "field": "count", "label": "Copies" }
   },
-  "outputs": { "result": { "kind": { "type": "array", "items": { "type": "variable", "id": 0, "nullable": true } } } },
+  "outputs": { "result": { "kind": { "type": "array", "items": { "type": "variable", "id": 0 } } } },
   "execute": "sync",
   "variables": [{ "name": "T", "bound": { "type": "number" } }]
 }

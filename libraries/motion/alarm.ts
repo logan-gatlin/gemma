@@ -1,4 +1,4 @@
-import { all, type Seconds } from "@gemma/core";
+import type { Seconds } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { countdown } from "./alarm-face.ts";
 import { internal } from "@gemma/core/internal.ts";
@@ -8,18 +8,18 @@ const swing = 0.3, near = 1e-9;
 
 type Row = {
   /** How long it counts down, in seconds. */
-  duration: Seconds<0> | null;
+  duration: Seconds<0>;
   /** Starts a run when this turns on, and repeats it while it stays on. */
-  start?: boolean | null;
+  start?: boolean;
   /** Stops the run and sets it back while this is on. */
-  reset?: boolean | null;
+  reset?: boolean;
 };
 
 type Result = {
   /** On from the end until it starts again or is reset. */
-  ringing: boolean | null;
+  ringing: boolean;
   /** The seconds left until it rings. */
-  remaining: number | null;
+  remaining: number | undefined;
 };
 
 export default class Alarm {
@@ -36,40 +36,42 @@ export default class Alarm {
   keys = new Transport();
   start?: boolean;
   reset?: boolean;
-  private alarms: { due: number | null; rang: number | null; rings: boolean }[] = [];
+  private due?: number;
+  private rang?: number;
+  private rings = false;
   duration: Seconds<0> = 1;
 
-  execute(given: readonly Row[]): Result[] {
-    const read = this.keys.read(given.length);
-    this.alarms.length = given.length;
-    return given.map((row, i) => {
-      const { held, pressed, reset } = read(row, i), { duration } = row;
-      let { due = null, rang = null } = this.alarms[i] ?? {};
-      if (reset) {
-        this.alarms[i] = { due: null, rang: null, rings: false };
-        return { ringing: false, remaining: null };
-      }
-      const starts = duration !== null && (pressed || held), now = starts || due !== null ? performance.now() / 1000 : 0;
-      const expired = due !== null && due <= now + near ? due : null;
-      if (starts && (pressed || due === null)) {
-        due = duration ? now + duration : null;
-        rang = expired !== null || !duration ? now : null;
-      } else if (expired !== null) {
-        rang = now;
-        if (held && duration) {
-          const late = (now - expired) % duration;
-          due = now + duration - (late >= duration - near ? 0 : late);
-        } else due = null;
-      }
-      this.alarms[i] = { due, rang, rings: rang !== null && (due === null || now - rang < swing - near) };
-      return {
-        ringing: rang !== null && (due === null || rang === now), remaining: due !== null ? due - now : rang === null ? null : 0,
-      };
-    });
+  execute(row: Row): Result {
+    const { held, pressed, reset } = this.keys.read(row), { duration } = row;
+    let { due, rang } = this;
+    if (reset) {
+      this.due = this.rang = undefined;
+      this.rings = false;
+      return { ringing: false, remaining: undefined };
+    }
+    const starts = pressed || held, now = starts || due !== undefined ? performance.now() / 1000 : 0;
+    const expired = due !== undefined && due <= now + near ? due : undefined;
+    if (starts && (pressed || due === undefined)) {
+      due = duration ? now + duration : undefined;
+      rang = expired !== undefined || !duration ? now : undefined;
+    } else if (expired !== undefined) {
+      rang = now;
+      if (held && duration) {
+        const late = (now - expired) % duration;
+        due = now + duration - (late >= duration - near ? 0 : late);
+      } else due = undefined;
+    }
+    this.due = due;
+    this.rang = rang;
+    this.rings = rang !== undefined && (due === undefined || now - rang < swing - near);
+    return {
+      ringing: rang !== undefined && (due === undefined || rang === now),
+      remaining: due !== undefined ? due - now : rang === undefined ? undefined : 0,
+    };
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Alarm>(), { remaining = null, ringing = null } = outputs[index] ?? {};
-    return plate(countdown(remaining, ringing, this.alarms[index]?.rings), field("duration"), ...this.keys.display(given, 248));
+  display(given: Partial<Row>, output?: Result) {
+    const { remaining = null, ringing = null } = output ?? {};
+    return plate(countdown(remaining, ringing, this.rings), field("duration"), ...this.keys.display(given, 248));
   }
 }

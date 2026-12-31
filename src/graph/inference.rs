@@ -1,3 +1,6 @@
+mod native;
+mod slots;
+
 use super::{Descriptor, GraphError, Group, InputShapes, Step};
 use crate::{
     Interface, Interfaces, Ports, RECEIVER, Shape, TRANSMITTER, Values,
@@ -20,7 +23,7 @@ impl Binding {
             for (i, member) in union.iter().enumerate() {
                 self.add(member, written.and_then(|v| v.get("union")?.get(i)));
             }
-        } else if *kind != Shape::NULL && !self.members.iter().any(|(k, _)| k == kind) {
+        } else if !self.members.iter().any(|(k, _)| k == kind) {
             self.members.push((
                 kind.clone(),
                 written.cloned().unwrap_or_else(|| json!(kind)),
@@ -39,11 +42,33 @@ impl Binding {
     }
 }
 
+fn include(kind: &mut Value, extra: Shape) {
+    let member = json!(extra);
+    if let Some(members) = kind.get_mut("union").and_then(Value::as_array_mut) {
+        if !members.contains(&member) {
+            members.push(member);
+        }
+    } else if *kind != member && kind["type"] != "any" {
+        *kind = json!({"type":"union","union":[kind,member]});
+    }
+}
+
+fn output(port: &Declaration, bindings: &[Binding]) -> (Shape, Value) {
+    project(&port.kind, bindings)
+}
+
 fn project(kind: &ValueType, bindings: &[Binding]) -> (Shape, Value) {
     fn visit(kind: &mut Value, bindings: &[Binding]) {
+        let nullable =
+            kind.as_object_mut().and_then(|obj| obj.remove("nullable")) == Some(Value::Bool(true));
+        resolve(kind, bindings);
+        if nullable {
+            include(kind, Shape::NULL);
+        }
+    }
+    fn resolve(kind: &mut Value, bindings: &[Binding]) {
         if kind["type"] == "conditional" {
             let id = kind["id"].as_u64().unwrap() as usize;
-            let nullable = kind["nullable"] == true;
             let mut target = kind["extends"].take();
             visit(&mut target, bindings);
             let target: Shape = serde_json::from_value(target).unwrap();
@@ -52,11 +77,7 @@ fn project(kind: &ValueType, bindings: &[Binding]) -> (Shape, Value) {
                 let mut part = kind[branch].clone();
                 visit(&mut part, bindings);
                 let shape = serde_json::from_value(part.clone()).unwrap();
-                if shape == Shape::NULL {
-                    result.members.push((shape, part));
-                } else {
-                    result.add(&shape, Some(&part));
-                }
+                result.add(&shape, Some(&part));
             };
             let members = bindings.get(id).map_or(&[][..], |b| b.members.as_slice());
             if members.is_empty() {
@@ -65,34 +86,38 @@ fn project(kind: &ValueType, bindings: &[Binding]) -> (Shape, Value) {
             } else {
                 let mut narrowed = bindings.to_vec();
                 for (actual, written) in members {
+                    if *actual == Shape::Boolean {
+                        let [off, on] = [false, true].map(|value| Shape::Literal {
+                            literal: crate::Literal::Boolean(value),
+                        });
+                        if off.extends(&target) != on.extends(&target) {
+                            for part in [on, off] {
+                                let branch = if part.extends(&target) { "yes" } else { "no" };
+                                narrowed[id].members = vec![(part.clone(), json!(part))];
+                                choose(branch, &narrowed);
+                            }
+                            continue;
+                        }
+                    }
                     narrowed[id].members = vec![(actual.clone(), written.clone())];
-                    if actual.is_open() {
+                    let extends = actual.extends(&target);
+                    if extends || actual.may_extend(&target) {
                         choose("yes", &narrowed);
+                    }
+                    if !extends {
                         choose("no", &narrowed);
-                    } else {
-                        choose(
-                            if actual.extends(&target) { "yes" } else { "no" },
-                            &narrowed,
-                        );
                     }
                 }
             }
             *kind = result.written().unwrap_or_else(|| json!(Shape::Any));
-            if nullable {
-                kind["nullable"] = true.into();
-            }
             return;
         }
         if kind["type"] == "variable" {
             let id = kind["id"].as_u64().unwrap() as usize;
-            let nullable = kind["nullable"] == true;
             *kind = bindings
                 .get(id)
                 .and_then(Binding::written)
                 .unwrap_or_else(|| json!(Shape::Any));
-            if nullable {
-                kind["nullable"] = true.into();
-            }
         }
         let ty = kind["type"].as_str().unwrap_or_default();
         match ty {
@@ -108,10 +133,16 @@ fn project(kind: &ValueType, bindings: &[Binding]) -> (Shape, Value) {
             "choice" => kind["type"] = "union".into(),
             _ => {}
         }
-        for key in ["items", "optional", "index"] {
+        for key in ["items", "optional", "index", "body"] {
             if let Some(part) = kind.get_mut(key) {
                 visit(part, bindings);
             }
+        }
+        if let Some(parts) = kind.get_mut("parts").and_then(Value::as_array_mut) {
+            for part in parts {
+                visit(part, bindings);
+            }
+            native::expand(kind);
         }
         for key in ["fields", "mesh"] {
             if let Some(fields) = kind.get_mut(key).and_then(Value::as_object_mut) {
@@ -125,16 +156,9 @@ fn project(kind: &ValueType, bindings: &[Binding]) -> (Shape, Value) {
             for member in members {
                 visit(member, bindings);
                 let shape = serde_json::from_value(member.clone()).unwrap();
-                if shape == Shape::NULL {
-                    union.members.push((shape, member.clone()));
-                } else {
-                    union.add(&shape, Some(member));
-                }
+                union.add(&shape, Some(member));
             }
-            if let Some(mut value) = union.written() {
-                if kind["nullable"] == true {
-                    value["nullable"] = true.into();
-                }
+            if let Some(value) = union.written() {
                 *kind = value;
             }
         }
@@ -144,19 +168,17 @@ fn project(kind: &ValueType, bindings: &[Binding]) -> (Shape, Value) {
     (serde_json::from_value(value.clone()).unwrap(), value)
 }
 
-fn variables(kind: &ValueType, found: &mut BTreeSet<usize>) {
+fn variables(kind: &ValueType, found: &mut impl FnMut(usize, bool)) {
     use TypeForm::*;
     match &kind.form {
-        Variable { id } => {
-            found.insert(*id);
-        }
+        Variable { id } => found(*id, false),
         Conditional {
             id,
             extends,
             yes,
             no,
         } => {
-            found.insert(*id);
+            found(*id, true);
             for part in [extends, yes, no] {
                 variables(part, found);
             }
@@ -165,7 +187,13 @@ fn variables(kind: &ValueType, found: &mut BTreeSet<usize>) {
         | Vector { items, .. }
         | Color { items, .. }
         | Points { items, .. }
+        | Recursive { body: items, .. }
         | Optional { optional: items } => variables(items, found),
+        Typed { parts, .. }
+        | Set { parts, .. }
+        | Map { parts, .. }
+        | Tuple { parts, .. }
+        | Template { parts, .. } => parts.iter().for_each(|item| variables(item, found)),
         Union { union } | Choice { union } => union.iter().for_each(|item| variables(item, found)),
         Record { fields, index } | Transform { fields, index } => {
             for item in fields.values().chain(index.as_deref()) {
@@ -181,7 +209,9 @@ fn variables(kind: &ValueType, found: &mut BTreeSet<usize>) {
 
 fn ids(kind: &ValueType) -> BTreeSet<usize> {
     let mut ids = BTreeSet::new();
-    variables(kind, &mut ids);
+    variables(kind, &mut |id, _| {
+        ids.insert(id);
+    });
     ids
 }
 
@@ -208,11 +238,44 @@ impl NodeSignature {
     }
 }
 
+fn local_type(kind: &ValueType, value: &Value, bounds: &[Binding]) -> (Shape, Value) {
+    let (shape, written) = project(kind, bounds);
+    if !matches!(shape, Shape::Union { .. } | Shape::Any) {
+        return (shape, written);
+    }
+    if !value.is_array() && !value.is_object() {
+        let literal = serde_json::from_value(value.clone()).unwrap();
+        let actual = Shape::Literal { literal };
+        return (actual.clone(), json!(actual));
+    }
+    if let Shape::Union { union } = &shape {
+        let mut choices = union.iter().enumerate().filter(|(_, part)| match part {
+            Shape::Record { fields, .. } => {
+                value.is_object()
+                    && fields.iter().all(|(key, part)| {
+                        matches!(part, Shape::Optional { .. }) || value.get(key).is_some()
+                    })
+            }
+            _ => part.list().is_some_and(|(length, _)| {
+                value
+                    .as_array()
+                    .is_some_and(|items| length.is_none_or(|n| n as usize == items.len()))
+            }),
+        });
+        if let Some((i, part)) = choices.next()
+            && choices.next().is_none()
+        {
+            return (part.clone(), written["union"][i].clone());
+        }
+    }
+    (shape, written)
+}
+
 fn matched_depth(pattern: &ValueType, actual: &Shape) -> Option<usize> {
     match &pattern.form {
         TypeForm::Variable { .. } => Some(0),
         TypeForm::Array { items, .. } | TypeForm::Points { items, .. } => {
-            Some(1 + matched_depth(items, actual.item()?)?)
+            Some(1 + matched_depth(items, actual.list()?.1)?)
         }
         _ => Some(1),
     }
@@ -226,8 +289,24 @@ fn infer(
     bindings: &mut [Binding],
 ) {
     use TypeForm::*;
-    if *actual == Shape::NULL {
+    if *actual == Shape::NULL && pattern.nullable {
         return;
+    }
+    if let Recursive { body, .. } = &pattern.form {
+        return infer(body, actual, written, bounds, bindings);
+    }
+    if matches!(actual, Shape::Recursive { .. })
+        && !matches!(pattern.form, Variable { .. } | Reference { .. })
+    {
+        let expanded = native::unfold(&json!(actual));
+        let value = written.map(native::unfold);
+        return infer(
+            pattern,
+            &serde_json::from_value(expanded).unwrap(),
+            value.as_ref(),
+            bounds,
+            bindings,
+        );
     }
     if let Shape::Union { union } = actual {
         for (i, member) in union.iter().enumerate() {
@@ -262,7 +341,7 @@ fn infer(
                     crate::Literal::Boolean(_) => Shape::Boolean,
                     crate::Literal::Number(_) => Shape::Number,
                     crate::Literal::String(_) => Shape::String,
-                    crate::Literal::Null => return,
+                    crate::Literal::Null => Shape::NULL,
                 };
                 if accepts(&wide) {
                     binding.add(&wide, None);
@@ -271,6 +350,9 @@ fn infer(
             }
             binding.add(actual, written);
         }
+        Typed { .. } | Set { .. } | Map { .. } | Tuple { .. } | Template { .. } => {
+            native::arguments(pattern, actual, written, bounds, bindings);
+        }
         Optional { optional } => match actual {
             Shape::Optional { optional: value } => {
                 infer(optional, value, child("optional"), bounds, bindings)
@@ -278,7 +360,23 @@ fn infer(
             _ => infer(optional, actual, written, bounds, bindings),
         },
         Array { items, .. } | Vector { items, .. } | Color { items, .. } | Points { items, .. } => {
-            if let Some((_, inner)) = actual.list() {
+            if let Shape::Tuple { parts, .. } = actual {
+                for (i, part) in parts.iter().enumerate() {
+                    let source = child("parts").and_then(|v| v.get(i));
+                    if let Shape::Optional { optional } = part {
+                        infer(
+                            items,
+                            optional,
+                            source.and_then(|v| v.get("optional")),
+                            bounds,
+                            bindings,
+                        );
+                        infer(items, &Shape::Undefined, None, bounds, bindings);
+                    } else {
+                        infer(items, part, source, bounds, bindings);
+                    }
+                }
+            } else if let Some((_, inner)) = actual.list() {
                 infer(items, inner, child("items"), bounds, bindings);
             }
         }
@@ -319,7 +417,7 @@ fn infer(
             }
         }
         Choice { union } | Union { union } => {
-            let mut best = (false, false, None);
+            let mut best = (false, false, false, None);
             let mut matches = Vec::new();
             for part in union {
                 let projected = project(part, bounds).0;
@@ -327,10 +425,12 @@ fn infer(
                     continue;
                 }
                 let concrete = ids(part).is_empty();
+                let depth = matched_depth(part, actual);
                 let rank = (
-                    actual.extends(&projected),
+                    !concrete && depth.is_some_and(|n| n > 0),
+                    actual.fits_pattern(&projected),
                     concrete,
-                    matched_depth(part, actual),
+                    depth,
                 );
                 if rank > best {
                     matches.clear();
@@ -362,13 +462,7 @@ impl Interface {
 
     pub(crate) fn declared(&mut self, step: &Step, signature: Arc<NodeSignature>) {
         self.signature = signature;
-        for key in self.inputs.keys() {
-            if let Some(port) = self.declaration(true, key)
-                && !ids(&port.kind).is_empty()
-            {
-                self.deciding.insert(key.clone());
-            }
-        }
+        self.declare_slots(step);
         if step.node.kind == TRANSMITTER
             && let Some(air) = &step.air
         {
@@ -385,12 +479,11 @@ impl Interface {
     pub(crate) fn suggest(&mut self) {
         for (key, group) in &self.output_groups {
             if group.members.is_empty() {
-                self.outputs
-                    .insert(format!("{key}0"), Shape::array(group.shape.clone(), None));
+                self.outputs.insert(format!("{key}0"), group.shape.clone());
             }
         }
         if !self.signature.variables.is_empty() {
-            self.specialize(&self.signature.bounds(), true);
+            self.specialize(&self.signature.bounds());
         }
     }
 
@@ -404,14 +497,10 @@ impl Interface {
             .inputs
             .get(key)
             .or_else(|| self.groups.get(key).map(|group| &group.shape))?;
-        let given = given.among(expected);
-        if !expected.takes(&given) {
+        if !expected.takes(given) {
             return None;
         }
-        let mut row = expected.arrive(&given);
-        if expected.wraps(&row) {
-            row = row.wrapped();
-        }
+        let mut row = expected.arrive(given);
         expected.fill_colors(&mut row);
         let mut bindings = self.bindings(
             &Ports::from([(key.into(), row)]),
@@ -425,7 +514,8 @@ impl Interface {
                 *variable = bound;
             }
         }
-        spec.specialize(&bindings, false);
+        spec.specialize_inputs(&bindings);
+        spec.specialize(&bindings);
         Some(spec)
     }
 
@@ -438,7 +528,32 @@ impl Interface {
         let signature = &self.signature;
         let bounds = signature.bounds();
         let mut bindings = vec![Binding::default(); bounds.len()];
-        let mut defaults = vec![Binding::default(); bounds.len()];
+        for (key, port) in &signature.inputs {
+            if let Some(id) = port.several.and_then(|s| s.id)
+                && let Some(group) = self.groups.get(key)
+            {
+                let count = group.members.len();
+                let tuple = if group.shape == Shape::Number && count > 0 {
+                    Shape::vector(Some(count as u32), None)
+                } else {
+                    Shape::Tuple {
+                        parts: vec![group.shape.clone(); count],
+                        rest: None,
+                        readonly: true,
+                    }
+                };
+                bindings[id].add(&tuple, None);
+            }
+        }
+        for (key, field) in &signature.fields {
+            if !signature.inputs.contains_key(key)
+                && !ids(&field.kind).is_empty()
+                && let Some(value) = self.config.get(key)
+            {
+                let (actual, written) = local_type(&field.kind, value, &bounds);
+                infer(&field.kind, &actual, Some(&written), &bounds, &mut bindings);
+            }
+        }
         let locals = self
             .inputs
             .keys()
@@ -451,40 +566,70 @@ impl Interface {
                 continue;
             }
             if let Some(given) = arrivals.get(key) {
-                infer(&port.kind, given, written.get(key), &bounds, &mut bindings);
-            } else if let Some(field) = port
-                .field
-                .as_ref()
-                .and_then(|field| signature.fields.get(field))
-                && (field.initialized || self.holds(key))
-            {
-                let kind = match &field.kind.form {
+                if let Shape::Union { union } = given {
+                    for (i, part) in union.iter().enumerate() {
+                        if *part != Shape::Undefined {
+                            infer(
+                                &port.kind,
+                                part,
+                                written.get(key).and_then(|v| v.get("union")?.get(i)),
+                                &bounds,
+                                &mut bindings,
+                            );
+                        }
+                    }
+                } else if *given != Shape::Undefined {
+                    infer(&port.kind, given, written.get(key), &bounds, &mut bindings);
+                }
+            } else if let Some(value) = self.locals.get(key) {
+                let field = port
+                    .field
+                    .as_ref()
+                    .and_then(|key| signature.fields.get(key));
+                let kind = field.map_or(&port.kind, |field| match &field.kind.form {
                     TypeForm::Array { items, .. } if port.several.is_some() => items,
                     _ => &field.kind,
-                };
-                let (local, value) = project(kind, &[]);
-                let into = if self.locals.get(key) == Some(&Value::Null) {
-                    &mut defaults
-                } else {
-                    &mut bindings
-                };
-                infer(&port.kind, &local, Some(&value), &bounds, into);
+                });
+                let (local, written) = local_type(kind, value, &bounds);
+                infer(&port.kind, &local, Some(&written), &bounds, &mut bindings);
             }
         }
-        for (binding, local) in bindings.iter_mut().zip(defaults) {
-            if binding.members.is_empty() {
-                *binding = local;
+        for (id, var) in signature.variables.iter().enumerate() {
+            if bindings[id].members.is_empty()
+                && let Some(fallback) = &var.fallback
+            {
+                let (kind, written) = project(fallback, &bindings);
+                bindings[id].add(&kind, Some(&written));
             }
         }
         bindings
     }
 
-    fn specialize(&mut self, bindings: &[Binding], batch: bool) -> BTreeSet<String> {
+    fn specialize_inputs(&mut self, bindings: &[Binding]) {
+        for (key, port) in &self.signature.inputs {
+            let mut conditional = false;
+            variables(&port.kind, &mut |_, test| conditional |= test);
+            if !conditional {
+                continue;
+            }
+            let shape = project(&port.kind, bindings).0;
+            if let Some(group) = self.groups.get_mut(key) {
+                group.shape = shape.clone();
+                for name in &group.members {
+                    self.inputs.insert(name.clone(), shape.clone());
+                }
+            } else if let Some(input) = self.inputs.get_mut(key) {
+                *input = shape;
+            }
+        }
+    }
+
+    fn specialize(&mut self, bindings: &[Binding]) -> BTreeSet<String> {
         let mut missing = BTreeSet::new();
         let signature = &self.signature;
         for (key, group) in &mut self.output_groups {
             if let Some(port) = signature.outputs.get(key) {
-                group.shape = project(&port.kind, bindings).0;
+                group.shape = output(port, bindings).0;
             }
         }
         for key in self.outputs.keys().cloned().collect::<Vec<_>>() {
@@ -501,15 +646,9 @@ impl Interface {
             {
                 missing.insert(key.clone());
             }
-            let (output, written) = project(&port.kind, bindings);
-            if batch {
-                self.outputs[&key] = Shape::array(output, None);
-                self.written
-                    .insert(key, json!({"type":"array","items":written}));
-            } else {
-                self.outputs[&key] = output;
-                self.written.insert(key, written);
-            }
+            let (output, written) = output(port, bindings);
+            self.outputs[&key] = output;
+            self.written.insert(key, written);
         }
         missing
     }
@@ -520,7 +659,13 @@ fn depth(shape: &Shape) -> usize {
         Shape::Array { items, .. }
         | Shape::Vector { items, .. }
         | Shape::Points { items, .. }
+        | Shape::Recursive { body: items, .. }
         | Shape::Optional { optional: items } => 1 + depth(items),
+        Shape::Typed { parts, .. }
+        | Shape::Set { parts, .. }
+        | Shape::Map { parts, .. }
+        | Shape::Tuple { parts, .. }
+        | Shape::Template { parts, .. } => 1 + parts.iter().map(depth).max().unwrap_or_default(),
         Shape::Record { fields, index, .. } => {
             1 + fields
                 .values()
@@ -592,7 +737,6 @@ impl Progress {
 #[derive(Clone, Default)]
 struct Changes {
     outputs: BTreeMap<String, Progress>,
-    components: Progress,
 }
 
 impl Changes {
@@ -611,19 +755,11 @@ impl Changes {
                 old.open.contains(key),
                 next.open.contains(key),
             ) {
-                *shape = Shape::array(Shape::Any, None);
+                *shape = Shape::Any;
                 spec.written.shift_remove(key);
                 next.open.insert(key.clone());
                 next.trails.remove(key);
             }
-        }
-        if !self.components.settles(
-            before.components.as_ref(),
-            spec.components.as_ref(),
-            false,
-            false,
-        ) {
-            spec.components = None;
         }
     }
 }
@@ -731,7 +867,6 @@ impl Step {
         upstream: &Interfaces,
     ) -> Evidence {
         if spec.signature.variables.is_empty() && self.node.kind != RECEIVER {
-            spec.collect(&inputs.levels);
             return Evidence::default();
         }
         let pending = |from: &super::Endpoint| {
@@ -747,12 +882,13 @@ impl Step {
             .map(|(key, _)| key.clone())
             .collect();
         let unheard = self.broadcast.as_ref().is_some_and(pending);
-        let mut arrivals: Ports = self
+        let arrivals: Ports = self
             .sources
             .keys()
-            .map(|key| (key.clone(), inputs.actual[key].clone()))
+            .chain(self.clips.keys())
+            .filter_map(|key| Some((key.clone(), inputs.actual.get(key)?.clone())))
             .collect();
-        let mut written: Values = inputs
+        let written: Values = inputs
             .typed
             .iter()
             .filter_map(|(key, descriptor)| match descriptor {
@@ -760,26 +896,6 @@ impl Step {
                 _ => None,
             })
             .collect();
-        for key in &inputs.mixed {
-            let list = &arrivals[key];
-            let Some(row) = list.item() else { continue };
-            let row = row.clone();
-            if let Some(port) = spec.declaration(true, key)
-                && matches!(
-                    port.kind.form,
-                    TypeForm::Union { .. } | TypeForm::Choice { .. }
-                )
-            {
-                arrivals[key] = row;
-                continue;
-            }
-            if let Some(kind) = written.get_mut(key) {
-                *kind = json!({"type":"union","union":[kind,{"type":"array","items":kind}]});
-            }
-            arrivals[key] = Shape::Union {
-                union: vec![row, list.clone()],
-            };
-        }
         let mut bindings = spec.bindings(&arrivals, &written, &missing);
         if !missing.is_empty() && bindings.iter().any(|b| b.members.is_empty()) {
             let provisional = spec.bindings(&arrivals, &written, &BTreeSet::new());
@@ -791,11 +907,25 @@ impl Step {
                 }
             }
         }
+        if !spec.slots.is_empty() {
+            spec.infer_clips(&mut bindings, upstream);
+        }
         let trails = feedback
             .as_mut()
             .map(|f| f.trace(self, spec, &mut bindings))
             .unwrap_or_default();
-        let mut open = spec.specialize(&bindings, true);
+        spec.specialize_inputs(&bindings);
+        let mut open = spec.specialize(&bindings);
+        spec.variables = bindings
+            .into_iter()
+            .map(|binding| {
+                binding
+                    .members
+                    .into_iter()
+                    .map(|(shape, _)| shape)
+                    .collect()
+            })
+            .collect();
         if self.node.kind == RECEIVER
             && let Some(air) = &self.air
         {
@@ -805,18 +935,17 @@ impl Step {
                 .as_ref()
                 .filter(|_| !unheard)
                 .and_then(|end| upstream.get(&end.node)?.outputs.get(&end.port));
-            air.fill(&mut typed, from.and_then(Shape::item));
+            air.fill(&mut typed, from);
             if let Some(sent) = typed.shift_remove(air.address())
                 && let Some(output) = spec.outputs.get_mut("value")
             {
-                *output = Shape::array(sent, None);
+                *output = sent;
                 spec.written.shift_remove("value");
                 open.remove("value");
             } else if unheard {
                 open.insert("value".into());
             }
         }
-        spec.collect(&inputs.levels);
         Evidence { open, trails }
     }
 
@@ -835,7 +964,7 @@ impl Group {
             let spec = &mut interfaces.get_mut(id).unwrap();
             let mut evidence = Evidence::default();
             let empty = vec![Binding::default(); spec.signature.variables.len()];
-            evidence.open = Arc::make_mut(spec).specialize(&empty, true);
+            evidence.open = Arc::make_mut(spec).specialize(&empty);
             if step.node.kind == RECEIVER && step.broadcast.is_some() {
                 evidence.open.insert("value".into());
             }
@@ -867,13 +996,11 @@ impl Group {
             }
             let before = &interfaces[id];
             changes[i].limit(before, &mut spec, &feedback.evidence[id], &mut next);
-            if spec.outputs == before.outputs
-                && spec.components == before.components
-                && !next.advances(&feedback.evidence[id])
-            {
+            let changed = spec.outputs != before.outputs || next.advances(&feedback.evidence[id]);
+            interfaces.insert(id.clone(), Arc::new(spec));
+            if !changed {
                 continue;
             }
-            interfaces.insert(id.clone(), Arc::new(spec));
             feedback.evidence.insert(id.clone(), next);
             for &user in users.get(id.as_str()).into_iter().flatten() {
                 if !std::mem::replace(&mut queued[user], true) {
@@ -892,7 +1019,7 @@ mod tests {
 
     fn signature(input: Value, output: Value, bound: Option<Shape>) -> Arc<NodeSignature> {
         serde_json::from_value(json!({
-            "variables":[{"name":"T","bound":bound}],
+            "slots":{}, "variables":[{"name":"T","bound":bound}],
             "inputs":{"a":{"kind":input},"b":{"kind":{"type":"variable","id":0}}},
             "outputs":{"out":{"kind":output}},
             "args":{},"fields":{},"execute":"sync"
@@ -908,7 +1035,7 @@ mod tests {
                 .iter()
                 .map(|(key, d)| (key.clone(), project(&d.kind, &bounds).0))
                 .collect(),
-            outputs: Ports::from([("out".into(), Shape::array(Shape::Any, None))]),
+            outputs: Ports::from([("out".into(), Shape::Any)]),
             ..Interface::default()
         };
         spec.declared(step, signature);
@@ -923,6 +1050,12 @@ mod tests {
         let vector = Shape::vector(Some(4), None);
         let ink = Shape::vector(Some(4), Some("color".into()));
         let list = Shape::array(Number, None);
+        let uncertain = Shape::array(
+            Union {
+                union: vec![Number, Any],
+            },
+            None,
+        );
         let condition: ValueType = serde_json::from_value(json!({
             "type":"conditional","id":0,"extends":Boolean,"yes":Number,
             "no":{"type":"conditional","id":0,"extends":list,"yes":Text,
@@ -932,14 +1065,20 @@ mod tests {
         for (inputs, expected) in [
             (vec![Boolean], Number),
             (vec![Number], Number),
-            (vec![triple.clone()], triple),
-            (vec![vector.clone()], vector.clone()),
-            (vec![ink.clone()], Boolean),
+            (vec![triple], Text),
+            (vec![vector.clone()], Text),
+            (vec![ink.clone()], Text),
             (vec![list.clone()], Text),
             (
-                vec![list, vector.clone(), Boolean, ink],
+                vec![uncertain.clone()],
                 Union {
-                    union: vec![Text, vector, Number, Boolean],
+                    union: vec![Text, uncertain],
+                },
+            ),
+            (
+                vec![list, vector, Boolean, ink],
+                Union {
+                    union: vec![Text, Number],
                 },
             ),
             (
@@ -961,6 +1100,15 @@ mod tests {
             }
             assert_eq!(project(&condition, &[binding]).0, expected);
         }
+        let switch = serde_json::from_value(json!({
+            "type":"conditional","id":0,"extends":{"type":"literal","literal":true},"yes":var,"no":Text
+        })).unwrap();
+        let mut flag = Binding::default();
+        flag.add(&Boolean, None);
+        assert_eq!(
+            project(&switch, &[flag]).1["union"],
+            json!([{"type":"literal","literal":true}, Text])
+        );
         let result = serde_json::from_value(json!({"type":"struct","fields":{"value":{
             "type":"union","union":[var,Text],"nullable":true
         }}}))
@@ -968,8 +1116,8 @@ mod tests {
         let mut binding = Binding::default();
         binding.add(&Number, None);
         assert_eq!(
-            project(&result, &[binding]).1["fields"]["value"]["nullable"],
-            true
+            project(&result, &[binding]).1["fields"]["value"]["union"],
+            json!([Number, Text, Shape::NULL])
         );
     }
 
@@ -1012,311 +1160,127 @@ mod tests {
     }
 
     #[test]
-    fn arrivals_are_rows_and_bind_only_the_positions_that_match() {
-        use Shape::{Any, Number, String as Text, Texture, Union};
-        let node = Node::new("n", "test");
+    fn current_settings_socket_counts_and_type_defaults_determine_the_result() {
+        let vector = Shape::vector(Some(3), None);
+        let mode = json!({"type":"variable","id":0});
+        let ring = json!({"type":"literal", "literal":"Ring"});
+        let signature = serde_json::from_value(json!({
+            "slots":{}, "variables":[{"name":"Mode","bound":{"type":"choice","union":[ring,{"type":"literal","literal":"Ball"}]}},
+                {"name":"V"},{"name":"P","fallback":vector},{"name":"A","bound":{"type":"union","union":[Shape::Number,Shape::Sound]}}],
+            "fields":{"mode":{"kind":mode},"a":{"kind":{"type":"variable","id":3}}},
+            "inputs":{"in":{"kind":Shape::Number,"several":{"min":2,"id":1}},
+                "a":{"kind":{"type":"variable","id":3},"field":"a"}},
+            "outputs":{"out":{"kind":{"type":"conditional","id":0,"extends":ring,
+                "yes":{"type":"variable","id":1},"no":{"type":"variable","id":2}}}},
+            "args":{},"execute":"sync"
+        })).unwrap();
+        let mut face = spec(&Step::new(&Node::new("n", "test")), signature);
+        face.groups.insert(
+            "in".into(),
+            serde_json::from_value(json!({
+                "shape":Shape::Number, "members":["in0","in1"]
+            }))
+            .unwrap(),
+        );
+        face.locals.insert("a".into(), json!(0));
+        for (mode, size) in [("Ring", 2), ("Ball", 3)] {
+            face.config.insert("mode".into(), json!(mode));
+            let bindings = face.bindings(&Ports::new(), &Values::new(), &BTreeSet::new());
+            assert_eq!(bindings[3].written(), Some(json!(Shape::Number)));
+            face.specialize(&bindings);
+            assert_eq!(face.outputs["out"], Shape::vector(Some(size), None));
+        }
+    }
+
+    #[test]
+    fn cables_keep_lists_whole_and_require_every_member_to_fit() {
+        use Shape::{Any, Number, String as Text, Union};
         let var = json!({"type":"variable","id":0});
-        let list = json!({"type":"array","items":var});
-        let nested = json!({"type":"union","union":[list,{"type":"array","items":list}]});
-        let color = Shape::vector(Some(4), Some("color".into()));
-        let rgb = Shape::vector(Some(3), None);
-        let channels = json!({"type":"union","union":[list,rgb,color]});
+        let list = Shape::array(Number, None);
+        let gap = Union {
+            union: vec![Number, Shape::Undefined],
+        };
         let mixed = Union {
             union: vec![Number, Text],
         };
+        let color = Shape::vector(Some(4), Some("color".into()));
         let pair = Shape::vector(Some(2), None);
-        let vectors = Union {
-            union: vec![pair.clone(), rgb.clone(), Shape::vector(Some(4), None)],
-        };
-        let record = json!({"type":"struct","fields":{"x":var}});
-        let column = json!({"type":"struct","fields":{"x":list}});
-        let mut nullable = column.clone();
-        nullable["fields"]["x"]["items"]["nullable"] = true.into();
-        let gaps = Shape::array(
-            Union {
-                union: vec![Number, Shape::NULL],
-            },
-            None,
-        );
-        let map = json!({"type":"struct","fields":{},"index":var});
-        let points = json!({"type":"points","items":record});
-        let positions = Shape::Points {
-            items: Box::new(
-                serde_json::from_value(json!({"type":"struct","fields":{"x":rgb}})).unwrap(),
-            ),
-            length: None,
-        };
-        for (pattern, given, bound, expected, unsure) in [
-            (&var, vec![], Some(Number), Any, false),
-            (&var, vec![Number, Text], None, mixed.clone(), false),
-            (&var, vec![Number, Number], None, Number, false),
+        for (input, bound, given, expected) in [
+            (var.clone(), None, list.clone(), Some(list.clone())),
+            (var.clone(), Some(Number), list.clone(), None),
+            (var.clone(), Some(Number), mixed.clone(), None),
+            (var.clone(), Some(Number), Any, Some(Any)),
             (
-                &var,
-                vec![Shape::array(Text, None)],
-                None,
-                Shape::array(Text, None),
-                false,
-            ),
-            (&list, vec![Shape::array(Text, None)], None, Text, false),
-            (&list, vec![Number], None, Number, false),
-            (&list, vec![rgb.clone()], None, rgb.clone(), false),
-            (&channels, vec![rgb.clone()], None, Any, false),
-            (&channels, vec![color.clone()], None, Any, false),
-            (
-                &channels,
-                vec![Shape::array(color.clone(), None)],
-                None,
-                color.clone(),
-                false,
-            ),
-            (
-                &channels,
-                vec![Shape::array(Number, Some(3))],
-                None,
-                Number,
-                false,
-            ),
-            (
-                &column,
-                vec![serde_json::from_value(json!({"type":"struct","fields":{"x":gaps}})).unwrap()],
-                Some(Number),
-                Number,
-                true,
-            ),
-            (
-                &nullable,
-                vec![serde_json::from_value(json!({"type":"struct","fields":{"x":gaps}})).unwrap()],
-                Some(Number),
-                Number,
-                false,
-            ),
-            (
-                &nested,
-                vec![Shape::array(rgb.clone(), None)],
-                None,
-                rgb.clone(),
-                false,
-            ),
-            (
-                &nested,
-                vec![Shape::array(Shape::array(rgb.clone(), None), None)],
-                None,
-                rgb.clone(),
-                false,
-            ),
-            (
-                &map,
-                vec![
-                    serde_json::from_value(json!({"type":"struct","fields":{"x":Number,"y":Text}}))
-                        .unwrap(),
-                ],
-                None,
-                mixed.clone(),
-                false,
-            ),
-            (
-                &map,
-                vec![
-                    serde_json::from_value(json!({"type":"struct","fields":{},"index":Text}))
-                        .unwrap(),
-                ],
-                None,
-                Text,
-                false,
-            ),
-            (
-                &var,
-                vec![vectors.clone()],
-                Some(Union {
-                    union: vec![Number, pair.clone(), rgb.clone()],
-                }),
-                Union {
-                    union: vec![pair.clone(), rgb.clone()],
-                },
-                true,
-            ),
-            (
-                &var,
-                vec![Shape::array(vectors, None)],
-                Some(Shape::array(
-                    Union {
-                        union: vec![Number, pair.clone(), rgb.clone()],
-                    },
-                    None,
-                )),
-                Shape::array(
-                    Union {
-                        union: vec![pair, rgb.clone()],
-                    },
-                    None,
-                ),
-                true,
-            ),
-            (&var, vec![rgb], Some(color.clone()), color, true),
-            (
-                &points,
-                vec![positions],
-                None,
+                var.clone(),
+                Some(color.clone()),
                 Shape::vector(Some(3), None),
-                false,
+                Some(color),
             ),
-            (&var, vec![mixed], Some(Number), Number, true),
-            (&var, vec![Any], Some(Number), Any, true),
-            (&var, vec![Text], Some(Texture), Any, false),
+            (json!({"type":"array","items":var}), None, Number, None),
+            (
+                json!({"type":"union","union":[{"type":"array","items":var},{"type":"array","items":{"type":"array","items":var}}]}),
+                None,
+                Shape::array(pair.clone(), None),
+                Some(pair),
+            ),
+            (
+                json!({"type":"union","union":[{"type":"array","items":var},Shape::vector(Some(2), None)]}),
+                None,
+                Shape::vector(Some(2), None),
+                Some(Number),
+            ),
+            (
+                json!({"type":"array","items":var}),
+                None,
+                list.clone(),
+                Some(Number),
+            ),
+            (
+                json!({"type":"array","items":var}),
+                Some(Number),
+                Shape::array(gap, None),
+                None,
+            ),
+            (
+                json!({"type":"struct","fields":{"x":var}}),
+                Some(Number),
+                serde_json::from_value(json!({"type":"struct","fields":{"x":mixed}})).unwrap(),
+                None,
+            ),
+            (var.clone(), Some(Shape::Texture), Text, None),
         ] {
-            let mut step = Step::new(&node);
-            let mut source = Interface::default();
-            for (key, item) in ["a", "b"].into_iter().zip(&given) {
-                source
-                    .outputs
-                    .insert(key.into(), Shape::array(item.clone(), None));
-                step.sources.insert(
-                    key.into(),
-                    Endpoint {
-                        node: "from".into(),
-                        port: key.into(),
-                    },
-                );
-            }
-            let upstream = Interfaces::from([("from".into(), Arc::new(source))]);
-            let mut spec = spec(
-                &step,
-                signature(pattern.clone(), var.clone(), bound.clone()),
+            let mut step = Step::new(&Node::new("n", "test"));
+            step.sources.insert(
+                "a".into(),
+                Endpoint {
+                    node: "from".into(),
+                    port: "out".into(),
+                },
             );
-            if let [given] = given.as_slice() {
-                let mut menu = spec.clone();
-                menu.suggest();
-                assert_eq!(
-                    menu.outputs["out"].item(),
-                    Some(bound.as_ref().unwrap_or(&Any))
-                );
-                if bound != Some(Texture) {
-                    assert_eq!(
-                        menu.fed("a", given).as_slice(),
-                        std::slice::from_ref(&expected),
-                        "{given:?}"
-                    );
-                }
-            }
-            let inputs = step.checked(&spec, &upstream).unwrap();
+            let source = Interface {
+                outputs: Ports::from([("out".into(), given.clone())]),
+                ..Interface::default()
+            };
+            let upstream = Interfaces::from([("from".into(), Arc::new(source))]);
+            let mut spec = spec(&step, signature(input, var.clone(), bound));
+            let mut menu = spec.clone();
+            menu.suggest();
             assert_eq!(
-                !step.misfits.is_empty(),
-                bound == Some(Texture),
+                menu.inputs["a"].takes(&given),
+                expected.is_some(),
                 "{given:?}"
             );
-            assert_eq!(!inputs.unsure.is_empty(), unsure, "{given:?}");
-            step.infer(&mut spec, &inputs, &upstream);
-            assert_eq!(spec.outputs["out"].item(), Some(&expected), "{given:?}");
-        }
-    }
-
-    #[test]
-    fn a_named_parameter_groups_by_its_control_and_leaves_bad_values_for_the_node() {
-        let list = Shape::array(Shape::Number, None);
-        for (input, hint, given, rows, expected) in [
-            (Shape::One, Shape::Number, list.clone(), 2, Shape::Number),
-            (Shape::Any, list.clone(), list.clone(), 1, list),
-            (Shape::One, Shape::Number, Shape::String, 1, Shape::String),
-            (
-                Shape::One,
-                Shape::vector(Some(2), None),
-                Shape::Any,
-                1,
-                Shape::Any,
-            ),
-        ] {
-            let spec = Interface {
-                inputs: Ports::from([("a".into(), input)]),
-                parameters: Ports::from([("a".into(), hint)]),
-                ..Interface::default()
-            };
-            let source = Interface {
-                outputs: Ports::from([("out".into(), Shape::array(given, None))]),
-                ..Interface::default()
-            };
-            let mut step = Step::new(&Node::new("n", "test"));
-            step.sources.insert(
-                "a".into(),
-                Endpoint {
-                    node: "s".into(),
-                    port: "out".into(),
-                },
-            );
-            let upstream = Interfaces::from([("s".into(), Arc::new(source))]);
-            let shapes = step.input_shapes(&spec, &upstream).unwrap();
-            assert_eq!(shapes.levels.len(), rows);
-            assert_eq!(shapes.actual["a"], expected);
-            if expected == Shape::Any {
-                assert_eq!(shapes.varying, spec.parameters);
-            }
-            assert!(shapes.unsure.is_empty());
-        }
-    }
-
-    #[test]
-    fn a_mixed_input_may_receive_one_row_or_a_whole_batch() {
-        let vector = Shape::vector(Some(2), None);
-        let list = Shape::array(vector.clone(), None);
-        let both = Shape::Union {
-            union: vec![vector.clone(), list.clone()],
-        };
-        let numbers = Shape::array(Shape::Number, None);
-        let strength = Shape::Union {
-            union: vec![Shape::Number, numbers],
-        };
-        let var = json!({"type":"variable","id":0});
-        let condition =
-            json!({"type":"conditional","id":0,"extends":list,"yes":Shape::Number,"no":var});
-        for (bound, item, expected, mixed, unsure) in [
-            (
-                both.clone(),
-                vector.clone(),
-                Shape::Union {
-                    union: vec![vector.clone(), Shape::Number],
-                },
-                true,
-                false,
-            ),
-            (both, list, Shape::Number, false, false),
-            (
-                strength.clone(),
-                vector.clone(),
-                vector.clone(),
-                false,
-                false,
-            ),
-            (
-                strength.clone(),
-                Shape::Union {
-                    union: vec![Shape::Number, vector],
-                },
-                strength,
-                true,
-                true,
-            ),
-        ] {
-            let source = Interface {
-                outputs: Ports::from([("out".into(), Shape::array(item, None))]),
-                ..Interface::default()
-            };
-            let upstream = Interfaces::from([("s".into(), Arc::new(source))]);
-            let mut step = Step::new(&Node::new("n", "test"));
-            step.sources.insert(
-                "a".into(),
-                Endpoint {
-                    node: "s".into(),
-                    port: "out".into(),
-                },
-            );
-            let mut spec = spec(
-                &step,
-                signature(var.clone(), condition.clone(), Some(bound)),
-            );
             let inputs = step.checked(&spec, &upstream).unwrap();
-            assert_eq!(!inputs.mixed.is_empty(), mixed);
-            assert_eq!(!inputs.unsure.is_empty(), unsure);
-            step.infer(&mut spec, &inputs, &upstream);
-            assert_eq!(spec.outputs["out"].item(), Some(&expected));
+            assert_eq!(step.misfits.is_empty(), expected.is_some(), "{given:?}");
+            if let Some(expected) = expected {
+                assert_eq!(
+                    menu.fed("a", &given),
+                    std::slice::from_ref(&expected),
+                    "{given:?}"
+                );
+                step.infer(&mut spec, &inputs, &upstream);
+                assert_eq!(spec.outputs["out"], expected, "{given:?}");
+            }
         }
     }
 
@@ -1339,12 +1303,12 @@ mod tests {
             .unwrap();
             let mut menu = spec(&step, sig.clone());
             menu.suggest();
-            assert_eq!(menu.outputs["out"].item(), Some(&expected));
+            assert_eq!(menu.outputs["out"], expected);
         }
     }
 
     #[test]
-    fn the_channel_carries_rows_and_falls_back_to_its_declared_type() {
+    fn the_channel_carries_a_value_and_falls_back_to_its_declared_type() {
         let mut graph = Graph::default();
         let mut node = Node::new("listener", RECEIVER);
         node.config
@@ -1352,28 +1316,26 @@ mod tests {
         let mut step = Step::new(&node);
         let mut source = Interface::default();
         let list = Shape::array(Shape::String, None);
-        source
-            .outputs
-            .insert("output".into(), Shape::array(list.clone(), None));
+        source.outputs.insert("output".into(), list.clone());
         let upstream = Interfaces::from([("feed".into(), Arc::new(source))]);
         step.broadcast = Some(Endpoint {
             node: "feed".into(),
             port: "output".into(),
         });
         let signature = serde_json::from_value(json!({
-            "variables":[], "inputs":{}, "outputs":{"value":{"kind":{"type":"any"}}},
+            "slots":{}, "variables":[], "inputs":{}, "outputs":{"value":{"kind":{"type":"any"}}},
             "args":{},"fields":{},"execute":"sync"
         }))
         .unwrap();
         let mut spec = Interface {
             signature,
-            outputs: Ports::from([("value".into(), Shape::array(Shape::Any, None))]),
+            outputs: Ports::from([("value".into(), Shape::Any)]),
             ..Interface::default()
         };
         for (carries, expected) in [
             (None, list.clone()),
             (Some(Freight::Number), Shape::Number),
-            (Some(Freight::Text), list),
+            (Some(Freight::Text), Shape::String),
         ] {
             graph.channels.clear();
             graph.channels.push(Channel {
@@ -1383,7 +1345,7 @@ mod tests {
             step.air = graph.air(&node);
             let inputs = step.checked(&spec, &upstream).unwrap();
             step.infer(&mut spec, &inputs, &upstream);
-            assert_eq!(spec.outputs["value"].item(), Some(&expected));
+            assert_eq!(spec.outputs["value"], expected);
         }
     }
 
@@ -1392,7 +1354,7 @@ mod tests {
         let t = json!({"type":"variable","id":0});
         let u = json!({"type":"variable","id":1});
         let signature = serde_json::from_value(json!({
-            "variables":[{"name":"T"},{"name":"U"}],
+            "slots":{}, "variables":[{"name":"T"},{"name":"U"}],
             "inputs":{"a":{"kind":t,"field":"a"},"b":{"kind":u}},
             "outputs":{
                 "out":{"kind":{"type":"conditional","id":0,"extends":u,
@@ -1412,8 +1374,8 @@ mod tests {
         );
         step.late.insert("b".into());
         let mut face = spec(&step, signature);
-        face.outputs
-            .insert("stable".into(), Shape::array(Shape::Any, None));
+        face.locals.insert("a".into(), json!(1));
+        face.outputs.insert("stable".into(), Shape::Any);
         let mut pool = Interfaces::from([("n".into(), Arc::new(face))]);
         Group {
             steps: vec![step],
@@ -1421,8 +1383,8 @@ mod tests {
         }
         .infer(&mut pool)
         .unwrap();
-        assert_eq!(pool["n"].outputs["out"].item(), Some(&Shape::Any));
-        assert_eq!(pool["n"].outputs["stable"].item(), Some(&Shape::Number));
+        assert_eq!(pool["n"].outputs["out"], Shape::Any);
+        assert_eq!(pool["n"].outputs["stable"], Shape::Number);
     }
 
     #[test]
@@ -1459,7 +1421,11 @@ mod tests {
                     .unwrap(),
                 );
             }
-            let mut pool = Interfaces::from([("n".into(), Arc::new(spec(&step, signature)))]);
+            let mut face = spec(&step, signature);
+            if seed {
+                face.locals.insert("b".into(), json!(1));
+            }
+            let mut pool = Interfaces::from([("n".into(), Arc::new(face))]);
             let result = Group {
                 steps: vec![step],
                 feedback: true,
@@ -1470,8 +1436,8 @@ mod tests {
                 continue;
             }
             result.unwrap();
-            let given = pool["n"].outputs["out"].item().unwrap();
-            let written = &pool["n"].written["out"]["items"];
+            let given = &pool["n"].outputs["out"];
+            let written = &pool["n"].written["out"];
             let (given, written) = if output == &list {
                 (given.item().unwrap(), &written["items"])
             } else {

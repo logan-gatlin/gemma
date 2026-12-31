@@ -31,8 +31,8 @@ export function destination(device: string, part: string | null) {
   return row(field("device", { label: "" }).width(width - (lamp ? 29 : 0)), lamp);
 }
 
-export function onChannel(part: string, given: number | null) {
-  if (given === null) return null;
+export function onChannel(part: string, given: number | undefined) {
+  if (given === undefined) return null;
   const channel = Math.floor(given);
   return channel === 1 ? part : `${part} (channel ${channel})`;
 }

@@ -50,7 +50,7 @@ fn direct_packages_use_their_own_dependencies_and_stable_ids() {
             "src/rename-me.ts",
             r#"
             import { get } from "../shared";
-            export default class { static meta = { name:"Custom shade" }; execute(): { value: number }[] { return [{ value:get() }]; } };
+            export default class { static meta = { name:"Custom shade" }; execute(): { value: number }{ return { value:get() }; } };
         "#,
         );
         put(
@@ -84,8 +84,8 @@ fn direct_packages_use_their_own_dependencies_and_stable_ids() {
     }
     let data = graph(json!({"nodes":{"a":{"kind":"old#shade"},"b":{"kind":"new#shade"}}}));
     let values = engine.compile(&data).unwrap().run().unwrap();
-    assert_eq!(values["a"]["value"][0], 1);
-    assert_eq!(values["b"]["value"][0], 2);
+    assert_eq!(values["a"]["value"], 1);
+    assert_eq!(values["b"]["value"], 2);
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn loose_nodes_import_fs_commonjs_and_shared_typescript_outside_the_picker() {
       import {value} from "../modules/value.ts";
       import upper from "../modules/upper.cjs";
       const message: string = upper(value);
-      export default class { execute(): { message: string }[] { return [{message}]; } };
+      export default class { execute(): { message: string }{ return {message}; } };
     "#,
     );
     let project = Project::open(&root).unwrap();
@@ -165,7 +165,7 @@ fn loose_nodes_import_fs_commonjs_and_shared_typescript_outside_the_picker() {
     let mut graph = engine
         .compile(&graph(json!({"nodes":{"greeting":{"kind":"message"}}})))
         .unwrap();
-    assert_eq!(graph.run().unwrap()["greeting"]["message"][0], "HI");
+    assert_eq!(graph.run().unwrap()["greeting"]["message"], "HI");
 }
 
 #[test]
@@ -281,9 +281,9 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
         r#"import { cameras, project, unproject } from "@gemma/scene";
            import { createSurface, gridColumns, Surface, surfacePoints } from "@gemma/scene/surface.ts";
            export default class {
-               execute(): { found: boolean }[] { return [{
+               execute(): { found: boolean }{ return {
                    found: [cameras.from, project, unproject, createSurface, gridColumns, Surface, surfacePoints].every(api => api !== undefined),
-               }]; }
+               }; }
            };"#,
     );
     let project = install(&root, "@gemma/scene");
@@ -291,7 +291,7 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
     project.register(&mut engine, "probe").unwrap();
     let empty = Default::default();
     let values = engine.execute("probe", &empty, &empty).unwrap();
-    assert_eq!(values["found"][0], true);
+    assert_eq!(values["found"], true);
 }
 
 #[test]
@@ -306,10 +306,10 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         import { arrange, fields } from "@gemma/scene/layouts.ts";
         const ring = { layout: "Ring", count: 4, radius: 2, rotation: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" } as const;
         export default class {
-            execute(rows: readonly { elements: Points<Fields<typeof fields>> | null }[]): { names: string[] | null, first: number[] | null }[] { return rows.map(({ elements }) => ({
+            execute({ elements }: { elements: Points<Fields<typeof fields>> | null }): { names: string[] | null, first: number[] | null }{ return {
                 names: elements && [...elements.id],
                 first: Array.from(arrange(ring)?.position.slice(0, 3) ?? []),
-            })); }
+            }; }
         };"#,
     );
     let project = install(&root, "@gemma/scene");
@@ -323,10 +323,10 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
     }}));
     let values = engine.compile(&data).unwrap().run().unwrap();
     assert_eq!(
-        values["names"]["names"][0],
+        values["names"]["names"],
         json!(["0,0", "1,0", "0,1", "1,1"])
     );
-    assert_eq!(values["names"]["first"][0], json!([0, 2, 0]));
+    assert_eq!(values["names"]["first"], json!([0, 2, 0]));
 }
 
 #[test]
@@ -404,7 +404,7 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
         "nodes/demo.ts",
         r#"
         import {twice} from "../modules/scale.ts";
-        export default class { n = 0; execute(rows: readonly { n: number | null }[]): { result: number | null }[] { return rows.map(({ n }) => ({result: n === null ? null : twice(n)})); } };
+        export default class { n = 0; execute({ n }: { n: number | null }): { result: number | null }{ return {result: n === null ? null : twice(n)}; } };
     "#,
     );
     let project = Project::open(&root).unwrap();
@@ -412,13 +412,13 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
     let mut live = project.engine(&graph).unwrap().live(&graph).unwrap();
     let ids = ["example".into()];
     live.refresh_at(&ids, std::time::Duration::ZERO).unwrap();
-    assert_eq!(live.results()["example"]["result"][0], 42);
+    assert_eq!(live.results()["example"]["result"], 42);
     let error = live.fixture("stopped", STOPPED).unwrap_err();
     assert!(error.to_string().contains("crashed"), "{error}");
     assert!(live.metadata("stopped").is_none());
     live.refresh_at(&ids, std::time::Duration::from_secs(1))
         .unwrap();
-    assert_eq!(live.results()["example"]["result"][0], 42);
+    assert_eq!(live.results()["example"]["result"], 42);
 }
 
 #[test]
@@ -445,9 +445,9 @@ fn a_project_opened_later_never_takes_the_core_from_the_link_beside_it_or_a_copy
     }
     let own = "throw Error('Taken');";
     put(&project, "node_modules/@gemma/core/internal.ts", own);
-    let node = "import { all } from '@gemma/core';
+    let node = "import { delta } from '@gemma/core';
         import { equalValues } from '@gemma/core/internal.ts';
-        export default class { static test = 'out n:number'; execute() { return [{ n: all && equalValues(1, 1) ? 1 : 0 }]; } };";
+        export default class { static test = 'out n:number'; execute() { return { n: delta && equalValues(1, 1) ? 1 : 0 }; } };";
     live.fixture("demo", node).unwrap();
 }
 

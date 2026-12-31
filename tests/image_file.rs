@@ -1,4 +1,3 @@
-use crate::fixture::Fixture;
 use crate::patience::LONG;
 use gemma::{Graph, LiveGraph, MediaBuffer, Project};
 use serde_json::{Value, json};
@@ -76,7 +75,10 @@ impl Lab {
         let tick = self.live.step().unwrap().tick.unwrap();
         let time = Duration::from_millis(tick);
         self.live.refresh_at(&["source".into()], time).unwrap();
-        self.live.results()["source"]["image"][0].clone()
+        self.live.results()["source"]
+            .get("image")
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn show(&mut self, path: &str) -> Option<Photo> {
@@ -190,56 +192,6 @@ fn another_file_takes_the_place_of_the_last_one_and_a_bad_one_says_why() {
     }
     assert!(lab.show("assets/source.png").is_some());
     assert_eq!(lab.error(), "");
-}
-
-#[test]
-fn a_list_of_paths_gives_a_picture_for_each_and_a_bad_one_leaves_the_others() {
-    let folder = tempfile::tempdir().unwrap();
-    let paths = "export default class Paths {
-        paths = [];
-        static test = 'fields paths:string[]; in paths; out paths:string[]';
-        execute(rows) { return rows; }
-    }";
-    let mut lab = Lab::open(folder);
-    lab.save("cutout.png", "assets/one.png");
-    lab.save("turned-6.jpg", "assets/two.jpg");
-    let graph = |paths: &[&str]| -> Graph {
-        serde_json::from_value(json!({
-            "ticks":1000,
-            "nodes":{
-                "paths":{"kind":"paths","values":{"paths":paths}},
-                "source":{"kind":"@gemma/graphics#image","inputs":{"file":"paths.paths"}}
-            }
-        }))
-        .unwrap()
-    };
-    let project = Project::open(lab.folder.path()).unwrap();
-    let mut engine = project.engine(&Lab::graph("")).unwrap();
-    engine.fixture("paths", paths).unwrap();
-    lab.live = engine.live(&graph(&[])).unwrap();
-    let mut show = |paths: &[&str]| {
-        lab.live.update(&graph(paths)).unwrap();
-        lab.live.step().unwrap();
-        assert!(lab.live.settle(LONG).unwrap());
-        let tick = lab.live.step().unwrap().tick.unwrap();
-        let time = Duration::from_millis(tick);
-        lab.live.refresh_at(&["source".into()], time).unwrap();
-        let images = lab.live.results()["source"]["image"].clone();
-        let widths = images.as_array().unwrap().iter();
-        let widths: Vec<_> = widths
-            .map(|image| image["texture"]["width"].as_u64())
-            .collect();
-        (widths, lab.error().to_owned())
-    };
-    let (one, two) = ("assets/one.png", "assets/two.jpg");
-    assert_eq!(
-        show(&[one, two]),
-        (vec![Some(240), Some(48)], String::new())
-    );
-    let (widths, error) = show(&[two, "assets/gone.png", "", one]);
-    assert_eq!(widths, [Some(48), None, None, Some(240)]);
-    assert!(error.contains("assets/gone.png"), "{error}");
-    assert_eq!(show(&[]), (vec![], String::new()));
 }
 
 #[test]

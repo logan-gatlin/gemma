@@ -117,17 +117,9 @@
       "error": "Tan has no value at 90°",
       "nodes": { "angle": { "kind": "@gemma/basics#number", "values": { "value": 90 } } }
     },
-    "list": {
-      "inputs": { "angle": "list.value" },
-      "nodes": {
-        "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
-        },
-        "number": { "kind": "@gemma/basics#number", "values": { "value": 30 } },
-        "number-2": { "kind": "@gemma/basics#number", "values": { "value": 200 } },
-        "number-3": { "kind": "@gemma/basics#number", "values": { "value": 300 } }
-      }
+    "thirty": {
+      "inputs": { "angle": "number.value" },
+      "nodes": { "number": { "kind": "@gemma/basics#number", "values": { "value": 30 } } }
     }
   },
   "clamp": {
@@ -213,49 +205,18 @@
         "beat": { "kind": "@gemma/sound#sound", "values": { "file": "tests/sounds/beat.opus" } }
       }
     },
-    "places": {
-      "inputs": { "progress": "progress.value", "toLow": "grid.places", "toHigh": "ring.places" },
+    "colors": {
+      "inputs": { "progress": "progress.value", "toLow": "red.color", "toHigh": "blue.color" },
       "nodes": {
         "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.4 } },
-        "grid": { "kind": "@gemma/scene#distribute", "values": { "count": 8, "rows": 5, "spacing": [60, 60] } },
-        "ring": { "kind": "@gemma/scene#distribute", "values": { "layout": "Ring", "count": 40, "radius": 260 } }
+        "red": { "kind": "@gemma/graphics#color", "values": { "hue": 0 } },
+        "blue": { "kind": "@gemma/graphics#color", "values": { "hue": 240 } }
       }
     },
-    "letters": {
-      "inputs": { "progress": "stagger.progress", "toLow": "ring.places", "toHigh": "text-layout.textPieces" },
-      "nodes": {
-        "text-layout": { "kind": "@gemma/graphics#text-layout", "values": { "text": "One word flies", "size": 80 } },
-        "ring": {
-          "kind": "@gemma/scene#distribute",
-          "inputs": { "items": "text-layout.textPieces" },
-          "values": { "layout": "Ring", "radius": 260 }
-        },
-        "stagger": {
-          "kind": "@gemma/motion#stagger",
-          "inputs": { "time": "time.value", "list": "text-layout.textPieces" }
-        },
-        "time": { "kind": "@gemma/basics#number", "values": { "value": 0.6 } }
-      }
-    },
-    "from-one-point": {
-      "inputs": { "progress": "progress.value", "toHigh": "distribute.places" },
-      "values": { "toLow": [0, 300, 0] },
-      "nodes": {
-        "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.7 } },
-        "distribute": { "kind": "@gemma/scene#distribute", "values": { "count": 8, "rows": 8, "spacing": [60, 60] } }
-      }
-    },
-    "swarm": {
-      "inputs": { "progress": "falloff.weight", "toLow": "grid.places", "toHigh": "ring.places" },
-      "nodes": {
-        "falloff": {
-          "kind": "@gemma/motion#falloff",
-          "inputs": { "place": "grid.places" },
-          "values": { "shape": "Circle", "reach": 100, "fadeWidth": 500 }
-        },
-        "grid": { "kind": "@gemma/scene#distribute", "values": { "count": 200, "rows": 100, "spacing": [6, 6] } },
-        "ring": { "kind": "@gemma/scene#distribute", "values": { "layout": "Ring", "count": 20000, "radius": 500 } }
-      }
+    "four": {
+      "inputs": { "progress": "progress.value" },
+      "values": { "toLow": [-2, 8, 1, 4], "toHigh": [6, 2, 3, 8] },
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.5 } } }
     },
     "vectors": {
       "inputs": { "progress": "progress.value", "toHigh": "list.value" },
@@ -268,15 +229,6 @@
         },
         "x": { "kind": "@gemma/basics#number", "values": { "value": 240 } },
         "y": { "kind": "@gemma/basics#number", "values": { "value": 90 } }
-      }
-    },
-    "unequal": {
-      "inputs": { "progress": "progress.value", "toLow": "grid.places", "toHigh": "ring.places" },
-      "error": "At 0 has 25 items, but At 1 has 40",
-      "nodes": {
-        "progress": { "kind": "@gemma/basics#number", "values": { "value": 0.4 } },
-        "grid": { "kind": "@gemma/scene#distribute" },
-        "ring": { "kind": "@gemma/scene#distribute", "values": { "layout": "Ring", "count": 40, "radius": 260 } }
       }
     },
     "sound-and-number": {

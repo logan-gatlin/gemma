@@ -10,13 +10,13 @@ import { field, plate } from "@gemma/ui";
 
 type Row = {
   /** The price of one item. */
-  price: number | null;                    | Required input
-  count: Range<0> | null;                  | Zero or more
-  discount?: Percent | null;               | Optional input
+  price: number;                           | Required input
+  count: Range<0>;                         | Zero or more
+  discount?: Percent;                      | Optional input
 };
 type Result = {
   /** Price including tax. */
-  total: number | null;
+  total: number;
 };
 
 export default class Price {
@@ -24,13 +24,8 @@ export default class Price {
   tax: Percent = 0.2;                      | A control without a port
   count = 1;                               | Local value of Count
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ price, count, discount = 0 }) => {
-      if (price === null || count === null || discount === null) {
-        return { total: null };
-      }
-      return { total: price * count * (1 - discount) * (1 + this.tax) };
-    });
+  execute({ price, count, discount = 0 }: Row): Result {
+    return { total: price * count * (1 - discount) * (1 + this.tax) };
   }
 
   display() {
@@ -44,7 +39,8 @@ export default class Price {
 
 At a price of 10, the default count of 1 and tax of 20 % give a total of 12.
 With no cable, Discount supplies `undefined`, so `discount = 0` applies.
-A cable carrying `null` makes the total empty.
+The same default applies when a cable on Discount carries no value.
+If a cable on Count carries no value, Gemma [skips Price](execute.md#empty-inputs), even with `count = 1`.
 [`field("tax")`](display_and_fields.md#field) puts Tax on the face without adding an input.
 
 ## Ports
@@ -60,36 +56,39 @@ Port names cannot start with `>`.
 
 ## Inputs
 
-Each property of one [input record](execute.md#execute) names an input.
+Each property of the [input record](execute.md#execute) names an input.
 An input supplied only by a cable needs no field on the class.
 A field of the same name supplies the local value when the cable is absent.
 In Price, `count = 1` sets the default, and editing Count changes `this.count`.
-A cable supplies `count` in `given` without changing `this.count`, even when the cable carries `null`.
+A cable supplies `count` in the input record without changing `this.count`, even when the cable carries no value.
 Disconnecting it restores the current local value.
 
 | Property of `Row` | Instance field | Value without a cable |
 | --- | --- | --- |
-| `price: number | null` | None | `null` |
-| `count: Range<0> | null` | `count = 1` | `this.count` |
-| `discount?: Percent | null` | None | `undefined` |
+| `price: number` | None | `undefined`, so Gemma skips Price |
+| `count: Range<0>` | `count = 1` | `this.count` |
+| `discount?: Percent` | None | `undefined`, so `discount = 0` applies |
 
-Each input must allow `null` for a gap in the cable.
-A `?` lets a node distinguish a missing cable from a gap when there is no local value.
+A `?` lets the node run without a value for that input.
+With no local value, `a?: T` has a gray ring and `a: T | undefined` has an orange ring.
+Both let the node run with `a` set to `undefined`.
+
 [`Range<0>`](types.md#range) on the input keeps both arriving and local values of Count at or above zero.
 The field `count = 1` needs no second annotation.
 [`Percent`](types.md#percent) keeps Discount and Tax between 0 and 1 and shows them as percentages.
 
 ## Outputs
 
-Each property of one [result record](execute.md#results) names an output.
-The cable carries the list of values for that property.
-A node that sometimes has no result at a position includes `null` in the property’s type.
+Each property of the [result record](execute.md#results) names an output.
+The cable carries the value of that property.
+A node that sometimes has no result can return `undefined`.
 
 ## What connects
 
 Each input takes one cable.
+Connecting another replaces it.
 An output can feed many inputs.
-Gemma matches the output type to the input type and applies these conversions to the values in the list.
+Gemma matches the output type to the input type and applies these conversions.
 
 | Output | Input | Result |
 | --- | --- | --- |
@@ -101,8 +100,17 @@ Gemma matches the output type to the input type and applies these conversions to
 | Record | Record | All [required fields](types.md#records) must be present. Extra fields stay with the record. |
 | `unknown` | Any type | Gemma checks compatibility when the value arrives. |
 
-If one member of a union fits, Gemma accepts the cable and checks each value as it arrives.
-A value that does not fit gives a warning on the card.
+Every member of a [union](types.md#unions) must fit, allowing for conversions.
+`null` is an ordinary value, so `number | null` cannot connect to `number`.
+A `number | null` input accepts both 0 and `null`.
+
+At the port itself, `undefined` never prevents a connection.
+A `number | undefined` output can connect to a `number` input.
+When that cable carries no value, Gemma [skips the receiving node](execute.md#empty-inputs).
+Inside a [list or record](types.md#lists-and-records), `undefined` must fit the receiving type.
+
+A value from an `unknown` output that does not fit gives a warning on the card.
+The receiving input gets `undefined`.
 
 A cable that closes a [loop](time.md#loops) carries the previous tick’s result.
 
@@ -115,24 +123,19 @@ The node receives the values in an array, from top to bottom.
 import type { Several } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 
-type Row = { layer: Several<number | null | undefined, 2> };
-type Result = { total: number | null };
+type Row = { layer: Several<number | undefined, 2> };
+type Result = { total: number };
 
 export default class Add {
   static meta = { name: "Add" };
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ layer }) => {
-      let total = 0;
-      for (const n of layer) {
-        if (n === null) return { total: null };
-        total += n ?? 0;
-      }
-      return { total };
-    });
+  execute({ layer }: Row): Result {
+    let total = 0;
+    for (const n of layer) total += n ?? 0;
+    return { total };
   }
 
-  display({ layer }: Row) {
+  display({ layer = [] }: Partial<Row>) {
     const panel = field("layer");
     layer.forEach((_, i) => {
       const label = "Term " + (i + 1);
@@ -148,36 +151,40 @@ export default class Add {
 The second argument is the minimum number of rows and defaults to zero.
 Add starts with two.
 An extra socket accepts the next cable.
-Include `undefined` in the type of each item to tell an empty socket from a gap.
+Include `undefined` in the item type to let the node run with an empty socket.
 In Add, a row without a cable or a local value gives `undefined` and contributes zero.
-A cable with a gap gives `null`.
+A cable with no value also contributes zero.
+
+With `Several<number, 2>`, an empty socket makes Gemma skip `execute`.
+[`display`](display_and_fields.md#display) still receives an array with `undefined` at that socket.
+`Partial<Row>` makes the group optional but leaves its item type unchanged.
+Use `layer: readonly (number | undefined)[]` in the input type for that face.
 
 Positions start at zero.
-For `[2, 3, 7]` the third port is `"layer2"` and Add returns `[{ total: 12 }]`.
-The [saved names](workspace.md#cables) can be `layer0`, `layer1` and `layer4` after two middle rows have been removed.
+For `[2, 3, 7]` the third port is `"layer2"` and Add returns `{ total: 12 }`.
+The [saved names](workspace.md#cables) can be `layer0`, `layer1`, and `layer4` after two middle rows have been removed.
 The face counts by position for both `field("layer" + i)` and `.ports({ input: "layer" + i, label })`.
 
 A result property can grow too.
 Words gives each word its own output.
-Its face gets the current list of words from [`all<Words>()`](execute.md#all).
+Its face gets the current list of words from the second argument of [`display`](display_and_fields.md#display).
 
 ```ts drawn
-import { all, type Several } from "@gemma/core";
+import type { Several } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
 
-type Row = { text: string | null };
+type Row = { text: string };
 type Result = { word: Several<string> };
 
 export default class Words {
   text = "red green blue";
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ text }) => ({ word: text?.match(/\S+/g) ?? [] }));
+  execute({ text }: Row): Result {
+    return { word: text.match(/\S+/g) ?? [] };
   }
 
-  display() {
-    const { outputs, index } = all<Words>();
-    const words = outputs[index]?.word ?? [];
+  display(_row: Partial<Row>, result?: Result) {
+    const words = result?.word ?? [];
     return plate(field("text"), ...words.map((word, i) =>
       readout(word).ports({ output: "word" + i, label: "Word " + (i + 1) })
     ));
@@ -192,13 +199,14 @@ The types stay the same.
 For example, `.hide("b")` hides B when a calculation needs only A.
 A connected port stays visible, dimmed.
 The node still receives B, so its calculation must decide when to ignore it.
+Make B optional if the node should run without it.
 
 ```ts drawn [{},{"values":{"shape":"Free","height":80}}]
 import type { Vector2 } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 
-type Row = { width: number | null; height: number | null };
-type Result = { size: Vector2 | null };
+type Row = { width: number; height?: number };
+type Result = { size: Vector2 };
 
 export default class Frame {
   static meta = { name: "Frame" };
@@ -206,12 +214,9 @@ export default class Frame {
   width = 240;
   height = 120;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ width, height }) => {
-      if (this.shape === "Square") height = width;
-      if (width === null || height === null) return { size: null };
-      return { size: [width, height] };
-    });
+  execute({ width, height }: Row): Result | undefined {
+    if (this.shape === "Square") height = width;
+    if (height !== undefined) return { size: [width, height] };
   }
 
   display() {
@@ -235,15 +240,16 @@ Hiding an output leaves its value on the cable.
 
 A type variable carries a type from one port to another.
 First takes the first item from a list.
-Connect a list of numbers and Item gives a number or a gap.
+Connect a list of numbers and Item gives a number.
+An empty list gives no value.
 
 ```ts
-type Row<T> = { list: readonly (T | null)[] | null };
-type Result<T> = { item: T | null };
+type Row<T> = { list: readonly T[] };
+type Result<T> = { item: T };
 
 export default class First<T> {
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(({ list }) => ({ item: list?.[0] ?? null }));
+  execute({ list }: Row<T>): Result<T> | undefined {
+    if (list.length) return { item: list[0] };
   }
 }
 ```
@@ -258,24 +264,22 @@ The test applies to each member of a union.
 Here a string gives its length and a number gives a yes or no answer.
 
 ```ts
-type Row<T> = { value: T | null };
+type Row<T> = { value: T };
 type Answer<T> = T extends string ? number : boolean;
-type Result<T> = { answer: Answer<T> | null };
+type Result<T> = { answer: Answer<T> };
 
 export default class Inspect<T extends string | number> {
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(({ value }) => {
-      if (value === null) return { answer: null };
-      const answer = typeof value === "number" ? value > 0 : value.length;
-      return { answer: answer as Answer<T> };
-    });
+  execute({ value }: Row<T>): Result<T> {
+    const answer = typeof value === "number" ? value > 0 : value.length;
+    return { answer: answer as Answer<T> };
   }
 }
 ```
 
 Gemma resolves these relationships without creating or running the node.
-A [list](execute.md#lists-at-an-input) at a bare `T` arrives whole.
-At `unknown` it supplies one value per record.
+A [list](execute.md#lists) at a bare `T` arrives whole.
+A bare `T` requires a value.
+Use `T | undefined` to let the node run without one.
 
 ## Addresses
 
@@ -285,8 +289,8 @@ HTTP and HTTPS URLs are read-only.
 
 ### Address<Prefix, Mode>
 
-A string with a picker for a field, an input or a [constructor argument](properties.md#constructor-arguments).
-For example, `file: Address<".txt"> | null` in `Row` gives the local field `file = ""` a text file picker.
+A string with a picker for a field, an input, or a [constructor argument](properties.md#constructor-arguments).
+For example, `file: Address<".txt">` in `Row` gives the local field `file = ""` a text file picker.
 The field displays a name such as `Desk`.
 The node receives the complete address, such as `midi:Desk`.
 An empty string means no selection.
@@ -330,6 +334,7 @@ Sends a changed value and returns whether Gemma passed it on.
 For a monitor, the return value indicates whether the monitor is open.
 
 The value stays in effect until the node writes `null`, fails, or disappears.
+Gemma also withdraws the value when it [skips the node](execute.md#empty-inputs).
 A monitor then closes.
 A file retains its contents.
 For files, sound, and messages, the [`?append` parameter](#replacement-and-append) sends every write, including repeated values.
@@ -352,19 +357,17 @@ Save encodes them.
 ```plan ts
 import { read, type Address } from "@gemma/core";
 
-type Row = { file: Address<".txt,.md"> | null };
-type Result = { text: string | null };
+type Row = { file: Address<".txt,.md"> };
+type Result = { text: string };
 
 export default class ReadText {
   static meta = { name: "Read text" };
   file = "";
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ file }) => {
-      if (!file) return { text: null };                | Nothing chosen
-      const bytes = read(file);                        | File dependency
-      if (bytes === null) return { text: null };       | Still loading
-      return { text: bytes.toString() };
-    });
+  execute({ file }: Row): Result | undefined {
+    if (!file) return;           | Nothing chosen
+    const bytes = read(file);    | File dependency
+    if (bytes === null) return;  | Still loading
+    return { text: bytes.toString() };
   }
 }
 ```
@@ -382,37 +385,34 @@ The output type determines which parsed values the node can return.
 ```ts
 import { read, type Address } from "@gemma/core";
 
-type Row = { file: Address<".json"> | null };
-type Result = { values: (number | null)[] | null };
+type Row = { file: Address<".json"> };
+type Result = { values: (number | null)[] };
 
 export default class Sequence {
   static meta = { name: "Sequence" };
   file = "";
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ file }) => {
-      if (!file) return { values: null };
-      const bytes = read(file);
-      if (bytes === null) return { values: null };
-      let values: unknown;
-      try {
-        values = JSON.parse(bytes.toString());
-      } catch {
-        throw "Choose a valid JSON file";
-      }
-      const fits = (n: unknown) => n === null || Number.isFinite(n);
-      if (!Array.isArray(values) || !values.every(fits)) {
-        throw "Choose a list of numbers or gaps";
-      }
-      return { values };
-    });
+  execute({ file }: Row): Result | undefined {
+    if (!file) return;
+    const bytes = read(file);
+    if (bytes === null) return;
+    let values: unknown;
+    try {
+      values = JSON.parse(bytes.toString());
+    } catch {
+      throw "Choose a valid JSON file";
+    }
+    const fits = (n: unknown) => n === null || Number.isFinite(n);
+    if (!Array.isArray(values) || !values.every(fits)) {
+      throw "Choose a list of numbers or nulls";
+    }
+    return { values };
   }
 }
 ```
 
 Sequence accepts `[0, null, 5]` and preserves all three positions.
 The list `["5"]` parses successfully but fails the numeric check.
-Each file produces one record with an [array field](execute.md#lists-at-an-input).
-For a single file containing `[0, null, 5]`, the Values cable carries `[[0, null, 5]]`.
+For the first file, the Values cable carries [one list](execute.md#lists), `[0, null, 5]`.
 
 ## Replacement and append
 
@@ -430,9 +430,9 @@ Adding `?append` to one of these addresses makes `write` throw an exception.
 import { write, type Address } from "@gemma/core";
 
 type Row = {
-  file: Address<".txt", "save"> | null;
-  line: string | null;
-  add: boolean | null;
+  file: Address<".txt", "save">;
+  line: string;
+  add: boolean;
 };
 
 export default class AddLine {
@@ -440,21 +440,16 @@ export default class AddLine {
   file = "";
   line = "";
   add = false;
-  private previous: (boolean | null)[] = [];
+  private previous = false;
 
-  execute(given: readonly Row[]) {
-    given.forEach(({ file, line, add }, i) => {
-      if (file && line !== null && add && this.previous[i] === false) {
-        write(file + "?append", line + "\n");
-      }
-    });
-    this.previous = given.map(({ add }) => add);
-    return [];
+  execute({ file, line, add }: Row) {
+    if (file && add && !this.previous) write(file + "?append", line + "\n");
+    this.previous = add;
   }
 }
 ```
 
-Add line tracks the previous Add value at each position and writes once per transition from off to on.
+Add line tracks the previous Add value and writes once per transition from off to on.
 Editing Line while Add stays on runs the node again without appending a duplicate.
 
 ## Save and Tape triggers
@@ -473,16 +468,15 @@ A change to `false` cancels it.
 
 A replacement write starts a new recording.
 `write(file, "")` starts an empty file.
-Record values uses the first input record to control a single file.
-It starts a JSON list with `"["`, appends one number or `null` per tick, and closes the list with `"]"`.
+The Record values node starts a JSON list with `"["`, appends one number or `null` per tick, and closes the list with `"]"`.
 
 ```ts
 import { write, type Address } from "@gemma/core";
 
 type Row = {
-  file: Address<".json", "save"> | null;
-  record: boolean | null;
-  value: number | null;
+  file?: Address<".json", "save">;
+  record?: boolean;
+  value?: number;
 };
 
 export default class RecordValues {
@@ -490,23 +484,22 @@ export default class RecordValues {
   file = "";
   record = false;
   value = 0;
-  async *execute(given: readonly Row[]): AsyncGenerator<never[], never[], readonly Row[]> {
-    while (given[0]?.record && given[0].file) {
-      const { file } = given[0];
+  async *execute(row: Row): AsyncGenerator<void, void, Row> {
+    while (row.record && row.file) {
+      const { file } = row;
       const append = file + "?append";
       write(file, "[");
       let comma = "";
       try {
         do {
-          write(append, comma + JSON.stringify(given[0].value));
+          write(append, comma + JSON.stringify(row.value ?? null));
           comma = ",";
-          given = yield [];
-        } while (given[0]?.record && given[0].file === file);
+          row = yield;
+        } while (row.record && row.file === file);
       } finally {
         write(append, "]");
       }
     }
-    return [];
   }
 }
 ```
@@ -515,7 +508,7 @@ A file change reaches the generator when it resumes at [`yield`](time.md#several
 The [`finally` block](time.md#cleanup) closes the previous list.
 The outer loop opens the new file and writes the current value on the same tick.
 For consecutive integers, a file ending at 84 is followed by a file starting at 85.
-A [`return []`](time.md#several-answers) at the switch would skip 85.
+A [`return`](time.md#several-answers) at the switch would skip 85.
 
 The same timing applies to film encoders.
 The old encoder’s final bytes belong to the old file.
@@ -555,8 +548,8 @@ The fields `out = ""` and `inbox = ""` start with no channel selected.
 
 | Property in `Row` | Use in `execute` |
 | --- | --- |
-| `out: Address<"channel:", "save"> | null` | `if (out) write(out, level)` |
-| `inbox: Address<"channel:"> | null` | `const level = inbox ? read(inbox) : null` |
+| `out: Address<"channel:", "save">` | `if (out) write(out, level)` |
+| `inbox: Address<"channel:">` | `const level = inbox ? read(inbox) : null` |
 
 Renaming a channel updates the addresses and preserves the keys `out` and `inbox`.
 The project’s channel list stores each channel’s description, icon, category, and value type.
@@ -576,21 +569,21 @@ The [mouse, keyboard, and gamepad](#mouse-keyboard-and-gamepad) report their cur
 ```ts
 import { read, type Address, type Picture } from "@gemma/core";
 
-type Row = { source: Address<"camera:"> | null };
-type Result = { image: Picture | null };
+type Row = { source: Address<"camera:"> };
+type Result = { image: Picture };
 
 export default class LiveCamera {
   static meta = { name: "Live camera" };
   source = "";
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ source }) => ({
-      image: source ? read<Picture>(source) : null,
-    }));
+  execute({ source }: Row): Result | undefined {
+    if (!source) return;
+    const image = read<Picture>(source);
+    if (image) return { image };
   }
 }
 ```
 
-Live camera sets `image` to `null` until a source is selected and the first [texture](textures.md) arrives.
+Live camera returns no value until a source is selected and the first [texture](textures.md) arrives.
 After that, Image holds the latest frame.
 Its Source input accepts a cable, so the camera can change during playback.
 [Camera](properties.md#constructor-arguments) takes its device address once at construction.
@@ -613,8 +606,8 @@ Readers on the same clock receive the same block in a tick.
 
 | Device picker | Instance field | Property in `Row` |
 | --- | --- | --- |
-| Microphone | `device = "sound:"` | `device: Address<"sound:"> | null` |
-| Speaker | `device = "sound:"` | `device: Address<"sound:", "save"> | null` |
+| Microphone | `device = "sound:"` | `device: Address<"sound:">` |
+| Speaker | `device = "sound:"` | `device: Address<"sound:", "save">` |
 
 The address `"sound:"` follows the system default.
 If a named device disappears, reading it causes a fault and writing to it returns `false`.
@@ -623,31 +616,24 @@ For speakers, `write(device + "?append", audio)` sends [every block](sound.md#sp
 ```ts
 import { write, type Address, type Picture } from "@gemma/core";
 
-type Row = { target: Address<"screen:", "save"> | null; image: Picture | null };
+type Row = { target: Address<"screen:", "save">; image: Picture };
 type Result = { open: boolean };
 
 export default class Projector {
   static meta = { name: "Projector" };
   target = "";
-  private targets = new Set<string>();
+  private previous = "";
 
-  execute(given: readonly Row[]): Result[] {
-    const next = new Set<string>();
-    for (const { target } of given) {
-      if (target) next.add(target);
-    }
-    for (const target of this.targets) {
-      if (!next.has(target)) write(target, null);
-    }
-    this.targets = next;
-    return given.map(({ target, image }) => ({
-      open: target ? write(target, image) : false,
-    }));
+  execute({ target, image }: Row): Result {
+    if (this.previous && this.previous !== target) write(this.previous, null);
+    this.previous = target;
+    return { open: target ? write(target, image) : false };
   }
 }
 ```
 
-Projector writes `null` to close each monitor whose address has disappeared from the input records.
+Projector writes `null` to close the previous monitor when Target changes.
+If Image has no value, Gemma skips Projector and closes the monitor.
 For a monitor, `write` reports whether the display is open.
 Escape closes it until its address changes.
 
@@ -694,13 +680,13 @@ export default class Vote {
   static meta = { name: "Vote" };
   page: Address<".html"> = "";
 
-  execute(): Result[] {
-    if (!this.page) return [];
+  execute(): Result | undefined {
+    if (!this.page) return;
     const server = read(`server:8080?${this.page}`);
-    if (!server) return [];
+    if (!server) return;
     const yes = server.visitors.filter(visitor => visitor.value === "yes").length;
     write("server:8080", yes);
-    return [{ link: server.link, yes }];
+    return { link: server.link, yes };
   }
 
   display() {
@@ -735,7 +721,7 @@ Nodes that read the same page on the same address and port share one server.
 If they ask for different pages, the first keeps the port until it leaves.
 It closes when the last reader leaves or the project stops.
 
-## Mouse, keyboard and gamepad
+## Mouse, keyboard, and gamepad
 
 `read("mouse:")` tracks the pointer in a window.
 [`onDrag`](press_and_drag.md#ondrag) handles drags on a control on the node’s face.
@@ -747,16 +733,16 @@ type Result = { point: Vector2 };
 
 export default class DragPoint {
   static meta = { name: "Drag point" };
-  execute(): Result[] {
+  execute(): Result | undefined {
     const mouse = read("mouse:");
-    if (!mouse?.buttons.includes("Left")) return [];
-    return [{ point: [mouse.x, mouse.y] as const }];
+    if (!mouse?.buttons.includes("Left")) return;
+    return { point: [mouse.x, mouse.y] };
   }
 }
 ```
 
 Drag point reports the pointer position relative to the center of the window while the left button is down.
-Releasing the button returns an empty list.
+Releasing the button leaves the output empty.
 
 | Address | Value |
 | --- | --- |

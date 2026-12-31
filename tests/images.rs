@@ -10,11 +10,11 @@ const PICTURE: &str = r#"export default class {
     format = "rgba8";
     bytes = [];
     static test = 'fields width:number height:number format:string bytes:unknown[]; in width height format bytes; out image:texture';
-    execute(rows) { return rows.map(({ width, height, format, bytes }) => ({ image: { width, height, data: (format === 'rgba16f' ? Float16Array : format.endsWith('32f') ? Float32Array : Uint8Array).from(bytes) } })); }
+    execute({ width, height, format, bytes }) { return { image: { width, height, data: (format === 'rgba16f' ? Float16Array : format.endsWith('32f') ? Float32Array : Uint8Array).from(bytes) } }; }
 }"#;
 const NOTHING: &str = "export default class {
     static test = 'out image:texture value:number mode:string pressed:boolean';
-    execute() { return [{ image: null, value: null, mode: null, pressed: null }]; }
+    execute() {}
 }";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -121,10 +121,9 @@ impl Bench {
         let graph = Self::graph(node, config, wires);
         let mut plan = self.0.compile(&graph).unwrap();
         let results = plan.run().unwrap();
-        let image = &results["n"]["image"][0];
-        if image.is_null() {
+        let Some(image) = results["n"].get("image") else {
             return (results, None);
-        }
+        };
         let side = |key: &str| image["texture"][key].as_u64().unwrap() as usize;
         assert_eq!(image["texture"]["format"], "rgba8");
         let picture = Picture {
@@ -327,7 +326,7 @@ async fn composite_says_what_an_empty_input_means() {
     let wires = vec![("background", picture.node())];
     let (results, out) = bench.run(COMPOSITE, json!({"opacity0": 0.3}), wires);
     assert_eq!(out.unwrap(), picture);
-    assert_eq!(results["n"]["image"][0], results["background"]["image"][0]);
+    assert_eq!(results["n"]["image"], results["background"]["image"]);
     let clear = Picture::new(5, 4, |_, _| [0; 4]);
     let config = json!({"modes":{"layer0":"Multiply"}, "opacity0": 0.3});
     let alone = bench.composite(Some(&picture), None, config.clone());
@@ -395,7 +394,7 @@ async fn mask_says_what_an_empty_input_means() {
     let config = json!({"invert": true});
     let (results, out) = bench.run(MASK, config.clone(), vec![("image", picture.node())]);
     assert_eq!(out.unwrap(), picture);
-    assert_eq!(results["n"]["image"][0], results["image"]["image"][0]);
+    assert_eq!(results["n"]["image"], results["image"]["image"]);
     let wires = vec![("image", picture.node()), ("invert", nothing("pressed"))];
     assert_eq!(bench.run(MASK, config.clone(), wires).1.unwrap(), picture);
     for wires in [
@@ -495,10 +494,10 @@ async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], control
     const INK: &str = r#"export default class {
         torn = false;
         static test = 'fields torn:boolean; in torn; out image:texture';
-        execute(rows) { return rows.map(({ torn }) => ({ image: { width: 4, height: 4, data: () => {
+        execute({ torn }) { return { image: { width: 4, height: 4, data: () => {
             if (torn) throw Error("torn ink");
             return new Uint8Array(64).fill(255);
-        } } })); }
+        } } }; }
     }"#;
     let mut engine = Bench::new(node).await.0;
     engine.fixture("ink", INK).unwrap();
@@ -541,7 +540,7 @@ async fn levels_reads_and_returns_the_numbers_of_a_picture_of_numbers() {
     let graph = Bench::graph("levels", config, wires);
     let mut plan = bench.0.compile(&graph).unwrap();
     let results = plan.run().unwrap();
-    assert_eq!(results["n"]["image"][0]["texture"]["format"], "r32f");
+    assert_eq!(results["n"]["image"]["texture"]["format"], "r32f");
     match plan.read_buffer("n", "image", Some("r32f")) {
         Ok(MediaBuffer::F32(found)) if cfg!(target_os = "macos") => {
             assert_eq!(found.len(), 4);

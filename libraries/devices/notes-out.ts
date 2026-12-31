@@ -1,20 +1,24 @@
-import { all, type Address, type Range, type Step, type Span, type Percent } from "@gemma/core";
+import type { Address, Range, Step, Span, Percent } from "@gemma/core";
 import { keyAt, soon, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, piano, plate } from "@gemma/ui";
 import { send, small } from "./midi.ts";
 import { destination, onChannel, tall, width } from "./learn.ts";
 
-const notes = (channel: number | null) => onChannel("Notes", channel);
+type Pitch = Range<0, 127> & Step<1>;
+const pitches = (pitch: Pitch | readonly Pitch[]) => {
+  const list = typeof pitch === "number" ? [pitch] : pitch;
+  return [...new Set(list.map(note => Math.max(0, Math.min(127, Math.round(note)))))];
+};
 
 type Row = {
   /** The pitch of the note, where 60 is middle C. */
-  pitch: Range<0, 127> & Step<1> | null;
+  pitch: Pitch | readonly Pitch[];
   /** How hard the note is struck, from 0 to 1. */
-  velocity: Percent & Span<0, 1> | null;
+  velocity: Percent & Span<0, 1>;
   /** Plays the note while this is on. */
-  pressed: boolean | null;
+  pressed: boolean;
   /** The MIDI channel, from 1 to 16. */
-  channel: Range<1, 16> & Step<1> | null;
+  channel: Range<1, 16> & Step<1>;
 };
 
 export default class NotesOut {
@@ -31,24 +35,22 @@ export default class NotesOut {
   wire = "";
 
   channel: Range<1, 16> & Step<1> = 1;
-  pitch: Range<0, 127> & Step<1> = 60;
+  pitch: Pitch = 60;
   velocity: Percent & Span<0, 1> = 0.8;
   pressed = false;
   held = false;
   pending = false;
 
-  execute(given: readonly Row[]) {
+  execute({ pitch, velocity, pressed, channel }: Row) {
     const play = this.held || this.pending;
     this.pending = false;
     if (play && !this.held) soon();
-    return send(this, given, ({ pitch, velocity, pressed, channel }) =>
-      (pressed || play) && pitch !== null && velocity && channel !== null
-        ? Uint8Array.of(144 + (Math.floor(channel) - 1), Math.round(pitch), Math.max(1, small(velocity))) : null);
+    const down = (pressed || play) && velocity ? pitches(pitch) : [];
+    send(this, ...down.map(note => Uint8Array.of(143 + Math.floor(channel), note, Math.max(1, small(velocity)))));
   }
 
-  display({ pressed, channel }: Row) {
-    const { device } = this, down = new Set<number>();
-    for (const { pitch, pressed } of all<NotesOut>().inputs) if ((pressed || this.held) && pitch !== null) down.add(Math.round(pitch));
+  display({ pressed, channel, pitch }: Partial<Row>) {
+    const { device } = this, down = (pressed || this.held) && pitch !== undefined ? pitches(pitch) : [];
     const keys = piano(width, down), wired = plugged("pressed");
     const press = ({ held }: { held: boolean }) => {
       if (held && !this.held) this.pending = true;
@@ -61,6 +63,6 @@ export default class NotesOut {
     const play = canvas(width, tall, p => p.show("Play", 0, 0, width, tall, {
       fill: pressed || this.held ? "down" : "key", ...wired ? { onPress: false } : { cursor: "pointer", onDrag: press },
     }));
-    return plate(keys, field("pitch"), field("velocity"), play.ports({ input: "pressed" }), field("channel"), destination(device, notes(channel)));
+    return plate(keys, field("pitch"), field("velocity"), play.ports({ input: "pressed" }), field("channel"), destination(device, onChannel("Notes", channel)));
   }
 }

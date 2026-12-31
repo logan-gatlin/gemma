@@ -1,4 +1,4 @@
-import { all, type Color, type Kind, type Numbers, type Picture, type Sound, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { type Color, type Kind, type Numbers, type Picture, type Sound, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 import { fraction, itemOf, kindsOf, plugged, roundoff, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate, travel } from "@gemma/ui";
 import { example } from "./lists.ts";
@@ -9,23 +9,25 @@ type Coordinates = Vector2 | Vector3 | Vector4 | Color;
 type Measure = number | Coordinates;
 type Countable = Measure | string | Picture | Sound | Record<string, unknown>;
 type List = readonly (Countable | null)[] | Coordinates;
-type Amount<V = Coordinates> = number | V | readonly (number | null)[];
-type Reduced<T> = T extends Coordinates ? number | T
-  : T extends readonly (Vector2 | null)[] ? Amount<Vector2>
-  : T extends readonly (Vector3 | null)[] ? Amount<Vector3>
-  : T extends readonly (Vector4 | Color | null)[] ? Amount<Vector4>
-  : T extends readonly (Coordinates | null)[] ? Amount : number;
+type Items<T, V> = T extends Coordinates | readonly Countable[] ? readonly V[] : readonly (V | null)[];
+type Amount = Measure | readonly (number | null)[];
+type Combined<T> = T extends readonly (Vector2 | null)[] ? Vector2
+  : T extends readonly (Vector3 | null)[] ? Vector3
+  : T extends readonly (Vector4 | Color | null)[] ? Vector4 : Coordinates;
+type Reduced<T, A, W> = T extends Coordinates ? A extends "Vector" ? number : W extends "Count" ? number : T
+  : T extends readonly (Coordinates | null)[] ? A extends "Vector" ? Items<T, number> : W extends "Count" ? number : Combined<T>
+  : number;
 
 type Row<T> = {
   /** The numbers to combine, or any items to count. */
-  list: T | null;
+  list: T;
 };
 
-type Result<V> = {
+type Result<V, T = List> = {
   /** The result for the whole list. */
-  value: V | null;
+  value: V | undefined;
   /** The result up to each item, as a list. */
-  soFar: readonly (V | null)[] | null;
+  soFar: Items<T, V>;
 };
 
 const measured = (value: unknown): value is Measure => typeof value === "number" || Array.isArray(value) && value.length >= 2 && value.length <= 4 && value.every(n => typeof n === "number");
@@ -37,11 +39,11 @@ function vectorOf(width: number, part: (i: number) => number): Coordinates {
   return [part(0), part(1), part(2), part(3)];
 }
 
-function add(list: Numbers, way: Way): { value: number | null; soFar: (number | null)[] };
-function add(list: readonly unknown[], way: Way, none?: () => Measure): { value: Measure | null; soFar: (Measure | null)[] };
+function add(list: Numbers, way: Way): { value: number | undefined; soFar: (number | null)[] };
+function add(list: readonly unknown[], way: Way, none?: () => Measure): { value: Measure | undefined; soFar: (Measure | null)[] };
 function add(list: readonly unknown[], way: Way, none?: () => Measure) {
   const soFar = new Array<Measure | null>(list.length), parts: { sum: number; rest: number; tail: number; scale: number }[] = [];
-  let count = 0, last: Measure | null = way === "Count" ? 0 : null;
+  let count = 0, last: Measure | undefined = way === "Count" ? 0 : undefined;
   function take(n: number, index: number) {
     const part = parts[index] ??= { sum: 0, rest: 0, tail: 0, scale: 1 };
     if (way === "Min") return part.sum = count === 1 ? n : Math.min(part.sum, n);
@@ -74,25 +76,24 @@ function add(list: readonly unknown[], way: Way, none?: () => Measure) {
     if (way === "Count") last = count;
     else {
       if (!measured(value)) throw `${way} needs numbers`;
-      if (last !== null && sizeOf(last) !== sizeOf(value)) throw "The items have different sizes";
+      if (last !== undefined && sizeOf(last) !== sizeOf(value)) throw "The items have different sizes";
       last = typeof value === "number" ? take(value, 0) : vectorOf(value.length, i => take(value[i], i));
     }
     soFar[i] = last;
   }
-  return { value: last === null && way === "Sum" ? none?.() ?? 0 : last, soFar };
+  return { value: last === undefined && way === "Sum" ? none?.() ?? 0 : last, soFar };
 }
 
 const coordinates = (kind?: Kind) => !!kind && kindsOf(kind).every(({ type }) => type === "vector" || type === "color");
-const single = (list: List | null, kind?: Kind): list is Coordinates => typeof list?.[0] === "number" && coordinates(kind);
+const single = (list: List | undefined, kind?: Kind): list is Coordinates => typeof list?.[0] === "number" && coordinates(kind);
 
 function vectors(list: List, item: Kind) {
   for (let i = 0; i < list.length; i++) if (list[i] != null) return Array.isArray(list[i]);
   return coordinates(item);
 }
 
-function reduce<T extends List>(list: T | null, way: Way, axis: Axis, kind?: Kind): Result<Reduced<T>>;
-function reduce(list: List | null, way: Way, axis: Axis, kind?: Kind): Result<Amount> {
-  if (!list) return { value: null, soFar: null };
+function reduce<T extends List, A extends Axis, W extends Way>(list: T, way: W, axis: A, kind?: Kind): Result<Reduced<T, A, W>, T>;
+function reduce(list: List, way: Way, axis: Axis, kind?: Kind): Result<Amount> {
   if (single(list, kind)) return add(axis === "List" ? [list] : list, way);
   const item = itemOf(kind);
   if (axis === "Vector" && vectors(list, item)) {
@@ -108,7 +109,7 @@ function reduce(list: List | null, way: Way, axis: Axis, kind?: Kind): Result<Am
 
 const width = 236, height = 104, edge = 9, base = height - 12, tones = ["#ff8f7d", "#7de39a", "#7db8ff", "#d9b3ff"];
 
-function graph(list: readonly unknown[] | null, soFar: Result<Amount>["soFar"], way: Way, preview: boolean) {
+function graph(list: readonly unknown[] | undefined, soFar: Result<Amount>["soFar"] | undefined, way: Way, preview: boolean) {
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
     if (!list?.length || !soFar) return p.show(null, 0, 0, width, height);
@@ -149,7 +150,7 @@ function graph(list: readonly unknown[] | null, soFar: Result<Amount>["soFar"], 
   });
 }
 
-export default class Total<T extends List> {
+export default class Total<T extends List, A extends Axis = "List", W extends Way = "Sum"> {
   static meta = {
     name: "Total",
     accent: "#8fc7ff",
@@ -160,25 +161,24 @@ export default class Total<T extends List> {
       <path d="M13.8 5V3H4.2l5 6-5 6h9.6v-2"/>
     </svg>`,
   };
-  axis: Axis = "List";
-  way: Way = "Sum";
+  axis = "List" as A;
+  way = "Sum" as W;
 
-  execute(given: readonly Row<T>[]): Result<Reduced<T>>[] {
-    const { way, axis } = this, kind = typeOf<Kind>("list");
-    return given.map(({ list }) => reduce(list, way, axis, kind));
+  execute({ list }: Row<T>): Result<Reduced<T, A, W>, T> {
+    return reduce(list, this.way, this.axis, typeOf<Kind>("list"));
   }
 
-  display({ list }: Row<T>) {
+  display({ list }: Partial<Row<T>>, output?: Result<Reduced<T, A, W>, T>) {
     const { axis, way } = this;
-    const view = all<Total<T>>(), preview = !plugged("list"), kind = typeOf<Kind>("list"), alone = single(list, kind);
-    const shown = preview ? add(example, way) : view.outputs[view.index];
-    let source: readonly unknown[] | null = preview ? example : alone && axis === "List" ? [list] : list;
-    let { value, soFar }: Result<Amount> = shown ?? { value: null, soFar: null };
+    const preview = !plugged("list"), kind = typeOf<Kind>("list"), alone = single(list, kind);
+    const shown = preview ? add(example, way) : output;
+    let source: readonly unknown[] | undefined = preview ? example : alone && axis === "List" ? [list] : list;
+    let { value, soFar }: Partial<Result<Amount>> = shown ?? {};
     const points = list && (alone || vectors(list, itemOf(kind)));
     if (points && !alone && axis === "Vector") {
-      source = Array.isArray(list[0]) ? list[0] : null;
-      value = Array.isArray(value) ? value[0] ?? null : null;
-      soFar = Array.isArray(soFar?.[0]) ? soFar[0] : null;
+      source = Array.isArray(list[0]) ? list[0] : undefined;
+      value = Array.isArray(value) ? value[0] ?? undefined : undefined;
+      soFar = Array.isArray(soFar?.[0]) ? soFar[0] : undefined;
     }
     const result = canvas(width, 44, p => {
       p.rect(0, 0, width, 44, "glass");

@@ -18,11 +18,11 @@ import Props from "./props.ts";
 export default class Example extends Props { display() { return ${part}; } }`;
 
 const preview = (file, output, access) => `import Node from "${file}";
-import { all, gp } from "@gemma/core";
+import { gp } from "@gemma/core";
 import { screen } from "@gemma/ui";
 export default class Preview extends Node {
-  display() {
-    const { outputs, index } = all(), value = outputs[index]?.${access};
+  display(_, result) {
+    const value = result?.${access};
     if (value == null) throw "No picture at output " + ${JSON.stringify(output)};
     const { width, height } = value;
     if (!width || !height) return screen(value);

@@ -28,13 +28,13 @@ async fn library(code: &str) -> Value {
         ])();
         export default class {{
             static test = 'out result:unknown';
-            execute() {{ return [{{ result: (() => {{ {code} }})() }}]; }}
+            execute() {{ return {{ result: (() => {{ {code} }})() }}; }}
         }};"#,
         env!("GEMMA_TEST_ROOT")
     );
     engine.fixture("probe", source).unwrap();
     let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"][0].clone()
+    engine.execute("probe", &none, &none).unwrap()["result"].clone()
 }
 
 #[tokio::test]
@@ -232,18 +232,7 @@ async fn node(kind: &str) -> impl FnMut(Value, Value) -> Value {
     engine.register("node", library_node(kind)).await.unwrap();
     move |config, inputs| {
         let results = engine.execute("node", &values(config), &values(inputs));
-        results.map_or_else(
-            |error| json!(error.to_string()),
-            |results| {
-                results
-                    .into_iter()
-                    .map(|(name, column)| {
-                        assert_eq!(column.as_array().unwrap().len(), 1);
-                        (name, column[0].clone())
-                    })
-                    .collect()
-            },
-        )
+        results.map_or_else(|error| json!(error.to_string()), |result| json!(result))
     }
 }
 
@@ -271,24 +260,11 @@ async fn a_point_on_a_path_is_found_and_never_made_up() {
     let empty = json!({"contours":[]});
     let speck = line(&[[7., 8.]]);
     let huge = line(&[[-1e308, 0.], [1e308, 0.]]);
-    for (inputs, position, distance, length) in [
-        (json!({"path":null}), Value::Null, Value::Null, Value::Null),
-        (
-            json!({"path":slope,"progress":null}),
-            Value::Null,
-            Value::Null,
-            json!(500),
-        ),
-        (json!({"path":empty}), Value::Null, Value::Null, json!(0)),
-        (json!({"path":speck}), json!([7, 8]), json!(0), json!(0)),
-    ] {
-        let found = run(json!({}), inputs.clone());
-        assert_eq!(
-            found,
-            json!({"position":position,"distance":distance,"length":length,"tangent":null,"normal":null,"transform":null}),
-            "{inputs}"
-        );
-    }
+    assert_eq!(run(json!({}), json!({"path":empty})), json!({"length":0}));
+    assert_eq!(
+        run(json!({}), json!({"path":speck})),
+        json!({"position":[7,8],"distance":0,"length":0})
+    );
     let found = run(json!({}), json!({"path":huge}));
     assert_eq!(found, "The path is too large");
 }
@@ -313,9 +289,6 @@ async fn a_path_is_trimmed_and_never_made_up() {
         ),
         (json!({"end":0}), json!({"path":slope}), empty.clone()),
         (json!({}), json!({"path":empty}), empty.clone()),
-        (json!({}), json!({"path":null}), Value::Null),
-        (json!({}), json!({"path":slope,"start":null}), Value::Null),
-        (json!({}), json!({"path":slope,"end":null}), Value::Null),
     ] {
         let kept = run(config.clone(), inputs.clone());
         close(&kept["path"], &expected, 1e-9);
@@ -358,7 +331,7 @@ fn a_node_can_place_beads_at_regular_distances_on_a_path() {
     let results = engine
         .execute("beads", &values(json!({"gap":30})), &inputs)
         .unwrap();
-    let dots = results["path"][0]["contours"].as_array().unwrap();
+    let dots = results["path"]["contours"].as_array().unwrap();
     let places: Vec<_> = dots.iter().map(|dot| point(&dot["knots"][0])).collect();
     assert_eq!(places, [[0., 0.], [30., 0.], [60., 0.], [90., 0.]]);
 }

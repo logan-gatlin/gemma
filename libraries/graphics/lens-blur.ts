@@ -1,5 +1,5 @@
-import { gp, type Vector2, all, type Picture, type Range, type Unit, type Step, type Pixels, type Degrees } from "@gemma/core";
-import { filled, vectors, plugged } from "@gemma/core/internal.ts";
+import { gp, type Vector2, type Picture, type Range, type Unit, type Step, type Pixels, type Degrees } from "@gemma/core";
+import { vectors, plugged } from "@gemma/core/internal.ts";
 import { field, moved, plate } from "@gemma/ui";
 import { cornersOf, lens } from "./lens.ts";
 import { paintedOf } from "./pass.ts";
@@ -12,22 +12,22 @@ const at = (length: number, angle: number): Vector2 => [middle[0] - length * sin
 
 type Row = {
   /** The picture to put out of focus. */
-  image: Picture | null;
+  image: Picture;
   /** Where to blur: black stays sharp, white blurs in full. */
-  radiusMap?: Picture | null;
+  radiusMap?: Picture;
   /** How large a point of light grows, in pixels. */
-  radius: Pixels<0> | null;
+  radius: Pixels<0>;
   /** How many sides the spots have; with fewer than 3 they are round. */
-  blades: Range<0, 12> & Step<1> | null;
+  blades: Range<0, 12> & Step<1>;
   /** How far the shape of the spots is turned, in degrees. */
-  rotation: Degrees | null;
+  rotation: Degrees;
   /** How many times brighter bright points shine in the blur. */
-  highlights: Range<1> & Step<0.1> & Unit<"×"> | null;
+  highlights: Range<1> & Step<0.1> & Unit<"×">;
 };
 
 type Result = {
   /** The blurred picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class LensBlur {
@@ -45,18 +45,15 @@ export default class LensBlur {
   rotation: Degrees = 0;
   highlights: Range<1> & Step<0.1> & Unit<"×"> = 4;
 
-  execute(rows: readonly Row[]): Result[] {
-    return rows.map(given => {
-      if (!filled(given, "image", "radius", "blades", "rotation", "highlights") || given.radiusMap === null) return { image: null };
-      const { image, radiusMap, radius, blades, rotation, highlights } = given;
-      return { image: lens(image, radius, { map: radiusMap && paintedOf(radiusMap), blades, rotation, highlights }) };
-    });
+  execute(given: Row): Result {
+    const { image, radiusMap, radius, blades, rotation, highlights } = given;
+    return { image: lens(image, radius, { map: radiusMap && paintedOf(radiusMap), blades, rotation, highlights }) };
   }
 
-  display({ radius, rotation, blades }: Row) {
-    const { outputs, index } = all<LensBlur>(), image = outputs[index]?.image;
+  display({ radius, rotation, blades }: Partial<Row>, result?: Result) {
+    const image = result?.image;
     const face = preview(image, p => {
-      if (!image || radius === null || blades === null || rotation === null) return;
+      if (!image || radius === undefined || blades === undefined || rotation === undefined) return;
       const iris = lever(image), long = iris.arm(radius), tip = at(long, rotation), corners = cornersOf(blades);
       const points = Array.from({ length: corners }, (_, i) => at(long, rotation + 360 * i / corners));
       const path = corners ? gp.trail(points, true) : gp.oval(middle, long);

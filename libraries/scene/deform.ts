@@ -1,4 +1,4 @@
-import { all, type Kind, type Mesh, type Several, type Text, type Vector3 } from "@gemma/core";
+import type { Kind, Mesh, Several, Text, Vector3 } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
 import { internal, light, memo, plural } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
@@ -82,13 +82,13 @@ function deform(mesh: Mesh, made: Program, { numbers, images, lists }: NonNullab
 type Geometry = Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3> }>;
 type Row<T> = {
   /** The mesh to reshape. */
-  mesh: T | null;
+  mesh: T;
   /** Values in the order of the input lines in the code. */
   parameters: Several<unknown>;
 };
 type Result<T> = {
   /** The reshaped mesh. */
-  result: T | null;
+  result: T;
 };
 
 export default class Deform<T extends Geometry> {
@@ -107,25 +107,23 @@ export default class Deform<T extends Geometry> {
   };
   source: Text<"wgsl"> = initial;
 
-  execute(rows: readonly Row<T>[]): Result<T>[] {
+  execute({ mesh, parameters }: Row<T>): Result<T> | undefined {
     const made = running(this.source, moving);
     foresee(() => [moving(made), ...wants(made).out ? sharings : []]);
-    return rows.map(({ mesh, parameters }, index) => {
-      const fed = withParameters(made, parameters, index, values => feed(made, values));
-      if (!mesh || !fed) return { result: null };
-      needTriangles(mesh);
-      return { result: about(mesh).vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
-    });
+    const fed = withParameters(made, parameters, values => feed(made, values));
+    if (!fed) return;
+    needTriangles(mesh);
+    return { result: about(mesh).vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
   }
 
-  display({ mesh }: Row<T>) {
-    const { outputs, index } = all<Deform<T>>(), result = outputs[index]?.result;
+  display({ mesh }: Partial<Row<T>>, result?: Result<T>) {
+    const value = result?.result;
     const { inputs, key } = program(this.source);
     const count = mesh && plural(about(mesh).vertices / 3, "triangle");
     const model = canvas(284, 146, p => {
       p.rect(0, 0, 284, 146, "glass");
-      if (!result) return p.show(count, 5, 0, 274, 146, { color: "cable" });
-      p.show(result, 5, 5, 274, 114);
+      if (!value) return p.show(count, 5, 0, 274, 146, { color: "cable" });
+      p.show(value, 5, 5, 274, 114);
       p.show(count, 5, 119, 274, 22, { color: "cable", size: 13 });
     });
     return plate(model.ports({ input: "mesh", output: "result" }), field("source", sourceOptions), ...controls(inputs, undefined, key));

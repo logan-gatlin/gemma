@@ -8,9 +8,10 @@ type Paint = (p: Pen, at: (v: Point) => Vector2, unit: number) => void;
 export const width = 288;
 const height = 176, middle: Vector2 = [width / 2, height / 2], pitch = 20;
 
-export function shifted(point: Point, { dx, dy }: { readonly dx: number; readonly dy: number }, unit: number, solid: boolean): Vector3 {
+export function shifted(point: Point, { dx, dy }: { readonly dx: number; readonly dy: number }, unit: number, solid: boolean): Point {
   const [u, v] = solid ? project([1, 0, 0]) : [1, 0], up = solid ? project([0, 1, 0])[1] : -1;
-  return [moved(point[0], dx / u, unit), moved(point[1], (dy - dx / u * v) / up, unit), point[2] ?? 0];
+  const x = moved(point[0], dx / u, unit), y = moved(point[1], (dy - dx / u * v) / up, unit);
+  return solid ? [x, y, point[2] ?? 0] : [x, y];
 }
 export function scope(solid: boolean, points: readonly Point[], least: number, paint: Paint) {
   const view = (v: Point): Vector2 => solid ? project(v.length === 2 ? [...v, 0] : v) : [v[0], -v[1]];

@@ -3,19 +3,11 @@
   "nodes": {
     "bar": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "limit": "limit.value", "passed": "switch.selected", "places": "list.value" },
+      "inputs": { "limit": "limit.value", "passed": "above.list", "places": "y.value" },
       "values": {
-        "source": "name Bar;\ninput places: array<vec2f>;\ninput passed: array<f32>;\ninput limit: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(cream, deep, 340 - limit - p.y);\n  c = over(c, white, abs(p.y - 340 + limit) - 8);\n  for (var i = 0; i < placesCount; i++) {\n    c = over(c, select(pale, coral, passed[i] > 0.5), ball(p, vec2f(510 + places[i].x, 340 - places[i].y), 34));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "source": "name Bar;\ninput places: array<f32>;\ninput passed: array<f32>;\ninput limit: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(cream, deep, 340 - limit - p.y);\n  c = over(c, white, abs(p.y - 340 + limit) - 8);\n  for (var i = 0; i < placesCount; i++) {\n    c = over(c, select(pale, coral, passed[i] > 0.5), ball(p, vec2f(80 + 860 * f32(i) / f32(placesCount - 1), 340 - places[i]), 34));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
         "size": [1020, 680]
       }
-    },
-    "list": {
-      "kind": "@gemma/basics#vector",
-      "inputs": { "in0": "x.numbers", "in1": "y.value" }
-    },
-    "x": {
-      "kind": "@gemma/basics#number-series",
-      "values": { "from": -430, "to": 430, "count": 11 }
     },
     "y": {
       "kind": "@gemma/basics#list",
@@ -44,22 +36,20 @@
     "number-9": { "kind": "@gemma/basics#number", "values": { "value": 240 } },
     "number-10": { "kind": "@gemma/basics#number", "values": { "value": 10 } },
     "number-11": { "kind": "@gemma/basics#number", "values": { "value": 130 } },
-    "switch": {
-      "kind": "@gemma/signals#switch",
-      "inputs": {
-        "case0": "number-12.value",
-        "case1": "number-13.value",
-        "index": "compare.result"
+    "limit": { "kind": "@gemma/basics#number", "values": { "value": 20 } },
+    "above": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "y.value" },
+      "slots": { "step": { "node": "test", "inputs": { "item": "Item" }, "outputs": { "result": "Result" } } }
+    },
+    "test": {
+      "name": "Above the line",
+      "inputs": { "Item": null, "Limit": "limit.value" },
+      "outputs": { "Result": "passed.selected" },
+      "nodes": {
+        "compare": { "kind": "compare", "inputs": { "a": "in.Item", "b": "in.Limit" }, "values": { "op": ">" } },
+        "passed": { "kind": "@gemma/signals#switch", "inputs": { "index": "compare.result" }, "values": { "case0": 0, "case1": 1 } }
       }
-    },
-    "compare": {
-      "kind": "compare",
-      "inputs": { "a": "y.value", "b": "b.value" },
-      "values": { "op": ">" }
-    },
-    "b": { "kind": "@gemma/basics#number", "values": { "value": 20 } },
-    "number-12": { "kind": "@gemma/basics#number", "values": { "value": 0 } },
-    "number-13": { "kind": "@gemma/basics#number", "values": { "value": 1 } },
-    "limit": { "kind": "@gemma/basics#number", "values": { "value": 20 } }
+    }
   }
 }

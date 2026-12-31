@@ -6,7 +6,7 @@ export default class {
   signal = 4;
   gain = 1;
   static test = 'fields signal:number gain:number; in signal gain; out result:number';
-  execute(rows) { return rows.map(({ signal, gain }) => ({ result: signal * gain })); }
+  execute({ signal, gain }) { return { result: signal * gain }; }
   display({ gain }) {
     return plate(field("signal"), gp.canvas(({ draw, width, height }) => {
       draw.rect(0, 0, width, height, { radius: 5, fill: "#171b22" });

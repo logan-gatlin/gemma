@@ -40,6 +40,7 @@ mod pull;
 mod samples;
 mod ship;
 mod shoot;
+mod slots;
 mod sources;
 mod speaker;
 mod stash;
@@ -359,6 +360,7 @@ enum Drag {
     },
     Swap(Box<Swap>, Pos),
     Move(Carry),
+    Clip(Box<slots::Slide>),
     Marquee {
         anchor: Pos,
         kept: HashSet<String>,
@@ -375,12 +377,6 @@ enum Drag {
         press: Pos,
     },
     Control(Box<controls::ControlDrag>),
-    Item {
-        level: usize,
-        first: usize,
-        count: usize,
-        press: Pixels,
-    },
 }
 
 struct Swap {
@@ -490,6 +486,8 @@ pub struct Editor {
     measure_layout: bool,
     crowd: HashMap<String, Placement>,
     glides: glide::Glides,
+    dock: Option<slots::Dock>,
+    clamps: slots::Clamps,
     pace: motion::Clock,
     typography: layout::Typography,
     positions: Tracked<HashMap<String, Pos>>,
@@ -763,6 +761,8 @@ impl Editor {
             measure_layout: false,
             crowd: HashMap::new(),
             glides: Default::default(),
+            dock: None,
+            clamps: slots::Clamps::default(),
             pace: Default::default(),
             typography: layout::Typography::new(window),
             positions: Default::default(),
@@ -1531,6 +1531,12 @@ impl Editor {
 
     fn remeasure(&mut self, changed: &mut HashSet<String>, same_cards: bool) {
         changed.extend(self.regrouped(changed));
+        let parents: HashSet<_> = changed
+            .iter()
+            .flat_map(|id| self.worker.snapshot.ancestors(id))
+            .map(str::to_owned)
+            .collect();
+        changed.extend(parents);
         if !same_cards || !changed.is_empty() {
             self.relayout_cards(Some(changed));
         }
@@ -1648,7 +1654,9 @@ impl Editor {
     }
 
     fn card_bounds_at(&self, card: CardData<'_>, position: Pos) -> Bounds<Pixels> {
-        self.bounds_at(card.layout, position)
+        let mut bounds = self.bounds_at(card.layout, position);
+        bounds.size = bounds.size.map(|v| v * self.card_scale(card.id));
+        bounds
     }
 
     fn bounds_at(&self, layout: &CardLayout, position: Pos) -> Bounds<Pixels> {
@@ -1811,7 +1819,11 @@ impl Editor {
     }
 
     fn start(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.drag.is_some() || self.authoring.editing() || self.shifts.missed {
+        if self.press_slot(e, cx)
+            || self.drag.is_some()
+            || self.authoring.editing()
+            || self.shifts.missed
+        {
             return;
         }
         self.settle_view();
@@ -1895,7 +1907,8 @@ impl Editor {
                 if let Some(source) = source {
                     self.pick_up(source);
                 }
-            } else if self.selected.contains(&id) {
+            } else if self.selected.contains(&id) && !self.worker.snapshot.parents.contains_key(&id)
+            {
                 self.take_hold(id, p);
             }
         } else if let Some(wire) = self.wire_at(e.position).cloned() {
@@ -1943,15 +1956,18 @@ impl Editor {
             }
             self.plugged = self.plugged.take().filter(|end| port.as_ref() == Some(end));
         }
+        let clip = self.hot_clip();
+        let changed_clip = self.clamps.hot != clip;
+        self.clamps.hot = clip;
         let changed_port = self.hovered_port != port;
-        if changed_port || self.hovered_wire != wire {
+        if changed_clip || changed_port || self.hovered_wire != wire {
             self.hovered_since = std::time::Instant::now();
         }
         if changed_port {
             let sockets = [&self.hovered_port, &port].into_iter().flatten();
             self.canvas.owe(sockets.map(|s| s.endpoint.node.clone()));
         }
-        let repaint = changed_port || self.hovered_wire.is_some() || wire.is_some();
+        let repaint = changed_clip || changed_port || self.hovered_wire.is_some() || wire.is_some();
         self.hovered_port = port;
         self.hovered_wire = wire;
         repaint
@@ -2047,6 +2063,8 @@ impl Editor {
                 }
             }
             Some(Drag::Move(_)) => self.carry(),
+            Some(Drag::Clip(_)) => self.pull_clip(),
+            Some(Drag::Create { .. }) => self.seek_slot(),
             &Some(Drag::Pan { offset, still }) => {
                 let pan = self.pointer - offset * self.camera.scale();
                 if !still || (pan - self.camera.pan).magnitude() >= 4. {
@@ -2054,18 +2072,6 @@ impl Editor {
                     let still = false;
                     self.drag = Some(Drag::Pan { offset, still });
                 }
-            }
-            &Some(Drag::Item {
-                level,
-                first,
-                count,
-                press,
-            }) => {
-                let steps = f32::from(self.pointer.x - press) * (count as f32 / 300.).max(0.125);
-                let item = (first as f32 + steps).clamp(0., count as f32 - 1.) as usize;
-                self.pick(level, item);
-                self.ask(window, cx);
-                return;
             }
             _ => (),
         }
@@ -2107,13 +2113,30 @@ impl Editor {
             return;
         }
         self.pointer = e.position;
+        if matches!(self.drag, Some(Drag::Clip(_))) {
+            self.release_clip();
+            cx.notify();
+            return;
+        }
+        if matches!(self.drag, Some(Drag::Create { .. })) {
+            self.seek_slot();
+        }
         self.press_middle();
         if self.marquee().is_some() {
             let cards = self.order.iter();
-            let cards = cards.filter(|id| self.here(id) && self.marks(id, || self.card_bounds(id)));
+            let cards = cards.filter(|id| {
+                self.here(id)
+                    && !self.worker.snapshot.parents.contains_key(*id)
+                    && self.marks(id, || self.card_bounds(id))
+            });
             self.selected = cards.cloned().collect();
         }
         self.carry();
+        if self.hand.is_some() && self.dock.as_ref().is_some_and(|dock| dock.error.is_some()) {
+            self.empty_hand(cx);
+            cx.notify();
+            return;
+        }
         if self.carries() && e.position.y < px(BAR) {
             self.drop_on_bar();
             self.save_workspace(cx);
@@ -2159,6 +2182,10 @@ impl Editor {
                     initial,
                     press,
                 } => {
+                    if self.add_in_slot(&kind, saved.as_ref()) {
+                        cx.notify();
+                        return;
+                    }
                     let position = self.drop_position(&kind, saved.as_deref(), initial, press);
                     self.let_go(position);
                     self.reveal_new(&kind, saved.as_deref(), position, view);
@@ -2191,6 +2218,7 @@ impl Editor {
         } else if self.laid.is_some() {
             self.cancel_wire();
         }
+        self.dock(None);
         cx.notify();
     }
 

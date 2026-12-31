@@ -13,7 +13,7 @@ import type { Drawing, Layer } from "@gemma/graphics/drawing.ts";
 import type { Path } from "@gemma/graphics/knots.ts";
 import type { Thing } from "./shapes.ts";
 
-export type Guide = Path | Drawing | Mesh | Thing | readonly (Thing | null)[];
+export type Guide = Path | Drawing | Mesh | Thing | readonly Thing[];
 interface Solid { readonly mesh: Mesh; readonly placement?: Transform<3> }
 type Corners = Float32Array | Float64Array;
 interface Picks { readonly count: number; readonly seed: number; readonly length: number; readonly spots: Float32Array }
@@ -29,7 +29,6 @@ export const areasOf = memo((guide: Path | Drawing) => !("layers" in guide) ? [c
   fill ? [closed(path)] : stroke && stroke.width > 0 ? [drawn(path, stroke)] : []));
 
 export const solidsOf = memo((guide: Guide) => isFlat(guide) ? null : [guide].flat().flatMap((thing): Solid[] => {
-  if (!thing) return [];
   const [mesh, placement] = "geometry" in thing ? [thing.geometry, thing.placement] : [thing];
   return isMesh(mesh) && about(mesh).vertices ? [{ mesh, placement: placement && spaces.solid(placement) }] : [];
 }));

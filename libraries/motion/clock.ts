@@ -1,11 +1,10 @@
-import { all } from "@gemma/core";
 import { elapsed } from "@gemma/core/internal.ts";
 import { plate } from "@gemma/ui";
 import { clockFace } from "./clock-face.ts";
 
 type Result = {
   /** The seconds since the project started. */
-  elapsed: number | null;
+  elapsed: number;
 };
 
 export default class Clock {
@@ -19,12 +18,12 @@ export default class Clock {
     accent: "#7bbcff",
   };
 
-  execute(): Result[] {
-    return [{ elapsed: elapsed() }];
+  execute(): Result {
+    return { elapsed: elapsed() };
   }
 
-  display() {
-    const { outputs, index } = all<Clock>(), elapsed = outputs[index]?.elapsed ?? null;
+  display(_row: unknown, output?: Result) {
+    const elapsed = output?.elapsed ?? null;
     return plate(clockFace(elapsed));
   }
 }

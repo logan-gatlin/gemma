@@ -5,28 +5,28 @@ import type { Light } from "./shapes.ts";
 
 type Row = {
   /** Where the lamp stands. */
-  position: Vector3 | null;
+  position: Vector3;
   /** How wide the light spreads, in degrees; 360 shines to all sides. */
-  cone: Degrees<1, 360> | null;
+  cone: Degrees<1, 360>;
   /** The compass direction the light comes from, in degrees. */
-  rotation: Degrees | null;
+  rotation: Degrees;
   /** How high the light stands, in degrees; 90 is straight above. */
-  tilt: Degrees | null;
+  tilt: Degrees;
   /** How bright the light is, where 1 is normal. */
-  intensity: Percent<0> | null;
+  intensity: Percent<0>;
   /** The color of the light. */
-  color: Color | null;
+  color: Color;
   /** Whether things cast shadows in this light. */
-  shadows: boolean & Names<["No shadows", "Shadows"]> | null;
+  shadows: boolean & Names<["No shadows", "Shadows"]>;
   /** How finely the shadows are drawn; less is coarser and faster. */
-  shadowDetail: Percent & Span<0, 1> | null;
+  shadowDetail: Percent & Span<0, 1>;
   /** How large the lamp itself is; a larger one makes softer shadow edges. */
-  size: Range<0> | null;
+  size: Range<0>;
 };
 
 type Result = {
   /** The light, for Render. */
-  light: Light | null;
+  light: Light;
 };
 
 export default class Lamp extends Source {
@@ -43,14 +43,11 @@ export default class Lamp extends Source {
   cone: Degrees<1, 360> = 55;
   size: Range<0> = 40;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(row => {
-      const { position, cone } = row, light = beam(row);
-      return { light: light && position && cone !== null ? { ...light, position, cone } : null };
-    });
+  execute(row: Row): Result {
+    return { light: { ...beam(row), position: row.position, cone: row.cone } };
   }
 
-  display(given: Row) {
+  display(given: Partial<Row>) {
     return panel(given, field("position", { step: 1 }), field("cone", { step: 1 }));
   }
 }

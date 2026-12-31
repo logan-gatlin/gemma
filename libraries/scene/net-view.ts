@@ -10,8 +10,8 @@ import { rhythm, unfold } from "./unfolding.ts";
 
 type Sheet = ReturnType<typeof arrange>;
 interface Mat {
-  readonly preview: boolean; readonly mesh: Mesh | null; readonly spot: Seat | null; readonly rotation: number | null; readonly net: Drawing | null | undefined;
-  readonly unit: number; readonly bare: boolean; readonly face: number | null; readonly u: number | null; readonly v: number | null;
+  readonly preview: boolean; readonly mesh?: Mesh; readonly spot?: Seat | null; readonly rotation: number | undefined; readonly net: Drawing | null | undefined;
+  readonly unit: number; readonly bare: boolean; readonly face: number | undefined; readonly u: number | undefined; readonly v: number | undefined;
 }
 const { hypot, max, min } = Math, { plus, times } = vectors;
 const table = { width: 300, height: 230, margin: 27 }, arm = 24;
@@ -27,7 +27,7 @@ function planted(faces: Faces, spot: Seat, { places, scale }: Sheet): { readonly
   return { foot: [held(x, table.width), held(y, table.height)], ways: [a, b, c, d] };
 }
 
-function slide(faces: Faces, spot: Seat, sheet: Sheet, { foot, ways }: ReturnType<typeof planted>, face: number | null, u: number, v: number) {
+function slide(faces: Faces, spot: Seat, sheet: Sheet, { foot, ways }: ReturnType<typeof planted>, face: number | undefined, u: number, v: number) {
   return pin({ face, across: u, up: v }, ({ dx, dy }, anywhere) => {
     const { cells, sheets, index } = plan(faces), by: Vector2 = [dx / sheet.scale, -dy / sheet.scale];
     const place = (point: Vector2, { size }: { readonly size: Vector2 }) => point.map((n, i) => fraction(n / size[i], size[i] * sheet.scale));
@@ -88,8 +88,8 @@ export function mat({ preview, mesh, spot, rotation, net, unit, bare, face, u, v
     const long = 10 ** Math.ceil(Math.log10(16 / sheet.scale)), end = 10 + long * sheet.scale, low = height - 12;
     p.path(`M10 ${low - 4}V${low + 4}M10 ${low}H${end}M${end} ${low - 4}V${low + 4}`, { stroke: "#b1c4c4", width: 1.4 });
     p.show(long, end + 7, low - 9, 94, 18, { color: "#b1c4c4", size: 11, align: "start" });
-    if (!place || u === null || v === null) return;
-    if (!spot.lost && rotation !== null) {
+    if (!place || u === undefined || v === undefined) return;
+    if (!spot.lost && rotation !== undefined) {
       const tip = pointer(place.ways, rotation), end: Vector2 = [x + tip[0], y - tip[1]];
       p.path([[x, y], end], { stroke: "steel", width: 3.4 });
       grip(p, end, turn(rotation, place.ways, tip));

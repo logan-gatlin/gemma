@@ -1,4 +1,4 @@
-import { all, type Mesh, type Kind, type Vector3, type Range, type Step, type Degrees } from "@gemma/core";
+import type { Mesh, Kind, Vector3, Range, Step, Degrees } from "@gemma/core";
 import { atMost, memo, plugged, points, vector } from "@gemma/core/internal.ts";
 import { about, drawn, fromRecord, goOn, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { field, plate } from "@gemma/ui";
@@ -147,16 +147,16 @@ export function edgesOf(mesh: Mesh, angle: number, width: number): Lines | null 
 
 type Row = {
   /** Up to 1,333,333 triangles, joining corners at the same position. */
-  mesh: Mesh<{ position: Kind<Vector3> }> | null;
+  mesh: Mesh<{ position: Kind<Vector3> }>;
   /** Keep borders and bends above this many degrees, or set zero for every triangle edge. */
-  angle: Degrees<0, 180> & Step<0.1> | null;
+  angle: Degrees<0, 180> & Step<0.1>;
   /** How thick the lines are. */
-  thickness: Range<0> & Step<0.1> | null;
+  thickness: Range<0> & Step<0.1>;
 };
 
 type Result = {
   /** The lines for Render or Object, with positive opacity on links in use. */
-  lines: Lines | null;
+  lines: Lines;
 };
 
 export default class Edges {
@@ -173,15 +173,14 @@ export default class Edges {
   angle: Degrees<0, 180> & Step<0.1> = 0.1;
   thickness: Range<0> & Step<0.1> = 2;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ mesh, angle, thickness }) => ({
-      lines: mesh && angle !== null && thickness !== null ? edgesOf(mesh, angle, thickness) : null,
-    }));
+  execute({ mesh, angle, thickness }: Row): Result | undefined {
+    const lines = edgesOf(mesh, angle, thickness);
+    if (lines) return { lines };
   }
 
-  display({ angle, thickness }: Row) {
-    const { outputs, index } = all<Edges>(), result = outputs[index], loose = !plugged("mesh");
-    const lines = result && loose && angle !== null && thickness !== null ? edgesOf(previewBox(), angle, thickness) : result?.lines;
+  display({ angle, thickness }: Partial<Row>, result?: Result) {
+    const loose = !plugged("mesh");
+    const lines = loose && angle !== undefined && thickness !== undefined ? edgesOf(previewBox(), angle, thickness) : result?.lines;
     const picture = lines && portrait([lines], this.view);
     return plate(
       preview(this, picture, loose).ports({ input: "mesh", output: "lines" }),

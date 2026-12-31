@@ -1,5 +1,5 @@
-import { all, type Picture, type Percent } from "@gemma/core";
-import { internal, nodeError, reported } from "@gemma/core/internal.ts";
+import { type Picture, type Percent } from "@gemma/core";
+import { internal, nodeError, plugged, reported } from "@gemma/core/internal.ts";
 import { cutOut } from "./matte.ts";
 import { face } from "./matte-face.ts";
 import type { Progress } from "./model-card.ts";
@@ -7,18 +7,18 @@ import { models } from "./matte-sources.ts";
 
 type Row = {
   /** The picture to cut the subject out of. */
-  image: Picture | null;
+  image: Picture;
   /** A rough picture of what to keep, white on black, instead of finding it by itself. */
-  mask?: Picture | null;
+  mask?: Picture;
   /** How wide a band along the edge is searched for fine detail, as a share of the longer side. */
-  edgeWidth: Percent<0, 0.06> | null;
+  edgeWidth: Percent<0, 0.06>;
 };
 
 type Result = {
   /** The subject on a clear background. */
-  image: Picture | null;
+  image: Picture;
   /** White where the subject is, black elsewhere. */
-  mask: Picture | null;
+  mask: Picture;
 };
 
 export default class RemoveBackground {
@@ -37,14 +37,12 @@ export default class RemoveBackground {
   get models() { return models; }
   edgeWidth: Percent<0, 0.06> = 0.015;
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    const results = [];
-    for (const row of given) results.push(await cutOut(row, this.models) ?? { image: null, mask: null });
-    return results;
+  async execute(row: Row): Promise<Result | undefined> {
+    if (!row.mask && plugged("mask")) return;
+    return cutOut(row, this.models);
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<RemoveBackground>();
-    return face(given, { ...outputs[index], progress: reported().progress as Progress | null, error: nodeError() }, this.models);
+  display(given: Partial<Row>, result?: Result) {
+    return face(given, { ...result, progress: reported().progress as Progress | null, error: nodeError() }, this.models);
   }
 }

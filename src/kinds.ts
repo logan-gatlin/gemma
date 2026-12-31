@@ -1,4 +1,5 @@
-import { any, array, union, fileFilters } from "../libraries/core/internal.ts";
+import { branches, native, ordinary, tuplePart, unfold } from "./native.ts";
+import { any, union, fileFilters } from "../libraries/core/internal.ts";
 import type { Kind, Shape, Table } from "../libraries/core/index.ts";
 import type { Declaration, NodeSignature, ValueType } from "./signatures.ts";
 import type { Config, Def, Facts, Fail, FileSlot, Group, NodeInstance, Entry, Refused, Registering, Role, Shared, Slot, Step, Values } from "./types.ts";
@@ -30,13 +31,22 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     <path d="M9 2 16 9 9 16 2 9Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
   </svg>`;
 
-  function bare(kind: Kind): Kind {
-    const { min, max, step, unit, span, names, rows, language, hint, help, address, save, ...rest } = kind, { items, optional, fields, mesh, union } = rest;
-    if (address !== undefined) return { ...rest, type: "address" };
-    return { ...rest, ...items && { items: bare(items) }, ...optional && { optional: bare(optional) }, ...fields && { fields: mapRecord(fields, "fields", bare) }, ...mesh && { mesh: mapRecord(mesh, "mesh", bare) }, ...union && { union: union.map(bare) } };
+  function including(kind: Kind, member: Kind): Kind {
+    if (kind.type === "any" || kind.type === member.type && kind.literal === member.literal) return kind;
+    return { type: "union", union: [...kind.union ?? [kind], member] } as Shape as Kind;
   }
 
-  const ANY = any(), ONE = { type: "one" as string } as Kind;
+  function bare(kind: Kind & { nullable?: boolean; index?: Kind }): Kind {
+    if (kind.nullable) {
+      const { nullable, ...value } = kind;
+      return including(bare(value), { type: "literal", literal: null } as Kind);
+    }
+    const { min, max, step, unit, span, names, rows, language, hint, help, address, save, ...rest } = kind, { items, optional, fields, mesh, union } = rest;
+    if (address !== undefined) return { ...rest, type: "address" };
+    return { ...rest, ...branches(kind, bare), ...items && { items: bare(items) }, ...optional && { optional: bare(optional) }, ...fields && { fields: mapRecord(fields, "fields", bare) }, ...mesh && { mesh: mapRecord(mesh, "mesh", bare) }, ...union && { union: union.map(bare) } };
+  }
+
+  const ANY = any();
   let asked: Facts | null = null;
   function within<T>(facts: Facts, run: () => T): T {
     const outer = asked;
@@ -52,7 +62,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     const { types, def: { names } }: Facts = asked ?? watch.node?.step ?? fail("typeOf", "only the functions of a node can ask for a type");
     if (Object.hasOwn(types, name)) {
       if (!asked && watch.node?.display && !watch.node.step.wired.has(name)) return;
-      return types[name].literal === null ? undefined : named(types[name]);
+      return types[name].type === "undefined" ? undefined : named(types[name]);
     }
     if (name.startsWith("channel:")) return api.onAir(name);
     if (Object.hasOwn(names, name)) return freezeTree(Object.fromEntries(names[name].map(key => [key, typeOf(key) as Kind | undefined])));
@@ -62,7 +72,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
 
   function kindOf(key: string): Kind | undefined {
     const step = watch.node?.step;
-    return step && (own(step.slots, key)?.kind ?? own(step.outputs, key)?.items);
+    return step && (own(step.slots, key)?.kind ?? own(step.outputs, key));
   }
 
   const vague = ({ type, optional, union }: Kind): boolean => type === "any" || !!(optional && vague(optional)) || !!union?.some(vague);
@@ -72,7 +82,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     const group = def.outlets && Object.keys(def.outlets).find(name => memberOf(name)(key));
     const kind = own(def.signature.outputs, group ?? key)?.kind;
     if (kind && (kind.unit !== undefined || kind.names || kind.type === "address")) return compiled(kind, def.signature);
-    return own(outputs, key)?.items;
+    return own(outputs, key);
   }
 
   function declared(def: Def, saved: Config, names: readonly string[]) {
@@ -103,11 +113,20 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
   function compiled(kind: ValueType, signature: NodeSignature, resolving: readonly number[] = []): Kind {
     if (kind.type === "variable") {
       const bound = signature.variables[kind.id]?.bound;
-      return bound && !resolving.includes(kind.id) ? compiled(bound, signature, [...resolving, kind.id]) : ANY;
+      if (!bound || resolving.includes(kind.id)) return ANY;
+      const value = compiled(bound, signature, [...resolving, kind.id]);
+      return kind.nullable ? { ...value, nullable: true } as Kind : value;
     }
     const child = (part: ValueType) => compiled(part, signature, resolving);
-    if (kind.type === "conditional") return union(child(kind.yes), child(kind.no));
+    if (kind.type === "conditional") return { ...union(child(kind.yes), child(kind.no)), nullable: kind.nullable } as Kind;
     const fields = (parts: Table<ValueType>) => mapRecord(parts, "fields", child);
+    if ("body" in kind) return { ...kind, body: child(kind.body) } as unknown as Kind;
+    if ("parts" in kind) {
+      const parts = kind.parts.map(child);
+      if (kind.type === "tuple" && kind.variadic && kind.rest !== undefined)
+        parts[kind.rest] = parts[kind.rest].items ?? ANY;
+      return { ...kind, parts } as unknown as Kind;
+    }
     if ("union" in kind) return { ...kind, type: "union", union: kind.union.map(child) } as Shape as Kind;
     if ("items" in kind) return { ...kind, items: child(kind.items), ...kind.type === "color" && { type: "vector", name: "color", length: 4 } } as Kind;
     if ("fields" in kind) return { ...kind, type: "struct", ...kind.type !== "struct" && { word: kind.type }, fields: fields(kind.fields), ...kind.index && { index: child(kind.index) } } as Kind;
@@ -117,7 +136,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     return kind as Kind;
   }
 
-  function fixedSlot(signature: NodeSignature, decl: Declaration, value: unknown = null): Slot {
+  function fixedSlot(signature: NodeSignature, decl: Declaration, value?: unknown): Slot {
     const { label, help: words = "", optional: free = false } = decl;
     const kind = compiled(decl.kind, signature);
     return { kind, value, words, label, free, held: true };
@@ -136,7 +155,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     return mapRecord({ ...signature.args, ...signature.fields }, "values", (decl, path) => {
       const key = path.slice(7), value = own(initial, key);
       const slot = fixedSlot(signature, decl);
-      return { ...slot, value: value == null ? null : suited(slot.kind, snapshot(value, key, true), key), free: value === undefined };
+      return { ...slot, value: value === undefined ? value : suited(slot.kind, snapshot(value, key, true), key), free: value === undefined };
     });
   }
 
@@ -179,10 +198,10 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
         for (const { key: name, label, words = base.words, value, control } of entries) {
           if (!name || Object.hasOwn(slots, name) || Object.hasOwn(signature.inputs, name)) fail(key, "choose another name for " + name);
           const held = value !== undefined;
-          const slot = { ...base, label, words, value: value ?? null, free: !held, held };
+          const slot = { ...base, label, words, value, free: !held, held };
           order.push(name);
           inputs[name] = slot;
-          wants[name] = decl.kind.type === "any" && control?.type !== "array" ? ONE : bare(slot.kind);
+          wants[name] = bare(slot.kind);
           if (control) parameters![name] = bare(control);
           slots[name] = control ? { ...slot, port: slot.kind, kind: control } : slot;
           if (held) {
@@ -211,13 +230,13 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
       }
       for (const [i, name] of members.entries()) {
         const held = group ? !!field || Object.hasOwn(saved, name) : !!field;
-        const value = group && Array.isArray(local) ? internal?.defaultValue?.(name, config) ?? local[Math.min(local.length - 1, Number(name.slice(key.length)))] ?? null : null;
+        const value = group && Array.isArray(local) ? internal?.defaultValue?.(name, config) ?? local[Math.min(local.length - 1, Number(name.slice(key.length)))] : undefined;
         const slot = group ? { ...base, value, label: rowOf(print(key, base.label), i, members.length), free: base.free || i >= group.min } : base;
         order.push(name);
         const control = field ? own(defaults, field) : undefined;
         const kind = group ? control?.kind.items : control?.kind;
         inputs[name] = { ...slot, held };
-        wants[name] = decl.kind.type === "any" ? ONE : bare(slot.kind);
+        wants[name] = bare(slot.kind);
         slots[name] = kind ? { ...slot, held, kind, port: slot.kind, free: slot.free && (!!group || !!control?.free) && !Object.hasOwn(saved, name) } : inputs[name];
         if (group && held) {
           if (Object.hasOwn(saved, name)) values[name] = saved[name];
@@ -226,7 +245,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
         if (Object.hasOwn(given, name)) types[name] = given[name];
         else if (names.includes(name)) types[name] = slot.kind;
       }
-      if (group && field) config[field] = members.map(name => locals[name] ?? null);
+      if (group && field) config[field] = members.map(name => locals[name]);
     }
     for (const name of names) if (!Object.hasOwn(inputs, name) && !unused.includes(name)) {
       unused.push(name);
@@ -278,6 +297,10 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     };
   }
 
+  function savable(config: Config) {
+    return Object.fromEntries(Object.entries(config).filter(([, value]) => ordinary(value)));
+  }
+
   function register(kind: string, Node: NodeClass, request: Registering) {
     if (typeof Node !== "function" || !Node.prototype || !/^class\b/.test(Function.prototype.toString.call(Node))) fail("default export", "expected a class. Use export default class");
     const signature = request[4] ?? fail(kind, "missing node signature");
@@ -318,7 +341,6 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     const config = mapRecord(defaults, "fields", slot => slot.value);
     definitions.set(kind, def);
     return JSON.stringify({
-      batch: true,
       name: name?.trim() ?? kind,
       args: mapRecord(args, "args", bare),
       name_is_default: name === undefined,
@@ -329,7 +351,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
       instead,
       starts,
       downloads: downloaded.length > 0,
-      config,
+      config: savable(config),
       choices: choicesOf(Object.keys(config).map(key => [key, defaults[key].kind])),
       description,
       tags: tags.map((tag) => tag.trim()),
@@ -347,9 +369,10 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
 
   const print = (key: string, label?: string) => label ?? (sentence(key) || key);
 
-  function resources(slots: Table<Slot>, saved: Config, names: readonly string[]) {
+  function resources(slots: Table<Slot>, config: Config, names: readonly string[]) {
     const files: FileSlot[] = [], wgsl: [string, string][] = [], channels: [string, boolean][] = [], speakers: string[] = [];
     function visit(key: string, kind: Kind, value: unknown, at = "") {
+      const form = native(kind);
       const { address, save, items, fields, optional, union } = kind;
       if (address !== undefined) {
         if (!at && address === "channel:") channels.push([key, !!save]);
@@ -360,6 +383,8 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
         files.push({ key, at, role, endings, fed: names.includes(key) });
       } else if (kind.language === "wgsl") wgsl.push([key, at]);
       else if (optional) visit(key, optional, value, at);
+      else if (form.type === "recursive" && value != null) visit(key, unfold(kind), value, at);
+      else if (form.type === "tuple" && Array.isArray(value)) value.forEach((item, i) => visit(key, tuplePart(form, i, value.length), item, at + "/" + i));
       else if (items && Array.isArray(value)) value.forEach((item, i) => visit(key, items, item, at + "/" + i));
       else if (fields && value && typeof value === "object") {
         for (const [name, field] of Object.entries(fields)) visit(key, field, own(value as Config, name), at + "/" + name.replaceAll("~", "~0").replaceAll("/", "~1"));
@@ -371,7 +396,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
         }
       }
     }
-    for (const [key, slot] of Object.entries(slots)) visit(key, slot.kind, own(saved, key) ?? slot.value);
+    for (const [key, slot] of Object.entries(slots)) visit(key, slot.kind, own(config, key));
     return { channels: channels.length ? Object.fromEntries(channels) : undefined, speakers: speakers.length ? speakers : undefined, files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
   }
 
@@ -386,7 +411,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     const { slots, order, groups, unused, stray, refused, config, locals, wants, local, parameters } = fixed(def, saved, [...names, ...open], {});
     const roles = table<Role>(), labels = table<string>(), words = table<string>();
     for (const key of order) {
-      const role = unused.includes(key) ? "optional" : own(locals, key) != null ? "override" : slots[key].free ? "optional" : null;
+      const role = unused.includes(key) ? "optional" : own(locals, key) !== undefined ? "override" : slots[key].free ? "optional" : null;
       if (role) roles[key] = role;
       labels[key] = print(key, slots[key].label);
       if (slots[key].words) words[key] = slots[key].words;
@@ -400,7 +425,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
       labels[name] ??= print(name, slots[name]?.label);
       roles[name] = "optional";
     }
-    return { config, batch: true, parameters, args: local.args, values: local.values, ...resources(slots, saved, names), inputs: { ...wants, ...Object.fromEntries(stray.filter(name => !Object.hasOwn(groups, name)).map(name => [name, ONE])) }, groups, locals, unused, stray, vacant: unused.filter(name => !names.includes(name)), refused, roles, labels: { inputs: labels }, words: { inputs: words }, outputs: {} };
+    return { config: savable(config), parameters, args: local.args, values: local.values, ...resources(slots, config, names), inputs: { ...wants, ...Object.fromEntries(stray.filter(name => !Object.hasOwn(groups, name)).map(name => [name, ANY])) }, groups, locals: lists.view(locals, value => ordinary(value) ? value : null), unused, stray, vacant: unused.filter(name => !names.includes(name)), refused, roles, labels: { inputs: labels }, words: { inputs: words }, outputs: {} };
   }
 
   const misfits = (kind: string, saved: Config) => Object.keys(resolveInputs(kind, saved).refused);
@@ -418,8 +443,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     for (const [name, slot] of Object.entries(slots)) if (!sameValue(slot.kind, outputs[name])) written[name] = slot.kind;
     return {
       outputGroups: Object.keys(outputGroups).length ? outputGroups : undefined,
-      outputs: mapRecord(outputs, "outputs", type => array(type)),
-      written: mapRecord(written, "outputs", type => array(type)),
+      outputs, written,
       labels: Object.fromEntries([
         ...Object.entries(slots).map(([key, { label }]) => [key, print(key, label)]),
         ...Object.keys(outputGroups).map(key => [key, print(key, def.signature.outputs[key].label)]),
@@ -434,6 +458,16 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     try {
       const local = previous?.running && sameValue(previous.args, args) ? previous : def.create(saved, previous);
       const now = fixed(def, saved, names, entry.typed, local.defaults);
+      if (def.signature.inputRow !== undefined) {
+        const spec = entry.interface;
+        for (const [key, kind] of Object.entries(spec.inputs)) {
+          const value = own(spec.locals ?? {}, key);
+          now.slots[key] = { kind, value, held: value !== undefined, free: spec.roles?.[key] === "optional", words: "" };
+          now.facts.types[key] = entry.typed[key] ?? kind;
+        }
+        for (const [key, group] of Object.entries(spec.groups)) now.facts.def.names[key] = group.members;
+        return { ...now, locals: spec.locals ?? {}, config: freezeTree({ ...now.config, ...spec.config }), local, error: undefined };
+      }
       const align = () => {
         for (const key of Object.keys(now.facts.def.names)) {
           const field = def.signature.inputs[key].field;

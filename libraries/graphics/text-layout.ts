@@ -1,5 +1,5 @@
-import { all, dense, gp, rgba, type Handler, type Size, type Vector2, type Vector4, type View, type Range, type Step, type Color } from "@gemma/core";
-import { filled, plugged } from "@gemma/core/internal.ts";
+import { gp, rgba, type Handler, type Size, type Vector2, type Vector4, type View, type Range, type Step, type Color } from "@gemma/core";
+import { plugged } from "@gemma/core/internal.ts";
 import { column, field, moved, plate, row } from "@gemma/ui";
 import { fitBoard, hairline, handle, paper, picture, pitch, plot, sheen, slide, toneFor, view } from "./board.ts";
 import { boxOf, drawings, type Drawing } from "./drawing.ts";
@@ -11,7 +11,6 @@ import { typeset, type Align } from "./typeset.ts";
 const { hypot, max, min } = Math;
 const sheet = { width: 308, height: 176 }, accent = "#a5d86e";
 const specimen = "Aa Bb\nCc Dd";
-const measures = ["size", "leading", "tracking", "position"] as const;
 type Layout = ReturnType<typeof typeset>;
 
 function corner({ rows: [first], cap }: Layout, align: Align, [x, y]: Vector2): Vector2 {
@@ -40,26 +39,26 @@ const recent = new WeakMap<TextLayout, Rows>();
 
 type Row = {
   /** The text to set. */
-  text: string | null;
+  text: string;
   /** Where the text stands, in pixels right of and above the middle of the picture. */
-  position: Vector2 | null;
+  position: Vector2;
   /** How large the letters are. */
-  size: Range<0> & Step<10> | null;
+  size: Range<0> & Step<10>;
   /** The step from one line to the next, where 1 is the size of the letters. */
-  leading: number | null;
+  leading: number;
   /** How much room is added between letters, in thousandths of their size. */
-  tracking: Step<10> | null;
+  tracking: Step<10>;
   /** The color of the letters. */
-  color: Color | null;
+  color: Color;
 };
 
 type Result = {
   /** The finished text. */
-  drawing: Drawing | null;
+  drawing: Drawing;
   /** The outlines of the letters. */
-  path: Path | null;
+  path: Path;
   /** The letters, words or lines, one by one. */
-  textPieces: readonly (Piece | null)[] | null;
+  textPieces: readonly Piece[];
 };
 
 export default class TextLayout {
@@ -83,30 +82,28 @@ export default class TextLayout {
   unit: "Letters" | "Words" | "Lines" = "Letters";
   square: Range<0.000001> | null = null;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ text, position, size, leading, tracking, color }: Row): Result {
     const { align, weight, unit } = this;
-    return given.map(({ text, position, size, leading, tracking, color }) => {
-      const type = { text, position, size, leading, tracking, align, weight };
-      if (!filled(type) || !color) return { drawing: null, path: null, textPieces: null };
-      const fill = boundedColor(color), { elements, path, rows } = compose(typeset(type), unit, fill, recent.get(this));
-      recent.set(this, rows);
-      return { drawing: drawings.from(fill[3] && path.contours.length ? [{ path, fill }] : []), path, textPieces: elements };
-    });
+    const type = { text, position, size, leading, tracking, align, weight };
+    const fill = boundedColor(color), { elements, path, rows } = compose(typeset(type), unit, fill, recent.get(this));
+    recent.set(this, rows);
+    return { drawing: drawings.from(fill[3] && path.contours.length ? [{ path, fill }] : []), path, textPieces: elements };
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<TextLayout>(), made = outputs[index];
+  display(given: Partial<Row>, made?: Result) {
     const { align, weight, unit } = this, { color, size } = given, position = given.position ?? [0, 0];
     const preview = !plugged("text") && !given.text, text = preview ? specimen : given.text ?? "";
-    const layout = filled(given, ...measures) ? typeset({ ...given, text, align, weight }) : null;
+    const { leading, tracking } = given;
+    const layout = given.position && size !== undefined && leading !== undefined && tracking !== undefined
+      ? typeset({ position, size, leading, tracking, text, align, weight }) : null;
     const sample = preview && layout && color ? cut(layout, unit, boundedColor(color)) : null;
-    const result = sample ? assemble(sample) : dense(made?.drawing ?? null), lines = sample ? silhouette(sample) : dense(made?.path ?? null);
+    const result = sample ? assemble(sample) : made?.drawing, lines = sample ? silhouette(sample) : made?.path;
     const scaled = fitBoard(sheet, layout && lines && holding(boxOf(lines), position), this.square), at = view(scaled), tone = toneFor(result);
     const face = plot({
       ...scaled, zoomTo: value => { this.square = value; }, sheet: ruled(layout, unit, at, tone), picture: result && picture([result], sheet, at),
       lines(p) { if (result && lines) hairline(p, lines, at, sheet); },
     }, p => {
-      if (!layout || size === null) return void p.show(null, 0, 0, sheet.width, sheet.height);
+      if (!layout || size === undefined) return void p.show(null, 0, 0, sheet.width, sheet.height);
       if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: sheen(tone), opacity: 0.55 });
       if (layout.missing.length) p.show("No shape for " + layout.missing.join(" "), 4, sheet.height - 19, sheet.width - 8, 16,
         { radius: 2, fill: gp.fade(sheen(tone), 0.91), color: gp.blend("#77796f", "#f1ecdb", tone), size: 12 });

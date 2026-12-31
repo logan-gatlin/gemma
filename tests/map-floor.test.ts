@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { mapped } from "../libraries/graphics/floor.ts";
 import { projection, type Points } from "../libraries/graphics/quad.ts";
 
 test("Survey marks on a tilted floor stay on the plan, including a fifth mark and the horizon", () => {
@@ -17,10 +16,6 @@ test("Survey marks on a tilted floor stay on the plan, including a fifth mark an
   expect(map([20, 270])).toBeNull();
   expect(map([20, 270.00001])).toBeNull();
   expect(map([20, 300])).toBeNull();
-  const mark = [160, -18] as const, marks = [mark, null, [20, 300]] as const;
-  expect(mapped(map, mark)).toEqual(map(mark));
-  expect(mapped(map, null)).toBeNull();
-  expect(mapped(map, marks)).toEqual([map(mark), null, null]);
   const moved = check(plan.with(1, [170, 150]));
   const back = projection(plan.with(1, [170, 150]), camera);
   for (const p of [[160, -18], [-100, 32], [0, 0]] as const) {

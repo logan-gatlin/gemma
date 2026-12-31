@@ -20,7 +20,7 @@
     "groups": {
       "Set by hand": ["button", "number", "text", "toggle"],
       "Make a list": ["chain", "list", "vector", "number-series", "repeat"],
-      "Take from a list": ["filter", "find", "item", "previous-item", "sort", "total"],
+      "Take from a list": ["filter", "find", "item", "map", "previous-item", "sort", "total"],
       "Text": ["join-text", "split-text"]
     },
     "nodes": {
@@ -33,6 +33,7 @@
       "repeat": "./repeat.ts",
       "number-series": "./number-series.ts",
       "item": "./item.ts",
+      "map": "./map.ts",
       "previous-item": "./previous-item.ts",
       "find": "./find.ts",
       "sort": "./sort.ts",

@@ -70,10 +70,9 @@ impl Air {
 
     pub(crate) fn fill(&self, typed: &mut Ports, fed: Option<&Shape>) {
         let suits = |shape: &&Shape| {
-            self.said.as_ref().is_none_or(|said| {
-                let item = shape.item().is_some_and(|item| said.sure_of(item));
-                **shape != Shape::NULL && (item || said.sure_of(shape))
-            })
+            self.said
+                .as_ref()
+                .is_none_or(|said| **shape != Shape::Undefined && said.sure_of(shape))
         };
         if let Some(shape) = fed.filter(suits).or(self.said.as_ref()) {
             typed.insert(self.address.clone(), shape.clone());

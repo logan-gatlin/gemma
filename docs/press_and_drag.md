@@ -10,18 +10,16 @@ A drag keeps the handler from the drawing on which it began, even if the face ch
 import type { Range } from "@gemma/core";
 import { canvas, field, moved, plate } from "@gemma/ui";
 
-type Row = { amount: Range<0, 100> | null };
-type Result = { share: number | null };
+type Row = { amount: Range<0, 100> };
+type Result = { share: number };
 
 export default class Trim {
   static meta = { name: "Trim" };
   amount = 50;
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ amount }) => ({
-      share: amount === null ? null : amount / 100,
-    }));
+  execute({ amount }: Row): Result {
+    return { share: amount / 100 };
   }
-  display({ amount }: Row) {
+  display({ amount }: Partial<Row>) {
     const start = amount ?? 50;
     return plate(
       canvas(212, 76, p => {

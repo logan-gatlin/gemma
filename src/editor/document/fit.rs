@@ -49,12 +49,12 @@ mod tests {
         size = 1;
         weights = {};
         static test = 'fields size:number weights:unknown; in size weights in*?:number; out sum:number';
-        execute() { return [{ sum: 1 }]; }
+        execute() { return { sum: 1 }; }
     }"#;
     const HALF: &str = r#"export default class {
         size = "big";
         static test = 'fields size:string; in size; out total:number';
-        execute() { return [{ total: 1 }]; }
+        execute() { return { total: 1 }; }
     }"#;
 
     fn port(node: &str, port: &str) -> Endpoint {

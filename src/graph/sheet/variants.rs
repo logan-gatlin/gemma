@@ -62,6 +62,11 @@ fn copy(
     }
     for item in nodes.0.values_mut() {
         item.brought = item.brought.as_ref().and_then(|id| ids.get(id).cloned());
+        for binding in item.slots.values_mut().flat_map(crate::Slot::items_mut) {
+            if let Some(id) = ids.get(&binding.node) {
+                binding.node.clone_from(id);
+            }
+        }
     }
     let inputs = nodes
         .0

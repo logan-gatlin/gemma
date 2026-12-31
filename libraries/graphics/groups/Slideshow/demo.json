@@ -69,93 +69,46 @@
           "values": { "op": "Floor" },
           "inputs": { "a": "early.result" }
         },
-        "slots": { "kind": "@gemma/basics#list", "values": {"in0": 0, "in1": 1} },
-        "off": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Subtract" },
-          "inputs": { "a": "next.result", "b": "slots.value" }
-        },
-        "back": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Mod", "b": 2 },
-          "inputs": { "a": "off.result" }
-        },
-        "wanted": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Subtract" },
-          "inputs": { "a": "next.result", "b": "back.result" }
-        },
-        "round": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Mod" },
-          "inputs": { "a": "wanted.result", "b": "some.result" }
-        },
-        "pick": {
-          "kind": "@gemma/basics#item",
-          "inputs": { "list": "folder.files", "index": "round.result" }
-        },
-        "photo": { "kind": "image", "inputs": {"file": "pick.item"} },
-        "fit": {
-          "kind": "resize",
-          "values": { "fit": "Fill", "size": [1920, 1080] },
-          "inputs": { "image": "photo.image", "size": "in.Size" }
-        },
         "even": {
           "kind": "@gemma/math#math",
           "values": { "op": "Mod", "b": 2 },
           "inputs": { "a": "turn.result" }
         },
-        "crossfade": {
-          "name": "Crossfade",
-          "inputs": { "Index": "even.result", "Count": null, "Fade": "fits.result" },
-          "outputs": { "Weights": "fade.result" },
-          "nodes": {
-            "each": {
-              "kind": "@gemma/basics#number-series",
-              "values": { "count": 2 },
-              "inputs": { "count": "in.Count" }
-            },
-            "nth": {
-              "kind": "@gemma/basics#total",
-              "values": { "way": "Count" },
-              "inputs": { "list": "each.numbers" }
-            },
-            "places": {
-              "kind": "@gemma/math#math",
-              "values": { "op": "Subtract", "b": 1 },
-              "inputs": { "a": "nth.soFar" }
-            },
-            "gap": {
-              "kind": "@gemma/math#math",
-              "values": { "op": "Subtract", "b": 0 },
-              "inputs": { "a": "places.result", "b": "in.Index" }
-            },
-            "whole": {
-              "kind": "@gemma/math#math",
-              "values": { "op": "Ceil" },
-              "inputs": { "a": "gap.result" }
-            },
-            "away": {
-              "kind": "@gemma/math#math",
-              "values": { "op": "Abs" },
-              "inputs": { "a": "whole.result" }
-            },
-            "chosen": {
-              "kind": "@gemma/math#compare",
-              "values": { "op": "<", "b": 1 },
-              "inputs": { "a": "away.result" }
-            },
-            "fade": {
-              "kind": "@gemma/motion#spring",
-              "values": { "settle": 2, "bounce": 0 },
-              "inputs": { "value": "chosen.result", "settle": "in.Fade" }
-            }
-          }
-        },
         "blend": {
           "kind": "composite",
-          "values": { "modes": { "layer0": "Add" } },
-          "inputs": { "layer0": "fit.image", "opacity0": "crossfade.Weights" }
+          "values": { "modes": {"layer0": "Add", "layer1": "Add"} },
+          "inputs": { "layer0": "slide-a.Image", "layer1": "slide-b.Image", "opacity0": "fade.result", "opacity1": "other.result" }
+        },
+        "first": { "kind": "@gemma/math#compare", "values": {"op": "<", "b": 1}, "inputs": {"a": "even.result"} },
+        "fade": { "kind": "@gemma/motion#spring", "values": {"settle": 2, "bounce": 0}, "inputs": {"value": "first.result", "settle": "fits.result"} },
+        "one": { "kind": "@gemma/basics#number", "values": {"value": 1} },
+        "other": { "kind": "@gemma/math#math", "values": {"op": "Subtract"}, "inputs": {"a": "one.value", "b": "fade.result"} },
+        "slide-a": {
+          "name": "Slide A",
+          "inputs": { "Next": "next.result", "Count": "some.result", "Files": "folder.files", "Size": "in.Size" },
+          "outputs": { "Image": "fit-a.image" },
+          "nodes": {
+            "back-a": { "kind": "@gemma/math#math", "values": {"op": "Mod", "b": 2}, "inputs": {"a": "in.Next"} },
+            "wanted-a": { "kind": "@gemma/math#math", "values": {"op": "Subtract"}, "inputs": {"a": "in.Next", "b": "back-a.result"} },
+            "round-a": { "kind": "@gemma/math#math", "values": {"op": "Mod"}, "inputs": {"a": "wanted-a.result", "b": "in.Count"} },
+            "pick-a": { "kind": "@gemma/basics#item", "inputs": {"list": "in.Files", "index": "round-a.result"} },
+            "photo-a": { "kind": "image", "inputs": {"file": "pick-a.item"} },
+            "fit-a": { "kind": "resize", "values": {"fit": "Fill", "size": [1920, 1080]}, "inputs": {"image": "photo-a.image", "size": "in.Size"} }
+          }
+        },
+        "slide-b": {
+          "name": "Slide B",
+          "inputs": { "Next": "next.result", "Count": "some.result", "Files": "folder.files", "Size": "in.Size" },
+          "outputs": { "Image": "fit-b.image" },
+          "nodes": {
+            "off-b": { "kind": "@gemma/math#math", "values": {"op": "Subtract", "b": 1}, "inputs": {"a": "in.Next"} },
+            "back-b": { "kind": "@gemma/math#math", "values": {"op": "Mod", "b": 2}, "inputs": {"a": "off-b.result"} },
+            "wanted-b": { "kind": "@gemma/math#math", "values": {"op": "Subtract"}, "inputs": {"a": "in.Next", "b": "back-b.result"} },
+            "round-b": { "kind": "@gemma/math#math", "values": {"op": "Mod"}, "inputs": {"a": "wanted-b.result", "b": "in.Count"} },
+            "pick-b": { "kind": "@gemma/basics#item", "inputs": {"list": "in.Files", "index": "round-b.result"} },
+            "photo-b": { "kind": "image", "inputs": {"file": "pick-b.item"} },
+            "fit-b": { "kind": "resize", "values": {"fit": "Fill", "size": [1920, 1080]}, "inputs": {"image": "photo-b.image", "size": "in.Size"} }
+          }
         }
       }
     },

@@ -33,7 +33,6 @@ struct Watching {
     starts: u64,
     resets: usize,
     visible: Arc<[String]>,
-    picks: Vec<usize>,
     view: PreviewView,
     inspect: Option<Connection>,
     remote: Option<Arc<RemoteCards>>,
@@ -177,7 +176,6 @@ impl Bun {
                     && old.view.rate == view.rate
                     && old.view.motion == view.motion
                     && old.view.windows == view.windows
-                    && old.picks == self.picks
                     && old.visible == visible
                     && old.inspect.as_ref() == inspect
             });
@@ -241,7 +239,7 @@ impl Bun {
             "view": direct, "checks":self.samples.checks,
             "channels": channels,
             "released": released,
-            "visible": prior.is_none().then_some(&visible), "later": later, "again": again, "inspect": inspect, "layout": layout, "picks": self.picks,
+            "visible": prior.is_none().then_some(&visible), "later": later, "again": again, "inspect": inspect, "layout": layout,
             "fresh": fresh, "whole": whole,
         }]))?;
         if starts > 0 && self.starts != starts {
@@ -287,7 +285,6 @@ impl Bun {
                 starts: self.starts,
                 resets: self.resets,
                 visible,
-                picks: self.picks.clone(),
                 inspect: inspect.cloned(),
                 remote: self.samples.remote.clone(),
                 view: view.clone(),

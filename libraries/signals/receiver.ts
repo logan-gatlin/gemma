@@ -1,4 +1,4 @@
-import { all, read, type Address } from "@gemma/core";
+import { read, type Address } from "@gemma/core";
 import { radio } from "./radio.ts";
 
 type Result = {
@@ -18,12 +18,14 @@ export default class Receiver {
   };
   receives: Address<"channel:"> = "";
 
-  execute(): Result[] {
-    return [{ value: this.receives ? read<unknown>(this.receives) : null }];
+  execute(): Result | undefined {
+    if (!this.receives) return;
+    const value = read<unknown>(this.receives);
+    if (value != null) return { value };
   }
 
-  display() {
-    const view = all<Receiver>(), { value } = view.outputs[view.index] ?? {};
+  display(_row: unknown, output?: Result) {
+    const value = output?.value;
     return radio("receives", value);
   }
 }

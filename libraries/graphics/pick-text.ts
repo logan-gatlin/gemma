@@ -1,6 +1,6 @@
-import { dense, type Gappy, type Pull, type Vector2, type Vector4, type View, type Step, type Range } from "@gemma/core";
+import { type Pull, type Vector2, type Vector4, type View, type Step, type Range } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
-import { filled, memo, plugged } from "@gemma/core/internal.ts";
+import { memo, plugged } from "@gemma/core/internal.ts";
 import { around, blank, hairline, picture, plot, sheen, toneFor } from "./board.ts";
 import { boxOf, type Drawing } from "./drawing.ts";
 import { assemble, silhouette, specimen, type Piece } from "./pieces.ts";
@@ -15,8 +15,6 @@ function split(elements: readonly Piece[], { first, count }: { readonly first: n
   const sets = Map.groupBy(elements, ({ [key]: [a, b] }) => to >= from && a <= to && b >= from);
   return { picked: sets.get(true) ?? [], rest: sets.get(false) ?? [] };
 }
-
-const there = memo((given: readonly (Gappy<Piece> | null)[]) => dense(given.filter(piece => piece !== null)));
 
 function boxes(elements: readonly Piece[]) {
   const rows = new Map<number, { bottom: number; top: number }>(), all = elements.map(({ position: [x, y], drawing, lines: [line] }) => {
@@ -50,20 +48,20 @@ function marker(places: Boxed, at: View) {
 
 type Row = {
   /** The letters, words or lines to pick from. */
-  textPieces: readonly (Piece | null)[] | null;
+  textPieces: readonly Piece[];
   /** Which piece is the first to pick, counted from 0. */
-  first: Step<1> | null;
+  first: Step<1>;
   /** How many pieces to pick. */
-  count: Range<0> & Step<1> | null;
+  count: Range<0> & Step<1>;
 };
 
 type Result = {
   /** The picked pieces, one by one. */
-  pickedPieces: readonly (Piece | null)[] | null;
+  pickedPieces: readonly Piece[];
   /** The other pieces, one by one. */
-  restPieces: readonly (Piece | null)[] | null;
+  restPieces: readonly Piece[];
   /** The other pieces as one drawing. */
-  restDrawing: Drawing | null;
+  restDrawing: Drawing;
 };
 
 export default class PickText {
@@ -80,21 +78,18 @@ export default class PickText {
   count: Range<0> & Step<1> = 1;
   by: "Letters" | "Words" | "Lines" = "Words";
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ textPieces, ...range }: Row): Result {
     const { by } = this;
-    return given.map(({ textPieces, ...range }) => {
-      if (!textPieces || !filled(range)) return { pickedPieces: null, restPieces: null, restDrawing: null };
-      const { picked, rest } = split(there(textPieces), range, by);
-      return { pickedPieces: picked, restPieces: rest, restDrawing: assemble(rest) };
-    });
+    const { picked, rest } = split(textPieces, range, by);
+    return { pickedPieces: picked, restPieces: rest, restDrawing: assemble(rest) };
   }
 
-  display({ textPieces, first, count }: Row) {
+  display({ textPieces, first, count }: Partial<Row>) {
     const { by } = this;
     const preview = !plugged("textPieces"), driven = plugged("first"), fixed = driven && plugged("count");
-    const elements = preview ? specimen() : there(textPieces ?? []), range = { first, count };
-    const { places, at, drawing, outline, picture } = still(elements), tone = toneFor(drawing), known = filled(range) && !!elements.length;
-    const picked = new Set(filled(range) ? split(elements, range, by).picked : []);
+    const elements = preview ? specimen() : textPieces ?? [], range = first !== undefined && count !== undefined && { first, count };
+    const { places, at, drawing, outline, picture } = still(elements), tone = toneFor(drawing), known = range && !!elements.length;
+    const picked = new Set(range ? split(elements, range, by).picked : []);
     const marked = marker(places.filter((_, i) => picked.has(elements[i])), at);
     const face = plot({
       ...sheet, picture, lines: p => hairline(p, outline, at, sheet),

@@ -1,4 +1,4 @@
-import { gp, type Format, type Picture, type Vector2, type Vector3, all, type Points, type Pixels } from "@gemma/core";
+import { gp, type Format, type Picture, type Vector2, type Vector3, type Points, type Pixels } from "@gemma/core";
 import { field, knob, plate, row } from "@gemma/ui";
 import { guide, preview } from "./ring.ts";
 import { keysOf, light, number, points, texture, vector, vectors } from "@gemma/core/internal.ts";
@@ -10,7 +10,6 @@ type Look = ReturnType<typeof look>;
 interface Found { readonly position: Vector2; readonly size: number }
 interface Known extends Found { readonly id: number; readonly at: number; readonly speed: Vector2 }
 interface Seen { readonly picture: Picture; readonly size: Vector2 }
-
 
 const finest = 320, drawings = { r32f: ["r32float", "c.r"], rg32f: ["rg32float", "length(c.xy)"], rgba16f: ["rgba16float", "paintedOf(c)"] } as const;
 const code = (drawing: keyof typeof drawings) => `@group(0) @binding(0) var cells: texture_storage_2d<r32float, write>;
@@ -151,14 +150,14 @@ class Tracker {
 
 type Row = {
   /** The picture to search for bright areas. */
-  image: Picture | null;
+  image: Picture;
   /** How wide an area must be to count, in pixels. */
-  smallest: Pixels<0> | null;
+  smallest: Pixels<0>;
 };
 
 type Result = {
   /** Use Pick to read position, size or id for each area. */
-  blobs: Points<{ position: Vector2; size: number; id: number }> | null;
+  blobs: Points<{ position: Vector2; size: number; id: number }>;
 };
 
 export default class FindBlobs {
@@ -172,25 +171,18 @@ export default class FindBlobs {
     </svg>`,
   };
   smallest: Pixels<0> = 20;
-  private trackers: (Tracker | undefined)[] = [];
+  private tracker = new Tracker();
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ image, smallest }: Row): Result {
     foresee(() => keysOf(drawings).map(code));
-    this.trackers.length = given.length;
     const now = performance.now() / 1000;
-    return given.map(({ image, smallest }, i) => {
-      if (!image || smallest === null) {
-        this.trackers[i] = undefined;
-        return { blobs: null };
-      }
-      const before = this.trackers[i]?.image;
-      if (before?.width !== image.width || before.height !== image.height) this.trackers[i] = new Tracker();
-      return { blobs: this.trackers[i]!.track(image, smallest, now) };
-    });
+    const before = this.tracker?.image;
+    if (before && (before.width !== image.width || before.height !== image.height)) this.tracker = new Tracker();
+    return { blobs: this.tracker.track(image, smallest, now) };
   }
 
-  display({ image }: Row) {
-    const { index } = all<FindBlobs>(), { blobs, seen } = this.trackers[index] ?? {};
+  display({ image }: Partial<Row>) {
+    const { blobs, seen } = this.tracker;
     const panel = preview(image && seen?.picture, (p, { box: [left, top], scale }) => {
       if (!seen || !blobs) return;
       const [width, height] = seen.size, step = scale / ceil(max(width, height) / finest), { position, size, id } = blobs;

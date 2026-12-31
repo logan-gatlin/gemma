@@ -1,5 +1,5 @@
-import { all, gp, type Picture, type Size, type Vector2, type Vector4 } from "@gemma/core";
-import { filled, memo, plugged } from "@gemma/core/internal.ts";
+import { gp, type Picture, type Size, type Vector2, type Vector4 } from "@gemma/core";
+import { memo, plugged } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, steady } from "@gemma/ui";
 import { sampled } from "./monitor.ts";
 import { grip, guide } from "./ring.ts";
@@ -131,12 +131,12 @@ function thread(map: Picture, { width, height }: Size, amount: Vector2, [left, t
   return path;
 }
 
-function pad(amount: number | Vector2 | null) {
+function pad(amount: number | Vector2 | undefined) {
   const way = both(amount ?? 0), most = max(...way.map(abs)), span = steady(gp.roundUp(max(100, 1.4 * most), [1, 1.5, 2, 3, 5, 7.5]), span => span >= most && (span <= 100 || span <= 5 * most));
   return canvas(side, side, p => {
     p.rect(0, 0, side, side, "glass");
     p.path(`M${middle[0]} 6V${side - 6}M6 ${middle[1]}H${side - 6}`, { stroke: "faint" });
-    if (amount === null) return;
+    if (amount === undefined) return;
     const tip: Vector2 = [middle[0] + way[0] / span * room, middle[1] - way[1] / span * room], limits = { min: -span, max: span, stops: [0] };
     guide(p, gp.trail([middle, tip]), plugged("amount"), middle);
     grip(p, tip, "amount", ({ dx, dy }) => ({ amount: typeof amount === "number" ? moved(amount, dx - dy, span / room, limits)
@@ -146,16 +146,16 @@ function pad(amount: number | Vector2 | null) {
 
 type Row = {
   /** The picture to push around. */
-  image: Picture | null;
+  image: Picture;
   /** Which way each pixel is pushed: red for across, green for up. */
-  map: Picture | null;
+  map: Picture;
   /** How far the pixels are pushed at most, in pixels. */
-  amount: Vector2 | number | null;
+  amount: Vector2 | number;
 };
 
 type Result = {
   /** The pushed picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Warp {
@@ -171,25 +171,21 @@ export default class Warp {
   amount: Vector2 | number = [100, 100];
   edges: "Clear" | "Held" | "Repeated" | "Mirrored" = "Held";
 
-  execute(given: readonly Row[]): Result[] {
+  execute(row: Row): Result {
     const { edges } = this;
-    if (given.length) foreseePass(() => [code(edges)]);
-    return given.map((row: Row) => {
-      if (!filled(row)) return { image: null };
-      const { image, map, amount } = row, far = both(amount);
-      return { image: far.every(n => !n) ? image : later(image, [map], () => {
-        const [across, up] = reachOf(map, image, far);
-        return pass(code(edges), { image, push: pushOf(map), amount: [across, -up] }).image;
-      }) };
-    });
+    foreseePass(() => [code(edges)]);
+    const { image, map, amount } = row, far = both(amount);
+    return { image: far.every(n => !n) ? image : later(image, [map], () => {
+      const [across, up] = reachOf(map, image, far);
+      return pass(code(edges), { image, push: pushOf(map), amount: [across, -up] }).image;
+    }) };
   }
 
-  display({ image, map, amount }: Row) {
-    const { outputs, index } = all<Warp>(), result = outputs[index];
+  display({ image, map, amount }: Partial<Row>, result?: Result) {
     const scalar = map && measured(map);
     const panel = canvas(face.width, face.height, p => {
       p.rect(0, 0, face.width, face.height, "glass");
-      if (!image || !map || amount === null) return p.show(result?.image, 12, 12, face.width - 24, face.height - 24);
+      if (!image || !map || amount === undefined) return p.show(result?.image, 12, 12, face.width - 24, face.height - 24);
       const frame = gp.fit(image, face, 12), net = thread(map, image, reachOf(map, image, both(amount)), frame.box);
       p.show(net === undefined ? map : result?.image, ...frame.box);
       if (!net) return;

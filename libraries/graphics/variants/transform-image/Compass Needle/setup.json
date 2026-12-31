@@ -3,11 +3,7 @@
   "description": "A needle that points at a place. Connect the place to Look At",
   "tags": ["arrow", "pointer", "dial", "hand", "direction", "aim", "north"],
   "nodes": {
-    "transform-image": {
-      "kind": "transform-image",
-      "at": [0, 0],
-      "inputs": { "image": "cel.image", "transform": "look-at.transforms" }
-    },
+    "transform-image": { "kind": "transform-image", "at": [0, 0], "inputs": {"image": "cel.image", "transform": "look-at.transform"} },
     "cel": {
       "kind": "cel",
       "at": [-528, -264],

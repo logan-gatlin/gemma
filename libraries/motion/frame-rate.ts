@@ -1,4 +1,4 @@
-import { gp, type Vector2, all } from "@gemma/core";
+import { gp, type Vector2 } from "@gemma/core";
 import { clamp, frameRate } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 
@@ -10,7 +10,7 @@ const rim = (from: number, to: number) => `M${gp.point(at(from, reach))}A${reach
 
 type Result = {
   /** How many new pictures are shown each second, or the frame rate of the film in a film. */
-  rate: number | null;
+  rate: number;
 };
 
 export default class FrameRate {
@@ -23,12 +23,12 @@ export default class FrameRate {
     accent: "#7bbcff",
   };
 
-  execute(): Result[] {
-    return [{ rate: frameRate() || usual }];
+  execute(): Result {
+    return { rate: frameRate() || usual };
   }
 
-  display() {
-    const rate = all<FrameRate>().outputs[0]?.rate ?? usual, needle = travel("needle", clamp(rate, 0, most));
+  display(_row: unknown, output?: Result) {
+    const rate = output?.rate ?? usual, needle = travel("needle", clamp(rate, 0, most));
     return plate(canvas(width, height, p => {
       p.rect(0, 0, width, height, "paper");
       p.path(rim(0, 24), { stroke: "fault", width: 4 });

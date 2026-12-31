@@ -1,5 +1,5 @@
 import { internal } from "@gemma/core/internal.ts";
-import { all, dense, type Several, type Text, type Vector2, type Range } from "@gemma/core";
+import type { Several, Text, Vector2, Range } from "@gemma/core";
 import { field, plate, roundUp, type Pen } from "@gemma/ui";
 import { plot, view } from "@gemma/graphics/board.ts";
 import { isColumn, type Data } from "@gemma/graphics/pass.ts";
@@ -30,7 +30,7 @@ const numbersOf = (data: Data) => isColumn(data) ? data.read() : data;
 const begun = new WeakMap<Pushing, { readonly square: number; readonly places: readonly Data[]; readonly starts: readonly Vector2[] | null }>();
 
 function begin(force: Pushing, square: number) {
-  const { from } = view({ ...paper, square }), made = program(force.push), met = reachOf(made, dense(force.numbers)) !== null;
+  const { from } = view({ ...paper, square }), made = program(force.push), met = reachOf(made, force.numbers) !== null;
   const lay = (places: readonly Vector2[]) => Float32Array.from(places.flatMap(place => [...from(place), 0]));
   if (!met) return { square, places: [pushed(lay(spots), new Float32Array(5 * spots.length), [force], spots.length, 1)], starts: null };
   const flying = made.bare.includes("velocity"), seconds = (flying ? 0.2 : 0.25) / steps, speed = flying ? 8 * square : 0;
@@ -74,7 +74,7 @@ type Row = {
 };
 type Result = {
   /** The push, for Particles or Rigid Bodies. */
-  force: Push | null;
+  force: Push;
 };
 
 export default class Force {
@@ -94,17 +94,15 @@ export default class Force {
   source: Text<"wgsl"> = initial;
   square?: Range<0.000001>;
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ parameters }: Row): Result | undefined {
     const { source } = this, made = running(source, pushing);
-    return rows.map(({ parameters }, index) => {
-      const fed = withParameters(made, parameters, index, values => feed(made, values));
-      return { force: fed ? { push: source, ...bindings(fed) } : null };
-    });
+    const fed = withParameters(made, parameters, values => feed(made, values));
+    if (fed) return { force: { push: source, ...bindings(fed) } };
   }
 
-  display() {
-    const { source } = this, { outputs, index } = all<Force>(), force = outputs[index]?.force;
-    const made = program(source), reach = force && reachOf(made, dense(force.numbers));
+  display(_row: Partial<Row>, result?: Result) {
+    const { source } = this, force = result?.force;
+    const made = program(source), reach = force && reachOf(made, force.numbers);
     const square = this.square ?? (reach && reach > 0 ? roundUp(reach / 3) : 100);
     const pushes = force && arrows(force, square);
     return plate(

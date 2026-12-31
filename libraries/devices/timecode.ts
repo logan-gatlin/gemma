@@ -30,7 +30,7 @@ export function label(seconds: number, { fps, drop }: Format) {
   return [floor(time / 3600), floor(time / 60) % 60, time % 60, frame % round(fps)].map(pair);
 }
 
-interface Published { seconds?: number | null; now?: number; reader?: { anchor?: Anchor } | null }
+interface Published { seconds?: number; now?: number; reader?: { anchor?: Anchor } | null }
 
 function nearest(delta: number, format: Format) {
   const day = perDay(format);
@@ -38,7 +38,7 @@ function nearest(delta: number, format: Format) {
 }
 
 export function follow(anchor: Anchor | undefined, now: number, last?: Published) {
-  if (!anchor) return { seconds: null, locked: false, coasting: false };
+  if (!anchor) return { seconds: undefined, locked: false, coasting: false };
   const { frame, fps, speed, interval } = anchor;
   const age = max(0, now - anchor.at), due = max(0.05, 1.5 * interval), limit = due + 0.5;
   const previous = last?.reader?.anchor;
@@ -152,7 +152,7 @@ function best([left, right]: (Anchor | undefined)[]) {
   return !left || right && right.at > left.at + left.interval ? right : left;
 }
 
-export function ltc(last: Audio | undefined, sound: Sound | null, now: number, rate: Rate, first?: number): Audio {
+export function ltc(last: Audio | undefined, sound: Sound | undefined, now: number, rate: Rate, first?: number): Audio {
   const visible = last?.tracks.map(t => t.anchor) ?? [];
   if (!sound) return { rate: 0, tracks: [], anchor: best(visible) ?? last?.anchor };
   const { samples, rate: hz } = sound, start = first ?? now - samples.length / (2 * hz);

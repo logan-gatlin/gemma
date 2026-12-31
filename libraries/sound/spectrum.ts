@@ -1,4 +1,4 @@
-import { delta, type Sound, all, type Range, type Step } from "@gemma/core";
+import { delta, type Sound, type Range, type Step } from "@gemma/core";
 import { past } from "@gemma/core/blocks.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { axis, levels, scale } from "./analysis.ts";
@@ -15,14 +15,14 @@ function edgesOf(count: number) {
 
 type Row = {
   /** The sound to measure. */
-  sound: Sound | null;
+  sound: Sound;
   /** How many parts to split the pitches into. */
-  count: Range<1, 512> & Step<1> | null;
+  count: Range<1, 512> & Step<1>;
 };
 
 type Result = {
   /** How loud each part is, from 0 to 1, low pitches first. */
-  levels: readonly (number | null)[] | null;
+  levels: readonly number[];
 };
 
 export default class Spectrum {
@@ -34,21 +34,17 @@ export default class Spectrum {
       <path d="M2 15V8M5.5 15V3M9 15V6.5M12.5 15v-4.5M16 15v-2"/>
     </svg>`,
   };
-  private heard: (Sound | undefined)[] = [];
+  private heard?: Sound;
   count: Range<1, 512> & Step<1> = 32;
 
-  execute(given: readonly Row[]): Result[] {
-    this.heard.length = given.length;
-    return given.map(({ sound, count }, i) => {
-      if (sound) delta();
-      const heard = sound && past(this.heard[i], sound, 4096);
-      this.heard[i] = heard ?? undefined;
-      return { levels: heard && count !== null ? levels(heard, edgesOf(floor(count))) : null };
-    });
+  execute({ sound, count }: Row): Result {
+    delta();
+    this.heard = past(this.heard, sound, 4096);
+    return { levels: levels(this.heard, edgesOf(floor(count))) };
   }
 
-  display() {
-    const { outputs, index } = all<Spectrum>(), levels = outputs[index]?.levels;
+  display(_: Partial<Row>, result?: Result) {
+    const levels = result?.levels;
     return plate(
       canvas(width, height, p => {
         const foot = rim + room.h;
@@ -57,7 +53,7 @@ export default class Spectrum {
         const step = room.w / levels.length, gap = step > 6 ? 2 : step > 3 ? 1 : 0;
         axis(p, rim, foot, room.w);
         p.path([0.25, 0.5, 0.75].map(at => `M${rim} ${rim + at * room.h}h${room.w}`).join(""), { stroke: "faint", width: 0.8 });
-        const x = (i: number) => (rim + i * step).toFixed(1), tops = levels.map(n => (foot - max(1.2, (n ?? 0) * room.h)).toFixed(1));
+        const x = (i: number) => (rim + i * step).toFixed(1), tops = levels.map(n => (foot - max(1.2, n * room.h)).toFixed(1));
         const bars = gap ? tops.map((top, i) => `M${x(i)} ${foot}V${top}h${(step - gap).toFixed(1)}V${foot}Z`).join("")
           : `M${rim} ${foot}` + tops.map((top, i) => `V${top}H${x(i + 1)}`).join("") + `V${foot}Z`;
         p.path(bars, "cable");

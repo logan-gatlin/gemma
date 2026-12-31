@@ -25,7 +25,7 @@ async fn track(
         "export default class {{
             static test = 'out value:{shape}';
             execute() {{
-            const t = performance.now() / 1000; return [{{ value: {value} }}]; }}
+            const t = performance.now() / 1000; return {{ value: {value} }}; }}
         }}"
     );
     let of = FORMULAS.fetch_add(1, Ordering::Relaxed);
@@ -84,7 +84,7 @@ async fn smooth_goes_on_after_a_moment_without_its_rise() {
         static test = 'out value:number rise:number';
         execute() {
         const t = performance.now() / 1000;
-        return [{ value: t < 1 ? 0 : 1, rise: t > 1.025 && t < 1.045 ? null : 1 }]; }
+        return { value: t < 1 ? 0 : 1, rise: t > 1.025 && t < 1.045 ? undefined : 1 }; }
     }";
     engine.fixture("source", source).unwrap();
     engine
@@ -100,10 +100,14 @@ async fn smooth_goes_on_after_a_moment_without_its_rise() {
     }))
     .unwrap();
     let mut plan = engine.compile(&graph).unwrap();
-    let runs = (0..=110).map(|_| plan.run().unwrap()["smooth"]["result"][0].clone());
-    let shown: Vec<Value> = runs.collect();
-    assert!(shown[103].is_null() && shown[104].is_null());
-    near(&shown[110], 1. - 0.01f64.powf(0.08), "eight of ten steps");
+    let runs = (0..=110).map(|_| plan.run().unwrap()["smooth"].get("result").cloned());
+    let shown: Vec<_> = runs.collect();
+    assert!(shown[103].is_none() && shown[104].is_none());
+    near(
+        shown[110].as_ref().unwrap(),
+        1. - 0.01f64.powf(0.08),
+        "eight of ten steps",
+    );
 }
 
 #[tokio::test]
@@ -227,7 +231,7 @@ async fn history_reads_the_past_between_the_ticks() {
 async fn after_a_leap(kind: &str, port: &str, value: &str, config: Value) -> Value {
     let mut engine = Engine::new().unwrap();
     let source = format!(
-        "export default class {{ static test = 'out value:number'; execute() {{ return [{{ value: {value} }}]; }} }}"
+        "export default class {{ static test = 'out value:number'; execute() {{ return {{ value: {value} }}; }} }}"
     );
     engine.fixture("source", source).unwrap();
     engine.register(kind, library_node(kind)).await.unwrap();

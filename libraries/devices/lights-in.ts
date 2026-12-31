@@ -1,4 +1,4 @@
-import { all, gp, warn, type Range, type Step } from "@gemma/core";
+import { gp, warn, type Range, type Step } from "@gemma/core";
 import { clamp, lightLevels } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { universe, universeField } from "./dmx.ts";
@@ -7,14 +7,14 @@ const width = 276, height = 124, edge = 10, foot = 28, across = width - 2 * edge
 
 type Row = {
   /** Which group of 512 channels, counted from 0 for Art-Net or 1 for sACN. */
-  universe?: Range<0, 63999> & Step<1> | null;
+  universe?: Range<0, 63999> & Step<1>;
 };
 
 type Result = {
   /** The highest level from 0 to 1 on each channel among the top priority desks, starting at channel 1. */
-  levels: readonly (number | null)[] | null;
+  levels: readonly number[] | undefined;
   /** On while receiving, off after 2.5 seconds of silence for sACN or 10 seconds for Art-Net. */
-  live: boolean | null;
+  live: boolean;
 };
 
 export default class LightsIn {
@@ -31,17 +31,15 @@ export default class LightsIn {
   universe?: number;
   bank: Range<0, 7> & Step<1> = 0;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ universe: value }) => {
-      const frame = value === null ? null : lightLevels(this.protocol, universe(this.protocol, value));
-      if (frame?.error) warn(frame.error);
-      return { levels: frame?.levels.length ? frame.levels.map(byte => byte / 255) : null, live: frame?.live ?? false };
-    });
+  execute({ universe: value }: Row): Result {
+    const frame = lightLevels(this.protocol, universe(this.protocol, value));
+    if (frame?.error) warn(frame.error);
+    return { levels: frame?.levels.length ? frame.levels.map(byte => byte / 255) : undefined, live: frame?.live ?? false };
   }
 
-  display() {
+  display(_: Partial<Row>, result?: Result) {
     const { protocol: mode, bank } = this;
-    const view = all<LightsIn>(), { levels, live } = view.outputs[view.index] ?? {};
+    const { levels, live } = result ?? {};
     const count = levels?.length ?? 0, pages = Math.ceil(count / slots), page = clamp(Math.floor(bank), 0, Math.max(0, pages - 1));
     const first = page * slots, shown = Math.min(slots, count - first), top = pages > 1 ? 38 : edge, tall = height - foot - top;
     const step = across / (pages > 1 ? slots : Math.max(shown, 12)), wide = step - (step > 6 ? 2 : 1);

@@ -7,15 +7,15 @@ A custom card defines its own contents and cable attachment points.
 import type { Picture } from "@gemma/core";
 import { field, plate, screen } from "@gemma/ui";
 
-type Row = { image: Picture | null };
-type Result = { width: number | null };
+type Row = { image: Picture };
+type Result = { width: number };
 
 export default class ImageWidth {
   static meta = { name: "Image width" };
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ image }) => ({ width: image?.width ?? null }));
+  execute({ image }: Row): Result {
+    return { width: image.width };
   }
-  display({ image }: Row) {
+  display({ image }: Partial<Row>) {
     return plate(
       screen(image, { width: 240, height: 150 })
         .ports({ input: "image", at: 0.5 }),
@@ -48,21 +48,18 @@ A [box](boxes.md) returned directly from `display` defines the entire card.
 Gemma still draws the cables, the selection outline, and any fault message.
 
 ```ts drawn {"inputs":{"value":6}}
-import { all, gp } from "@gemma/core";
+import { gp } from "@gemma/core";
 import { icon, readout, ring, title } from "@gemma/ui";
 
-type Row = { value: number | null };
-type Result = { twice: number | null };
+type Row = { value: number };
+type Result = { twice: number };
 
 export default class Double {
   static meta = { name: "Double" };
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ value }) => ({
-      twice: value === null ? null : 2 * value,
-    }));
+  execute({ value }: Row): Result {
+    return { twice: 2 * value };
   }
-  display() {
-    const { outputs, index } = all<Double>();
+  display(_row: Partial<Row>, result?: Result) {
     const out = gp.div().size(28).rounded(6).bg("#7546ad")
       .center().child(gp.text("↓").color("#ffffff").fontSize(18))
       .port("twice", "down");
@@ -70,7 +67,7 @@ export default class Double {
       .children([
         gp.row().gap(8).children([icon(), title()]),
         gp.row().itemsCenter().gap(12).children([
-          ring("value"), readout(outputs[index]?.twice ?? null).width(96), out
+          ring("value"), readout(result?.twice).width(96), out
         ]),
       ]);
   }
@@ -78,7 +75,7 @@ export default class Double {
 ```
 
 Double displays 12 for an input of 6.
-Its readout shows the result for the [selected item](execute.md#all).
+Its readout gets the result from the second argument of [`display`](display_and_fields.md#display).
 The round port receives the input.
 The purple square is the output, with its cable leaving downward in the direction of the arrow.
 
@@ -87,9 +84,11 @@ Port names appear in tooltips on hover.
 
 | Function | Part from @gemma/ui |
 | --- | --- |
-| `title()` | Editable node title, list item counter, and indicators for work and film. Omitting the title removes these indicators too. |
+| `title()` | Editable node title and indicators for work and film. |
 | `icon()` | The [icon](properties.md#meta-icon) from the node file. |
 | `ring(name, toward?)` | A port with the standard ring and an optional cable direction. |
+
+Omitting the title removes the indicators for work and film.
 
 ### .port(name, toward?)
 

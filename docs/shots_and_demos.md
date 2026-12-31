@@ -37,7 +37,6 @@ Additional fields control what Gemma captures and checks.
 | `after` | Project time in seconds at capture, from 0 to 3600. The default is 0. |
 | `nodes` | Helper nodes for this state. A `nodes` entry alongside the states shares helpers across them. |
 | `error` | Text that the expected fault must contain. |
-| `item` | The [list item](execute.md#lists-on-the-face) displayed on the face. |
 
 ```json
 {

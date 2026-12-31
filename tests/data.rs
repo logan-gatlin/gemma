@@ -18,29 +18,19 @@ fn reader(kind: &str) -> Engine {
     engine
 }
 
-fn read(
-    engine: &mut Engine,
-    kind: &str,
-    port: &str,
-    value: Value,
-    config: Value,
-) -> Result<Values, String> {
-    let graph: Graph = serde_json::from_value(json!({"nodes":{
-        "source":{"kind":"fixed","values":{"value":value}},
-        "node":{"kind":kind,"inputs":{port:"source.value"},"values":config}
-    }}))
-    .unwrap();
-    let mut plan = engine.compile(&graph).unwrap();
-    let mut results = plan.run().unwrap();
-    if let Some((_, warning)) = plan.warned().into_iter().next() {
-        return Err(warning);
-    }
-    Ok(results.remove("node").unwrap())
-}
-
 #[test]
 fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
-    let mut engine = reader("parse");
+    let mut engine = Engine::new().unwrap();
+    engine.fixture("parse", library_node("parse")).unwrap();
+    let mut parse = |text: &str| {
+        engine
+            .execute(
+                "parse",
+                &Values::new(),
+                &Values::from([("text".into(), json!(text))]),
+            )
+            .map_err(|error| error.to_string())
+    };
     for (text, data) in [
         (
             r#"{"a": [1, null], "b": "x"}"#,
@@ -67,8 +57,12 @@ fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
             json!({"v": 1, "i": [{"n": "a", "text": "5 & 6"}, {"n": null, "text": "<b>"}], "t": null}),
         ),
     ] {
-        let values = read(&mut engine, "parse", "text", json!(text), json!({})).unwrap();
-        assert_eq!(values["data"][0], data, "{text}");
+        let values = parse(text).unwrap();
+        assert_eq!(
+            values.get("data"),
+            (!text.is_empty()).then_some(&data),
+            "{text}"
+        );
     }
     for (text, sentence) in [
         (
@@ -87,7 +81,7 @@ fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
         ("<a>\n<b></a>", "Line 2: </a> closes the <b> of line 2."),
         ("Hello", "This text is neither JSON nor CSV nor XML"),
     ] {
-        let error = read(&mut engine, "parse", "text", json!(text), json!({})).unwrap_err();
+        let error = parse(text).unwrap_err();
         assert!(error.contains(sentence), "{text}: {error}");
     }
 }
@@ -130,7 +124,7 @@ fn pick_gives_a_list_for_each_list_on_the_way() {
     .into_iter()
     .enumerate()
     {
-        assert_eq!(values["node"][&format!("value{i}")][0], value, "{port}");
+        assert_eq!(json!(values["node"])[&format!("value{i}")], value, "{port}");
     }
 }
 
@@ -179,7 +173,7 @@ fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
     });
     assert_eq!(requests, [false, true, true]);
     live.refresh(&["load".into()]).unwrap();
-    assert_eq!(live.results()["load"]["text"][0], "one");
+    assert_eq!(live.results()["load"]["text"], "one");
     drop(live);
     let mut engine = Engine::new().unwrap();
     engine.fixture("load", library_node("load")).unwrap();
@@ -187,7 +181,7 @@ fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
     until(|| {
         live.step().unwrap();
         live.refresh(&["load".into()]).unwrap();
-        live.results()["load"]["text"][0] == "one"
+        live.results()["load"]["text"] == "one"
     });
     assert!(
         live.errors()
@@ -224,7 +218,7 @@ fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
     live.refresh(&["t".into()]).unwrap();
     let half = 128. / 255.;
     let orange = 136. / 255.;
-    let data = &live.results()["t"]["data"][0];
+    let data = &live.results()["t"]["data"];
     assert_eq!(
         data[0],
         json!({"Column 0": [1, orange, 0, 1], "Column 1": [1, orange, 0, 1], "Column 2": "#f80", "Column 3": 1, "Column 4": true, "Column 5": "Oslo", "Column 6": null})
@@ -289,7 +283,7 @@ fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
     }
     live.refresh(&["node".into()]).unwrap();
     assert!(live.errors().is_empty());
-    json!(live.results()["node"][port][0])
+    json!(live.results()["node"][port])
 }
 
 #[test]
@@ -351,21 +345,21 @@ async fn recalling_a_look_never_edits_the_bank() {
     assert_eq!(saved["slots"][0]["values"], red);
     bank.live.step().unwrap();
     bank.set(json!({"record":blue}));
-    assert_eq!(bank.output("look")[0], blue);
+    assert_eq!(bank.output("look"), &blue);
     let recall = &bank.grips("press")[0].0;
     assert_eq!(bank.act(recall, press), json!({}));
     bank.live.step().unwrap();
     bank.set(json!({}));
-    assert_eq!(bank.output("look")[0], red);
+    assert_eq!(bank.output("look"), &red);
     bank.set(json!({"record":{"size":null}}));
-    assert!(bank.output("look")[0].is_null());
+    assert!(!bank.live.results()["bank"].contains_key("look"));
     bank.set(json!({"record":blue}));
-    assert_eq!(bank.output("look")[0], red);
+    assert_eq!(bank.output("look"), &red);
     bank.live.reset().unwrap();
     bank.set(json!({}));
-    assert_eq!(bank.output("look")[0], blue);
+    assert_eq!(bank.output("look"), &blue);
     bank.set(json!({"select":0}));
-    assert_eq!(bank.output("look")[0], red);
+    assert_eq!(bank.output("look"), &red);
     assert_eq!(*bank.saved("slots"), saved["slots"]);
 }
 
@@ -415,17 +409,19 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
     live.step().unwrap();
     assert!(server.accept().is_err());
     tick(&mut live);
-    assert_eq!(live.results()["ask"]["waiting"][0], false);
+    assert_eq!(live.results()["ask"]["waiting"], false);
     live.play_press("ask", 1).unwrap();
     tick(&mut live);
-    assert_eq!(live.results()["ask"]["waiting"][0], true);
+    assert_eq!(live.results()["ask"]["waiting"], true);
     let mut slow = accept();
     live.play_press("ask", 1).unwrap();
     tick(&mut live);
     write!(accept(), "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nnew").unwrap();
     until(|| {
         tick(&mut live);
-        live.results()["ask"]["text"][0] == "new"
+        live.results()["ask"]
+            .get("text")
+            .is_some_and(|text| text == "new")
     });
     let _ = write!(slow, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nold");
     for send in [false, true] {
@@ -440,23 +436,25 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
             .get("ask")
             .is_some_and(|error| error.contains("503"))
     });
-    assert_eq!(live.results()["ask"]["text"][0], "new");
-    assert_eq!(live.results()["ask"]["waiting"][0], false);
+    assert_eq!(live.results()["ask"]["text"], "new");
+    assert_eq!(live.results()["ask"]["waiting"], false);
     live.play_press("ask", 1).unwrap();
     graph.nodes[0]
         .config
         .insert("address".into(), json!(format!("{address}other")));
     live.update(&graph).unwrap();
     tick(&mut live);
-    assert_eq!(live.results()["ask"]["waiting"][0], false);
-    assert!(live.results()["ask"]["text"][0].is_null());
+    assert_eq!(live.results()["ask"]["waiting"], false);
+    assert!(!live.results()["ask"].contains_key("text"));
     graph.nodes[0]
         .config
         .insert("address".into(), json!(address));
     live.update(&graph).unwrap();
     until(|| {
         tick(&mut live);
-        live.results()["ask"]["text"][0] == "new"
+        live.results()["ask"]
+            .get("text")
+            .is_some_and(|text| text == "new")
     });
     assert!(server.accept().is_err());
     live.play_press("ask", 1).unwrap();
@@ -468,11 +466,13 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
             .get("ask")
             .is_some_and(|error| error.contains("isn't text"))
     });
-    assert_eq!(live.results()["ask"]["text"][0], "new");
+    assert_eq!(live.results()["ask"]["text"], "new");
     live.reset().unwrap();
     until(|| {
         tick(&mut live);
-        live.results()["ask"]["text"][0] == "new"
+        live.results()["ask"]
+            .get("text")
+            .is_some_and(|text| text == "new")
     });
     assert!(server.accept().is_err());
 }

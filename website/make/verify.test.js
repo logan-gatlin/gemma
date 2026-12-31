@@ -15,10 +15,10 @@ test("a prepared card runs before the first edit and survives a type error", asy
   });
   await start(readFileSync(files.get("engine/gemma.wasm").from));
   const source = `import type { Range } from "@gemma/core";
-type Input = { value: number | null };
+type Input = { value: number };
 export default class Example {
   value: Range<0, 20> = 4;
-  execute(rows: Input[]) { return rows.map(({value}) => ({ result: value })); }
+  execute({ value }: Input) { return { result: value }; }
 }`;
   const data = await verified({ "example.ts": source });
   const open = async checked => {
@@ -53,9 +53,12 @@ export default class Example {
 
 test("both readers preserve a conditional result and its type parameter", async () => {
   const data = await verified({ "example.ts": `type Result<T> = T extends string ? T : T extends boolean ? number : T;
-    export default class Example<T> {
-      execute(rows: { value: T | null }[]): { result: Result<T> | null }[] { return []; }
+    type ByMode = { count: number; name: string };
+    export default class Example<T, M extends "count" | "name" = "count"> {
+      execute({ value, item }: { value: T; item: ByMode[M] }): { result: Result<T>; item: ByMode[M] } { return { result: value as Result<T>, item }; }
     }` });
+  expect(data.signatures.example.variables[1].fallback).toEqual({ type: "literal", literal: "count" });
+  expect(data.signatures.example.outputs.item.kind).toMatchObject({ type: "conditional", id: 1 });
   expect(data.signatures.example.outputs.result.kind).toMatchObject({
     type: "conditional", id: 0, yes: { type: "variable", id: 0 }, no: { type: "conditional", id: 0 },
   });
@@ -65,7 +68,7 @@ test("a mapped point record has the same name in both compilers", async () => {
   const data = await verified({ "example.ts": `import type { Thing } from "@gemma/scene";
     type Lines = Extract<Thing["geometry"], { links: unknown }>;
     export default class Example {
-      execute(): { lines: Lines }[] { return []; }
+      execute(): { lines: Lines } { throw "No lines"; }
     }` });
   expect(data.signatures.example.outputs.lines.kind.fields.points.items.name).toBe("place");
 }, 20000);

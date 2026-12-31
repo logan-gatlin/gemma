@@ -1,4 +1,4 @@
-import { all, type Percent, type Picture, type Several, type Span } from "@gemma/core";
+import type { Percent, Picture, Several, Span } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
 import { extent } from "@gemma/graphics/size.ts";
 import { resample, resampling } from "@gemma/graphics/resample.ts";
@@ -15,26 +15,26 @@ const lit = (lights: readonly Light[]) => lights.some(isAmbient) ? lights : [...
 
 type Row = {
   /** The camera to look through. */
-  camera?: Camera | null;
+  camera?: Camera;
   /** A mesh, dots, lines, Gaussian splats or a list of objects to draw. */
-  object: Several<Things | null | undefined>;
+  object: Several<Things | undefined>;
   /** A light that shines on them. */
-  light: Several<readonly (Light | null)[] | null | undefined>;
+  light: Several<Light | readonly Light[] | undefined>;
   /** Your own code for how every surface looks. */
-  surfaceShader?: Shader | null;
+  surfaceShader?: Shader;
   /** How finely the picture is drawn; less is softer and faster. */
-  detail: Percent & Span<0, 1> | null;
+  detail: Percent & Span<0, 1>;
 };
 
 type Result = {
   /** The finished picture. */
-  image: Picture | null;
+  image: Picture;
   /** Distance from the camera to the first opaque surface. */
-  depthMap: Picture | null;
+  depthMap: Picture;
   /** Which opaque object each pixel shows. */
-  objectMap: Picture | null;
+  objectMap: Picture;
   /** The camera, the objects and both maps together, for Motion Map. */
-  scene: Scene | null;
+  scene: Scene;
 };
 
 export default class Render {
@@ -50,24 +50,18 @@ export default class Render {
   };
   detail: Percent & Span<0, 1> = 1;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ camera = stand, detail, surfaceShader = standard, object, light }: Row): Result | undefined {
     foreseePaint();
     foreseePass(() => [resampling("cubic")]);
-    return given.map(row => this.render(row));
-  }
-
-  private render({ camera = stand, detail, surfaceShader = standard, object, light: lights }: Row) {
-    const light = lights.filter(lamps => lamps !== undefined);
-    const shining = light.flat().filter(lamp => lamp !== null);
-    if (!camera || detail === null || !object.some(present) || light.length && !shining.length || !surfaceShader) return { image: null, depthMap: null, objectMap: null, scene: null };
+    if (!object.some(present)) return;
     const view = viewOf(camera), size = mapSize(view), rough = mapSize(view, detail);
-    const lamps = light.length ? lit(shining) : daylight();
+    const shining = light.flat().filter(lamp => !!lamp), lamps = shining.length ? lit(shining) : daylight();
     const objects = thingsOf(object), { image, maps } = paint(view, rough, objects, lamps, surfaceShader, calledIn(object, 1)), made = maps(size);
     return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made } };
   }
 
-  display({ object, light }: Row) {
-    const { outputs, index } = all<Render>(), image = outputs[index]?.image;
+  display({ object = [], light = [] }: Partial<Row>, result?: Result) {
+    const image = result?.image;
     const shadows = mostDetail(light.flat().filter(lamp => !!lamp));
     const screen = canvas(pane, glass, p => {
       p.rect(0, 0, pane, glass, "glass");

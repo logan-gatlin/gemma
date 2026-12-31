@@ -1,4 +1,4 @@
-import { all, dense, type Kind, type Mesh, type Vector2, type Vector3 } from "@gemma/core";
+import type { Kind, Mesh, Vector2, Vector3 } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
 import { memo, nodeError, plugged, plural, typeOf } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
@@ -26,7 +26,7 @@ function spotsOf(places: Places | Frames) {
 const marked = (places: Places | Frames) => copied(markerFor(spotsOf(places)), places, "Origin").copies;
 
 const countOf = { triangle: (thing: Geometry) => isMesh(thing) ? about(thing).vertices / 3 : 0, dot: (thing: Geometry) => "length" in thing && !hasSplats(thing) ? thing.length : 0, splat: (thing: Geometry) => "length" in thing && hasSplats(thing) ? thing.length : 0 };
-const solidsIn = (value: Solid | readonly (Solid | null)[]) => (Array.isArray(value) as boolean ? value as readonly (Solid | null)[] : [value as Solid]).filter(thing => thing !== null);
+const solidsIn = (value: Solid | readonly Solid[]): readonly Solid[] => [value].flat();
 const isFlat = (value: Original): value is Flat => {
   if ("layers" in value) return true;
   if (!Array.isArray(value)) return false;
@@ -35,12 +35,12 @@ const isFlat = (value: Original): value is Flat => {
   const kind = typeOf<Kind>("original");
   return !!kind && isDrawn(kind);
 };
-const flatCopies = (value: Flat, places: Places | Frames, held: string) => "layers" in value ? copied(dense(value), places, held) : dealt(drawingsIn(value), places, held);
+const flatCopies = (value: Flat, places: Places | Frames, held: string) => "layers" in value ? copied(value, places, held) : dealt(drawingsIn(value), places, held);
 const together = memo((list: readonly (Drawn | null)[]) => {
   const drawings = drawingsIn(list);
   return assemble(list.flatMap((item, i) => {
     const drawing = drawings[i];
-    return item && drawing ? [{ position: "layers" in item ? [0, 0] as const : dense(item.position), drawing }] : [];
+    return item && drawing ? [{ position: "layers" in item ? [0, 0] as const : item.position, drawing }] : [];
   }));
 });
 function kindOf(value: Original) {
@@ -55,21 +55,21 @@ function kindOf(value: Original) {
   return [isMesh(value) ? "Mesh" : "links" in value ? "Lines" : plural(things.length, "object"), ...counts.map(([n, word]) => plural(n, word))].join(", ");
 }
 
-type Model = Lines | Thing | readonly (Thing | null)[];
+type Model = Lines | Thing | readonly Thing[];
 type Surface = { position: Kind<Vector3> };
 type Original = Flat | Mesh<Surface> | Model;
 type Copies<T> = T extends Flat ? Drawing : T;
 
 type Row<T> = {
   /** The thing to copy, or a list with one drawing for each place. */
-  original: T | null;
+  original: T;
   /** Where the copies go, one at each place. */
-  places: Spots | Frames | null;
+  places: Spots | Frames;
 };
 
 type Result<T> = {
   /** All copies together. */
-  copies: Copies<T> | null;
+  copies: Copies<T>;
 };
 
 export default class Instance<T extends Original> {
@@ -85,21 +85,20 @@ export default class Instance<T extends Original> {
   view = home;
   held: "Origin" | "Middle" | "Base" = "Origin";
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
+  execute({ original, places }: Row<T>): Result<T> {
     const { held } = this;
-    return given.map(({ original, places }) => ({
-      copies: original && places ? (isFlat(original) ? flatCopies(original, places, held) : copied(original, places, held)).copies : null,
-    })) as Result<T>[];
+    const { copies } = isFlat(original) ? flatCopies(original, places, held) : copied(original, places, held);
+    return { copies } as Result<T>;
   }
 
-  display({ original, places }: Row<Original>) {
+  display({ original, places }: Partial<Row<Original>>, result?: Result<Original>) {
     const { held } = this;
-    const { outputs, index } = all<Instance<Original>>(), result = outputs[index], copies = result?.copies;
+    const copies = result?.copies;
     const error = nodeError(), loose = !plugged("places"), own = original && isFlat(original) ? original : null;
-    const drawing = own && ("layers" in own ? dense(own) : together(own));
+    const drawing = own && ("layers" in own ? own : together(own));
     const flat = !error && own && places && copies ? flatCopies(own, places, held) : null;
     const thing = original && !isFlat(original) ? original : null;
-    const shown = !result || error || drawing ? null : loose && !plugged("original") ? copied(previewBox(), sampleGrid, held).copies : (copies as typeof thing) ?? thing ?? (places && marked(places));
+    const shown = error || drawing ? null : loose && !plugged("original") ? copied(previewBox(), sampleGrid, held).copies : (copies as typeof thing) ?? thing ?? (places && marked(places));
     const picture = shown && portrait(solidsIn(shown), this.view);
     const count = places && (isFrames(places) ? plural(present(places).length, "transform") : plural(withoutGaps(places).length, "place"));
     return plate(

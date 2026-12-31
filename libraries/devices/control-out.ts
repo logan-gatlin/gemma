@@ -5,18 +5,18 @@ import { send, small } from "./midi.ts";
 import { destination, onChannel } from "./learn.ts";
 
 const short = ["Knob", "Bend", "Pressure"];
-function part(kind: string, knob: number | null | undefined, channel: number | null) {
+function part(kind: string, knob: number | undefined, channel: number | undefined) {
   if (kind !== "Knob") return onChannel(kind, channel);
   return knob == null ? null : onChannel(`Knob ${Math.floor(knob)}`, channel);
 }
 
 type Row = {
   /** How far to turn it, from 0 to 1, or from -1 to 1 for pitch bend. */
-  value: Percent<-1, 1> | null;
+  value: Percent<-1, 1>;
   /** Which knob to turn, by its MIDI number. */
-  number: Range<0, 127> & Step<1> | null;
+  number: Range<0, 127> & Step<1>;
   /** The MIDI channel, from 1 to 16. */
-  channel: Range<1, 16> & Step<1> | null;
+  channel: Range<1, 16> & Step<1>;
 };
 
 export default class ControlOut {
@@ -36,26 +36,19 @@ export default class ControlOut {
   value: Percent<-1, 1> = 0;
   number: Range<0, 127> & Step<1> = 1;
 
-  execute(given: readonly Row[]) {
-    const { kind } = this;
-    return send(this, given, ({ value, number: knob, channel }) => {
-      let message = null;
-      if (channel !== null && value !== null) {
-        const at = Math.floor(channel) - 1;
-        if (kind === "Pitch bend") {
-          const bend = 8192 + Math.round(value * (value > 0 ? 8191 : 8192));
-          message = Uint8Array.of(224 + at, bend & 127, bend >> 7);
-        } else if (kind === "Key pressure") message = Uint8Array.of(208 + at, small(value));
-        else if (knob != null) message = Uint8Array.of(176 + at, Math.floor(knob), small(value));
-      }
-      return message;
-    });
+  execute({ value, number: knob, channel }: Row) {
+    const at = Math.floor(channel) - 1;
+    if (this.kind === "Pitch bend") {
+      const bend = 8192 + Math.round(value * (value > 0 ? 8191 : 8192));
+      send(this, Uint8Array.of(224 + at, bend & 127, bend >> 7));
+    } else if (this.kind === "Key pressure") send(this, Uint8Array.of(208 + at, small(value)));
+    else send(this, Uint8Array.of(176 + at, Math.floor(knob), small(value)));
   }
 
-  display({ value, number: id, channel }: Row) {
+  display({ value, number: id, channel }: Partial<Row>) {
     const { device, kind } = this;
     const bend = kind === "Pitch bend", min = bend ? -1 : 0;
-    const dial = bend ? knob("value") : canvas(82, 82, p => p.show(value === null ? null : clamp(value), 0, 0, 82, 82, {
+    const dial = bend ? knob("value") : canvas(82, 82, p => p.show(value === undefined ? null : clamp(value), 0, 0, 82, 82, {
       fill: "knob", min, max: 1, cursor: "ns-resize",
       onDrag: controlDrag("value", ({ dy }) => ({ value: moved(value ?? 0, -dy, 0.01, { min, max: 1 }) })),
     }));

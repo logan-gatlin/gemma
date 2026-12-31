@@ -1,5 +1,4 @@
-import { all } from "@gemma/core";
-import { wrapped } from "@gemma/core/internal.ts";
+import { plugged, wrapped } from "@gemma/core/internal.ts";
 import { plate } from "@gemma/ui";
 import { perBeat, row, steps } from "./pads.ts";
 
@@ -7,12 +6,12 @@ const pace = 120 / 60_000;
 
 type Row = {
   /** How far a bar of four beats has come, counted in beats, instead of running by itself. */
-  position?: number | null;
+  position?: number;
 };
 
 type Result = {
   /** On for the first half of each step whose pad is lit. */
-  on: boolean | null;
+  on: boolean;
 };
 
 export default class Steps {
@@ -26,18 +25,16 @@ export default class Steps {
   };
   pads: readonly boolean[] = Array.from({ length: steps }, (_, i) => i % perBeat === 0);
 
-  execute(given: readonly Row[]): Result[] {
-    const { pads } = this;
-    return given.map(({ position = performance.now() * pace }) => {
-      if (position === null) return { on: null };
-      const at = wrapped(Math.round(position * perBeat * 1e6) / 1e6, steps), step = Math.floor(at);
-      return { on: pads[step] === true && at - step < 0.5 };
-    });
+  execute({ position }: Row): Result | undefined {
+    if (position === undefined && plugged("position")) return;
+    position ??= performance.now() * pace;
+    const at = wrapped(Math.round(position * perBeat * 1e6) / 1e6, steps), step = Math.floor(at);
+    return { on: this.pads[step] === true && at - step < 0.5 };
   }
 
-  display({ position = performance.now() * pace }: Row) {
-    const { outputs, index } = all<Steps>(), on = outputs[index]?.on;
-    const step = position === null || on == null ? null : Math.floor(wrapped(Math.round(position * perBeat * 1e6) / 1e6, steps));
+  display({ position = performance.now() * pace }: Partial<Row>, output?: Result) {
+    const on = output?.on;
+    const step = on === undefined ? null : Math.floor(wrapped(Math.round(position * perBeat * 1e6) / 1e6, steps));
     return plate(row(this.pads, step, on === true));
   }
 }

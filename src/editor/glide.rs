@@ -15,7 +15,15 @@ impl Resize {
     fn new(from: CardLayout, to: CardLayout, time: Instant) -> Self {
         Self {
             shown: from.toward(&to, 0.),
-            share: Glide::travel(time),
+            share: if from.bays != to.bays {
+                let opening = to
+                    .bays
+                    .iter()
+                    .any(|bay| bay.mount.child.is_none() && bay.seat.size.width > px(204.));
+                Glide::coast(0., 1., motion::span(if opening { 140 } else { 160 }), time)
+            } else {
+                Glide::travel(time)
+            },
             adds: to.adds_sockets(&from),
             from,
             to,
@@ -23,7 +31,12 @@ impl Resize {
     }
 
     fn go(&mut self, time: Instant) {
-        self.shown = self.from.toward(&self.to, self.share.at(time));
+        let t = if self.from.bays != self.to.bays {
+            slots::ease(self.share.linear(time))
+        } else {
+            self.share.at(time)
+        };
+        self.shown = self.from.toward(&self.to, t);
     }
 }
 

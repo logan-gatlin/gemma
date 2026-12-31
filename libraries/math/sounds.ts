@@ -1,4 +1,4 @@
-import type { Sound } from "@gemma/core";
+import { warn, type Sound } from "@gemma/core";
 import { mediaIn, period, soundKey, soundSpan } from "@gemma/core/internal.ts";
 import { combine, format, overflow, type Channels, type Part } from "@gemma/core/blocks.ts";
 
@@ -13,5 +13,7 @@ export function mix(previous: Channels | undefined, parts: readonly (readonly [n
   }
   const layout = format(sounds, previous, soundSpan);
   const result = combine(sounds, channels, previous, period(), layout, product);
-  return { result, channels, error: overflow(channels) };
+  const error = overflow(channels);
+  if (error) warn(error);
+  return { result, channels };
 }

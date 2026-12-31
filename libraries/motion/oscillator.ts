@@ -1,16 +1,16 @@
-import { all, type Span, type Hertz } from "@gemma/core";
+import { type Span, type Hertz } from "@gemma/core";
 import { plate } from "@gemma/ui";
 import { dial } from "./dial.ts";
 import { pendulum } from "./pendulum.ts";
 
 type Row = {
   /** How many swings there are in a second. */
-  rate: Hertz & Span<0, 2> | null;
+  rate: Hertz & Span<0, 2>;
 };
 
 type Result = {
   /** The swinging number, from 0 to 1. */
-  value: number | null;
+  value: number;
 };
 
 export default class Oscillator {
@@ -24,23 +24,20 @@ export default class Oscillator {
     </svg>`,
     accent: "#7bbcff",
   };
-  private cycles: { rate: number | null; phase: number; start: number; since: number }[] = [];
+  private cycle?: { rate: number; phase: number; start: number; since: number };
   rate: Hertz & Span<0, 2> = 0.5;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ rate }: Row): Result {
     const at = performance.now() / 1000;
-    this.cycles.length = given.length;
-    return given.map(({ rate }, i) => {
-      const { rate: before = rate, start = 0, since = 0 } = this.cycles[i] ?? {};
-      const phase = (start + (before ?? 0) * (at - since)) % 1;
-      this.cycles[i] = rate === before ? { rate, phase, start, since } : { rate, phase, start: phase, since: at };
-      return { value: rate === null ? null : (1 - Math.cos(2 * Math.PI * phase)) / 2 };
-    });
+    const { rate: before = rate, start = 0, since = 0 } = this.cycle ?? {};
+    const phase = (start + before * (at - since)) % 1;
+    this.cycle = rate === before ? { rate, phase, start, since } : { rate, phase, start: phase, since: at };
+    return { value: (1 - Math.cos(2 * Math.PI * phase)) / 2 };
   }
 
-  display({ rate }: Row) {
-    const { outputs, index } = all<Oscillator>(), value = outputs[index]?.value ?? null;
-    const phase = this.cycles[index]?.phase ?? 0;
-    return plate(pendulum(value, rate, phase).ports({ output: "value" }), dial("rate", rate, [0, 2], 0.01));
+  display({ rate }: Partial<Row>, output?: Result) {
+    const value = output?.value ?? null;
+    const phase = this.cycle?.phase ?? 0;
+    return plate(pendulum(value, rate ?? null, phase).ports({ output: "value" }), dial("rate", rate ?? null, [0, 2], 0.01));
   }
 }

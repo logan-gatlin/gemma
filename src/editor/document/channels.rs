@@ -696,7 +696,7 @@ mod tests {
             ),
             (
                 RECEIVER,
-                "static test = 'args receives?:address(channel:); out value:unknown'; execute() { return [{ value: null }]; }",
+                "static test = 'args receives?:address(channel:); out value:unknown'; execute() { return { value: null }; }",
             ),
         ] {
             let node =

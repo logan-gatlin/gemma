@@ -1,4 +1,4 @@
-import { all, type Seconds } from "@gemma/core";
+import type { Seconds } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
 import { internal } from "@gemma/core/internal.ts";
 import { Transport } from "./transport.ts";
@@ -21,16 +21,16 @@ function bar(progress: number | null) {
 
 type Row = {
   /** How long a run takes, in seconds. */
-  duration: Seconds<0> | null;
+  duration: Seconds<0>;
   /** Starts a run when this turns on, and repeats it while it stays on. */
-  start?: boolean | null;
+  start?: boolean;
   /** Stops the run and sets it back while this is on. */
-  reset?: boolean | null;
+  reset?: boolean;
 };
 
 type Result = {
   /** How far the run has come, from 0 to 1. */
-  progress: number | null;
+  progress: number;
 };
 
 export default class Progress {
@@ -46,33 +46,28 @@ export default class Progress {
   keys = new Transport();
   start?: boolean;
   reset?: boolean;
-  private runs: ({ began: number; duration: number | null; done: boolean } | undefined)[] = [];
+  private run?: { began: number; duration: number; done: boolean };
   duration: Seconds<0> = 1;
 
-  execute(given: readonly Row[]): Result[] {
-    const read = this.keys.read(given.length);
-    this.runs.length = given.length;
-    return given.map((row, i) => {
-      const { held, pressed, reset } = read(row, i), { duration } = row, run = this.runs[i];
-      if (reset || !run && !pressed && !held) {
-        this.runs[i] = undefined;
-        return { progress: duration === null ? null : 0 };
-      }
-      if (!pressed && !held && run?.done && duration === run.duration) return { progress: 1 };
-      const now = performance.now() / 1000, began = pressed || !run ? now : run.began;
-      const elapsed = now - began, done = duration !== null && elapsed >= duration - near;
-      this.runs[i] = { began, duration, done };
-      if (duration === null) return { progress: null };
-      if (!done) return { progress: elapsed / duration };
-      if (!held || !duration) return { progress: 1 };
-      const over = elapsed % duration, rest = over < near || over >= duration - near ? 0 : over;
-      this.runs[i] = { began: now - rest, duration, done: false };
-      return { progress: rest / duration };
-    });
+  execute(row: Row): Result {
+    const { held, pressed, reset } = this.keys.read(row), { duration } = row, run = this.run;
+    if (reset || !run && !pressed && !held) {
+      this.run = undefined;
+      return { progress: 0 };
+    }
+    if (!pressed && !held && run?.done && duration === run.duration) return { progress: 1 };
+    const now = performance.now() / 1000, began = pressed || !run ? now : run.began;
+    const elapsed = now - began, done = elapsed >= duration - near;
+    this.run = { began, duration, done };
+    if (!done) return { progress: elapsed / duration };
+    if (!held || !duration) return { progress: 1 };
+    const over = elapsed % duration, rest = over < near || over >= duration - near ? 0 : over;
+    this.run = { began: now - rest, duration, done: false };
+    return { progress: rest / duration };
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Progress>(), progress = outputs[index]?.progress ?? null;
+  display(given: Partial<Row>, output?: Result) {
+    const progress = output?.progress ?? null;
     return plate(bar(progress), field("duration"), ...this.keys.display(given, panelWidth));
   }
 }

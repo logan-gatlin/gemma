@@ -4,18 +4,10 @@
   "nodes": {
     "scenes": {
       "name": "Scenes on the Beat",
-      "inputs": { "Pictures": "horizons.image", "Beats": "tempo.beats", "Every": "four.value", "Fade": null },
+      "inputs": { "Pictures": "skies.list", "Beats": "tempo.beats", "Every": "four.value", "Fade": null },
       "outputs": { "Image": "black.image" },
       "nodes": {
-        "gaps": {
-          "kind": "@gemma/math#equals",
-          "inputs": { "a": "in.Pictures" }
-        },
-        "slots": {
-          "kind": "@gemma/basics#total",
-          "values": { "way": "Count" },
-          "inputs": { "list": "gaps.result" }
-        },
+        "slots": { "kind": "@gemma/basics#total", "values": {"way": "Count"}, "inputs": {"list": "in.Pictures"} },
         "length": {
           "kind": "@gemma/math#math",
           "values": { "op": "Max", "b": 1 },
@@ -50,19 +42,7 @@
           "values": { "op": "Mod" },
           "inputs": { "a": "step.result", "b": "length.result" }
         },
-        "scene": {
-          "kind": "@gemma/basics#item",
-          "inputs": { "list": "slots.soFar", "index": "round.result" }
-        },
-        "chosen": {
-          "kind": "@gemma/math#equals",
-          "inputs": { "a": "slots.soFar", "b": "scene.item" }
-        },
-        "fade": {
-          "kind": "@gemma/motion#spring",
-          "values": { "settle": 1, "bounce": 0 },
-          "inputs": { "value": "chosen.result", "settle": "in.Fade" }
-        },
+        "fade": { "kind": "@gemma/motion#spring", "values": {"settle": 1, "bounce": 0}, "inputs": {"value": "levels.list", "settle": "in.Fade"} },
         "blend": {
           "kind": "composite",
           "values": { "modes": { "layer0": "Add" } },
@@ -74,12 +54,27 @@
             "source": "name On Black;\ninput picture: texture, \"The pictures mixed together.\";\n\nfn draw(at: vec2f) -> vec4f {\n  return vec4f(look(picture, at).rgb, 1);\n}"
           },
           "inputs": { "image": "blend.image" }
-        }
+        },
+        "weight": {
+          "name": "Scene Weight",
+          "inputs": { "Item": null, "Current": "round.result" },
+          "outputs": { "Result": "level.result" },
+          "nodes": {
+            "chosen": { "kind": "@gemma/math#equals", "inputs": {"a": "in.Item", "b": "in.Current"} },
+            "level": { "kind": "@gemma/math#math", "values": {"op": "Multiply", "b": 1}, "inputs": {"a": "chosen.result"} }
+          }
+        },
+        "levels": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "indices.numbers" },
+          "slots": { "step": {"node": "weight", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
+        },
+        "indices": { "kind": "@gemma/basics#number-series", "inputs": {"count": "slots.value", "to": "last.result"} },
+        "last": { "kind": "@gemma/math#math", "values": {"op": "Subtract", "b": 1}, "inputs": {"a": "slots.value"} }
       }
     },
     "horizons": {
       "kind": "shader",
-      "inputs": { "scene": "times.numbers" },
       "values": {
         "source": "name Horizons;\ninput scene: i32;\n\nfn draw(at: vec2f) -> vec4f {\n  let sky = array(vec3f(0.33, 0.73, 0.85), vec3f(0.98, 0.31, 0.24), vec3f(0.035, 0.09, 0.23));\n  let haze = array(vec3f(1, 0.91, 0.68), vec3f(1, 0.72, 0.23), vec3f(0.36, 0.44, 0.73));\n  let sun = array(vec3f(1, 0.98, 0.87), vec3f(1, 0.95, 0.66), vec3f(0.92, 0.98, 1));\n  let hills = array(vec3f(0.063, 0.37, 0.42), vec3f(0.44, 0.08, 0.2), vec3f(0.022, 0.05, 0.15));\n  let centers = array(vec2f(320, 206), vec2f(510, 330), vec2f(700, 178));\n  let p = at - centers[scene];\n  var c = mix(sky[scene], haze[scene], smoothstep(0, 500, at.y));\n  if (scene == 2) {\n    let tile = floor(at / 80);\n    let seed = fract(sin(dot(tile, vec2f(11, 79))) * 2614.1);\n    let s = fract(at / 80) - 0.2 - 0.6 * vec2f(seed, fract(seed * 11));\n    c += 0.7 * seed * smoothstep(0.035, 0.013, length(s));\n  }\n  let disc = length(p) - select(142.0, 91.0, scene == 2);\n  let cut = select(disc, max(disc, 87 - length(p - vec2f(55, -26))), scene == 2);\n  c = mix(c, sun[scene], smoothstep(1, -1, cut));\n  for (var i = 0; i < 4; i++) {\n    let k = f32(i);\n    let line = 337 + 82 * k + 56 * cos(0.007 * at.x + k * 2.2) + 18 * sin(0.014 * at.x + k);\n    let color = mix(haze[scene], hills[scene], (k + 1) / 4);\n    c = mix(c, color, smoothstep(line - 1, line + 1, at.y));\n  }\n  return toLight(vec4f(c, 1));\n}",
         "size": [1020, 680]
@@ -93,6 +88,11 @@
     "four": {
       "kind": "@gemma/basics#number",
       "values": { "value": 4 }
+    },
+    "skies": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "times.numbers" },
+      "slots": { "step": {"node": "horizons", "inputs": {"item": "scene"}, "outputs": {"result": "image"}} }
     }
   }
 }

@@ -1,4 +1,4 @@
-import { all, signal, read, keep, type Address, type Seconds } from "@gemma/core";
+import { signal, read, keep, type Address, type Seconds } from "@gemma/core";
 import { busy, plugged, exampleTime, filePicker, report, reported, response, warn } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { page, width } from "./page.ts";
@@ -15,14 +15,14 @@ function clock(at: number, now: number) {
 
 type Row = {
   /** The path of a file or a web address. */
-  file: Address<"text/*"> | null;
+  file: Address<"text/*">;
   /** How long until a web address is asked again, in seconds. */
-  every: Seconds<1> | null;
+  every: Seconds<1>;
 };
 
 type Result = {
   /** The whole text found there. */
-  text: string | null;
+  text: string;
 };
 
 export default class Load {
@@ -38,49 +38,37 @@ export default class Load {
   file: Address<"text/*"> = "";
   every: Seconds<1> = 600;
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    const status: Status[] = [];
-    const results = given.map(({ file, every }, i) => {
-      const now = exampleTime() ?? Date.now();
-      status[i] = { at: 0, now, trouble: null };
-      signal();
-      if (!file) return { text: null };
-      const web = isAddress(file), key = "Text from " + file;
-      if (web) response(every ?? 600);
-      let saved: Saved | null = null, trouble: string | null = null;
-      try {
-        const bytes = read(file);
-        if (!bytes) return { text: null };
-        const { charset, issue } = response();
-        trouble = issue ?? null;
-        if (!trouble) {
-          saved = { text: decode(bytes, charset), at: now };
-          if (web) keep(key, saved);
-        }
-      } catch (error) {
-        trouble = String(error);
+  async execute({ file, every }: Row): Promise<Result | undefined> {
+    const now = exampleTime() ?? Date.now();
+    report({});
+    signal();
+    if (!file) return;
+    const web = isAddress(file), key = "Text from " + file;
+    if (web) response(every);
+    let saved: Saved | null = null, trouble: string | null = null;
+    try {
+      const bytes = read(file);
+      if (!bytes) return;
+      const { charset, issue } = response();
+      trouble = issue ?? null;
+      if (!trouble) {
+        saved = { text: decode(bytes, charset), at: now };
+        if (web) keep(key, saved);
       }
-      if (!saved && web) saved = keep<Saved>(key);
-      status[i] = { at: saved?.at ?? 0, now, trouble };
-      if (!saved) {
-        if (given.length === 1) {
-          report({ status });
-          throw trouble;
-        }
-        warn(`Item ${i + 1}: ${trouble}`);
-        return { text: null };
-      }
-      if (trouble) warn(`The text of ${shortAddress(file)} is from ${clock(saved.at, now)}. ${trouble}`);
-      return { text: saved.text };
-    });
-    report({ status });
-    return results;
+    } catch (error) {
+      trouble = String(error);
+    }
+    if (!saved && web) saved = keep<Saved>(key);
+    report({ status: { at: saved?.at ?? 0, now, trouble } });
+    if (!saved) throw trouble;
+    if (trouble) warn(`The text of ${shortAddress(file)} is from ${clock(saved.at, now)}. ${trouble}`);
+    return { text: saved.text };
   }
 
-  display({ file }: Row) {
-    const { outputs, index } = all<Load>(), text = outputs[index]?.text;
-    const status = reported().status as readonly Status[] | undefined;
-    const { at = 0, now = 0, trouble } = status?.[index] ?? {}, since = trouble ? now : null;
+  display({ file }: Partial<Row>, output?: Result) {
+    const text = output?.text;
+    const status = reported().status as Status | undefined;
+    const { at = 0, now = 0, trouble } = status ?? {}, since = trouble ? now : null;
     const path = file?.trim() ?? "", web = isAddress(path), wired = plugged("file"), waiting = busy();
     const failed = path && !waiting && trouble, old = failed && text != null;
     const paper = page(text ?? "", { rows: 5 }, (p, y) => {

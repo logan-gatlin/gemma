@@ -142,6 +142,7 @@ impl Document {
         let mut ids = HashMap::new();
         let mut next_id = self.next_id;
         let known = graph.groups.len();
+        let start = graph.nodes.len();
         let mut top = Vec::new();
         for mut node in clip.nodes {
             if let Some((_, id)) = seat.filter(|(main, _)| *main == node.id) {
@@ -187,6 +188,13 @@ impl Document {
             ids.extend(ends.into_iter().zip([group.inlet(), group.outlet()]));
             ids.insert(old, id);
             graph.groups.push(group);
+        }
+        for (index, node) in graph.nodes.iter_mut().enumerate() {
+            if index >= start || seat.is_some_and(|(_, id)| node.id == id) {
+                for binding in node.slots.values_mut().flat_map(gemma::Slot::items_mut) {
+                    binding.node = ids[&binding.node].clone();
+                }
+            }
         }
         for group in &mut graph.groups[known..] {
             for member in &mut group.members {
@@ -281,7 +289,7 @@ mod tests {
         assert_eq!(doc.graph.connections[..2], before.connections[..]);
         assert_eq!(
             sampled(&mut doc, "mix-5", "mixed"),
-            json!([[1, 0.35, 0.25, 1]])
+            json!([1, 0.35, 0.25, 1])
         );
 
         let (clip, feeds) = cut(&doc, &["mix-3"], true);

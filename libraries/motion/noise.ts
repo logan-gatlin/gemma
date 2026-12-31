@@ -1,24 +1,24 @@
-import { all, type Range, type Step, type Percent } from "@gemma/core";
+import { type Range, type Step, type Percent } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
-import { filled, number, plugged } from "@gemma/core/internal.ts";
+import { number, plugged } from "@gemma/core/internal.ts";
 import { positionOf, type Location } from "./elements.ts";
 import { level, smallest, startOf, terrain } from "./terrain.ts";
 import { perlin } from "./perlin.ts";
 
 type Row = {
   /** Where in the pattern to read; move it for a value that wanders. */
-  place: number | Location | null;
+  place: number | Location;
   /** How far apart the hills of the pattern lie. */
-  size?: Range<0.001> | null;
+  size?: Range<0.001>;
   /** How much fine roughness is added. */
-  detail: Percent | null;
+  detail: Percent;
   /** Each number gives a different random pattern. */
-  seed: Step<1> | null;
+  seed: Step<1>;
 };
 
 type Result = {
   /** The random value at that place, from 0 to 1. */
-  value: number | null;
+  value: number;
 };
 
 export default class Noise {
@@ -35,25 +35,23 @@ export default class Noise {
   detail: Percent = 0;
   seed: Step<1> = 0;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map((row) => {
-      const { place, detail, seed } = row, at = positionOf(place);
-      const look = { size: row.size === undefined ? startOf(place) : row.size, detail, seed };
-      return { value: at && filled(look) ? level(at, look) : null };
-    });
+  execute({ place, size = startOf(place), detail, seed }: Row): Result {
+    const at = positionOf(place);
+    if (!at) throw "Place needs a number or a position";
+    return { value: level(at, { size, detail, seed }) };
   }
 
-  display({ place, size, detail, seed }: Row) {
-    const { outputs, index } = all<Noise>(), value = outputs[index]?.value ?? null;
+  display({ place, size, detail, seed }: Partial<Row>, output?: Result) {
+    const value = output?.value ?? null;
     const start = startOf(place), rough = canvas(212, 40, p => {
       const wired = plugged("detail");
       p.rect(0, 0, 212, 40, wired ? "glass" : "paper");
-      if (detail !== null) p.path(Array.from({ length: 51 }, (_, i) => [10 + i * 2.1, 32 - 24 * perlin([4 + 3 * i / 50], detail, 1)] as const),
+      if (detail !== undefined) p.path(Array.from({ length: 51 }, (_, i) => [10 + i * 2.1, 32 - 24 * perlin([4 + 3 * i / 50], detail, 1)] as const),
         { stroke: wired ? "cable" : "bright", width: 2 });
       p.show(detail, 119, 0, 93, 40, { type: "detail", fill: "#00000000" });
     }).ports({ input: "detail" });
     return plate(
-      terrain(place, value, start, { size: size === undefined ? start : size, detail, seed }),
+      terrain(place, value, start, { size: size ?? start, detail, seed }),
       size === undefined ? canvas(212, 28, p => p.show(start, 0, 0, 212, 28, {
         id: "size", type: number({ min: smallest }), onPress: ({ value }) => ({ size: value }),
       })).ports({ input: "size" }) : field("size"),

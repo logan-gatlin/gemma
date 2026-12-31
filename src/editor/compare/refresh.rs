@@ -86,7 +86,7 @@ fn ports(
                     return None;
                 }
                 let (wanted, given) = if input { (next, shape) } else { (shape, next) };
-                (wanted.connects(given) || wanted.is_open() || given.is_open()).then_some((
+                (wanted.takes(given) || wanted.is_open() || given.is_open()).then_some((
                     (shape != next, wanted.rewrites(given), index.abs_diff(at)),
                     index,
                 ))
@@ -589,7 +589,7 @@ fn check_cables(
                     .and_then(|spec| spec.outputs.get(&wire.from.port))
                 && !input.is_open()
                 && !output.is_open()
-                && !input.connects(output)
+                && !input.takes(output)
                 && !old.contains_key(&wire.to)
             {
                 remove.insert(wire.to.clone());

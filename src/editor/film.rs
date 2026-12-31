@@ -124,7 +124,6 @@ impl Editor {
                 self.go_to(subject, window.viewport_size());
                 self.settle_view();
                 self.selected.clear();
-                self.worker.picks = vec![scene.item];
                 self.worker
                     .windows
                     .pose(subject, scene.monitors, scene.open);
@@ -132,7 +131,6 @@ impl Editor {
                 values.extend(scene.args);
                 self.worker.set(subject, values);
                 self.worker.queue(Edit::Transport(Command::Rehearse {
-                    item: scene.item,
                     until: Duration::from_secs_f64(scene.at),
                     busy: scene.busy.then(|| subject.clone()),
                 }));

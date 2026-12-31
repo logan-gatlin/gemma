@@ -3,6 +3,7 @@
 Each node has its own instance of the exported class.
 An ordinary field can hold [memory](execute.md#memory), give a [control](display_and_fields.md#field) a value, or supply the local value of an [input with the same name](io.md#inputs).
 A field on its own has no port.
+A field of type `Node<In, Out>` gives the node a [slot](slots.md) for another node.
 Use [`field("shape")`](io.md#hiding-ports) in `display` to show a control for a setting called `shape`.
 
 ### meta
@@ -22,8 +23,8 @@ The same metadata applies to every instance of that class.
 | Member | Role |
 | --- | --- |
 | [`constructor`](#constructor-arguments) | Values needed when the node is created. |
-| [`execute`](execute.md#execute)`(given: readonly Row[]): Result[]` | What a node does. |
-| [`display`](display_and_fields.md#display)`(given: Row): Box` | How a node looks in the editor. |
+| [`execute`](execute.md#execute)`(row: Row): Result` | What a node does. |
+| [`display`](display_and_fields.md#display)`(row: Partial<Row>, result?: Result): Box` | How a node looks in the editor. |
 
 Gemma reads the [ports](io.md#ports) from the types of `execute` before creating the node.
 [Async methods](time.md#async-work) return a promise or an async generator.
@@ -35,8 +36,8 @@ This node converts minutes to seconds.
 ```ts drawn [{},{"inputs":{"minutes":2}}]
 import type { Seconds } from "@gemma/core";
 
-type Row = { minutes: number | null };
-type Result = { seconds: Seconds | null };
+type Row = { minutes: number };
+type Result = { seconds: Seconds };
 
 export default class Minutes {
   static meta = {
@@ -48,10 +49,8 @@ export default class Minutes {
     accent: "#ffb45f",
   };
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ minutes }) => ({
-      seconds: minutes === null ? null : minutes * 60,
-    }));
+  execute({ minutes }: Row): Result {
+    return { seconds: minutes * 60 };
   }
 }
 ```
@@ -62,8 +61,8 @@ If the class omits `meta.name`, Gemma uses the file name.
 A [workspace title](workspace.md#title-and-saved-values) applies to a single instance.
 
 The `minutes` input gets its value from a cable, so it needs no field on the class.
-With no cable, `execute` receives `[{ minutes: null }]`.
-A cable carrying `[2]` supplies `[{ minutes: 2 }]` and the Seconds output carries `[120]`.
+With no cable, Gemma draws the card and skips `execute`.
+A cable carrying 2 supplies `{ minutes: 2 }` and the Seconds output carries 120.
 The [unit](types.md#seconds) `Seconds` makes 120 appear as `2:00` on the card.
 
 ## Constructor arguments
@@ -75,13 +74,15 @@ For example, this Camera starts fresh each time you switch devices.
 ```ts
 import { read, type Address, type Picture } from "@gemma/core";
 
-type Result = { image: Picture | null };
+type Result = { image: Picture };
 
 export default class Camera {
   constructor(public device: Address<"camera:"> = "") {}
 
-  execute(): Result[] {
-    return [{ image: this.device ? read<Picture>(this.device) : null }];
+  execute(): Result | undefined {
+    if (!this.device) return;
+    const image = read<Picture>(this.device);
+    if (image) return { image };
   }
 }
 ```

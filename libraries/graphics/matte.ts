@@ -11,7 +11,7 @@ import type { Tell } from "./model-card.ts";
 
 export interface Order extends Job { readonly module: string }
 type Cut = Reply<ReturnType<typeof cutout>>;
-interface Cutting { readonly image: Picture | null; readonly mask?: Picture | null; readonly edgeWidth: number | null }
+interface Cutting { readonly image: Picture; readonly mask?: Picture; readonly edgeWidth: number }
 
 function opaque(data: Uint8Array) {
   for (let at = 3; at < data.length; at += 4) if (data[at] < 255) return false;
@@ -37,7 +37,7 @@ async function separate(job: Omit<Order, "gpu">, signal: AbortSignal, tell: Tell
 export const widest = 0.06;
 
 export async function cutOut({ image, mask, edgeWidth: edge }: Cutting, models: Models) {
-  if (!image || mask === null || edge === null || !await ready(models.needed(!!mask, edge))) return null;
+  if (!await ready(models.needed(!!mask, edge))) return;
   const { width, height } = image, size = { width, height };
   const rough = mask ? coverage(stencil(mask, opaque(pixelsAs(mask, "rgba8")) ? "Luminance" : "Alpha"), size) : null;
   const { data, mask: level } = await separate({

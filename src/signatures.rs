@@ -5,8 +5,28 @@ use serde::{Deserialize, Serialize};
 pub type Types = IndexMap<String, ValueType>;
 pub type Declarations = IndexMap<String, Declaration>;
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Side {
+    Ports { ports: Declarations },
+    Row { row: usize },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SlotDecl {
+    pub rack: bool,
+    pub inputs: Side,
+    pub outputs: Side,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NodeSignature {
+    pub slots: IndexMap<String, SlotDecl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_row: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_row: Option<usize>,
     pub args: Declarations,
     pub fields: Declarations,
     pub inputs: Declarations,
@@ -30,11 +50,15 @@ pub struct TypeVariable {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bound: Option<ValueType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<ValueType>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Several {
     pub min: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -42,6 +66,8 @@ pub struct Declaration {
     pub kind: ValueType,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub absent: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub initialized: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -89,11 +115,51 @@ pub struct ValueType {
 pub enum TypeForm {
     #[default]
     Any,
+    Undefined,
     Number,
     Boolean,
     String,
     Sound,
     Texture,
+    Date,
+    Bigint,
+    Buffer {
+        shared: bool,
+    },
+    Typed {
+        array: String,
+        parts: Vec<ValueType>,
+    },
+    Map {
+        parts: Vec<ValueType>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        readonly: bool,
+    },
+    Set {
+        parts: Vec<ValueType>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        readonly: bool,
+    },
+    Tuple {
+        parts: Vec<ValueType>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rest: Option<usize>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        variadic: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        readonly: bool,
+    },
+    Template {
+        texts: Vec<String>,
+        parts: Vec<ValueType>,
+    },
+    Recursive {
+        id: usize,
+        body: Box<ValueType>,
+    },
+    Reference {
+        id: usize,
+    },
     Drawing {
         fields: Types,
     },

@@ -20,7 +20,7 @@
       "name": "Text on Path",
       "inputs": { "Text": null, "Size": null, "Path": "path.path", "Shift": null },
       "outputs": { "Drawing": "instance.copies" },
-      "ends": [[-420, 240], [3300, 160]],
+      "ends": [[-420, 240], [3640, 160]],
       "nodes": {
         "letters": {
           "kind": "text-layout",
@@ -34,29 +34,32 @@
           "inputs": { "data": "letters.textPieces" },
           "values": { "picks": [{ "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 }] }
         },
-        "shifted": {
+        "whole": { "kind": "point-on-path", "at": [1290, 710], "inputs": {"path": "in.Path"} },
+        "instance": { "kind": "@gemma/scene#instance", "at": [3070, 0], "inputs": {"original": "letters.textPieces", "places": "along.list"} },
+        "letter": {
+          "name": "Place Letter",
+          "inputs": { "Item": null, "Start": "start.result", "End": "end.result", "Path": "in.Path" },
+          "outputs": { "Result": "spots.transform" },
+          "ends": [[-480, 200], [1050, 200]],
+          "nodes": {
+            "share": { "kind": "@gemma/math#range", "at": [0, 0], "inputs": {"value": "in.Item", "low": "in.Start", "high": "in.End"} },
+            "spots": { "kind": "point-on-path", "at": [480, 0], "inputs": {"path": "in.Path", "progress": "share.progress"} }
+          }
+        },
+        "along": {
+          "kind": "@gemma/basics#map",
+          "at": [2410, 400],
+          "inputs": { "list": "across.value0" },
+          "slots": { "step": {"node": "letter", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
+        },
+        "zero": { "kind": "@gemma/basics#number", "at": [790, 1080], "values": {"value": 0} },
+        "start": {
           "kind": "@gemma/math#math",
-          "at": [1310, 520],
-          "inputs": { "a": "across.value0", "b": "in.Shift" },
-          "values": { "op": "Add", "b": 0 }
+          "at": [1320, 1440],
+          "values": { "op": "Subtract", "b": 0 },
+          "inputs": { "a": "zero.value", "b": "in.Shift" }
         },
-        "whole": { "kind": "point-on-path", "at": [1310, 980], "inputs": { "path": "in.Path" } },
-        "share": {
-          "kind": "@gemma/math#math",
-          "at": [1760, 520],
-          "inputs": { "a": "shifted.result", "b": "whole.length" },
-          "values": { "op": "Divide" }
-        },
-        "spots": {
-          "kind": "point-on-path",
-          "at": [2210, 520],
-          "inputs": { "path": "in.Path", "progress": "share.result" }
-        },
-        "instance": {
-          "kind": "@gemma/scene#instance",
-          "at": [2720, 0],
-          "inputs": { "original": "letters.textPieces", "places": "spots.transform" }
-        }
+        "end": { "kind": "@gemma/math#math", "at": [1860, 1020], "values": {"op": "Add"}, "inputs": {"a": "whole.length", "b": "start.result"} }
       },
       "at": [0, 0]
     },

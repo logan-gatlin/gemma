@@ -1,4 +1,4 @@
-import { all, gp, transforms, type Names, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, transforms, type Names, type Transform, type Vector2, type Vector3 } from "@gemma/core";
 import { spaces, vectors } from "@gemma/core/internal.ts";
 import { finite } from "./placing.ts";
 import { field, plate, travel } from "@gemma/ui";
@@ -6,7 +6,6 @@ import { scope, type Point } from "./scope.ts";
 
 const movedTo = (transform: Transform, place: (i: number) => number) => ({ ...transform, origin: transform.origin.map((_, i) => place(i)) }) as unknown as Transform;
 function hold({ child, parent, position, rotation, scale }: Row) {
-  if (!child || !parent || position === null || rotation === null || scale === null) return null;
   const turn = rotation !== scale ? spaces.rotation(parent) : null;
   const linear = scale && movedTo(parent, () => 0), back = linear && turn && transforms.inverse(turn);
   const carry = !linear ? turn : rotation ? linear : back && transforms.join(back, linear);
@@ -16,7 +15,7 @@ function hold({ child, parent, position, rotation, scale }: Row) {
   return movedTo(held, i => at[i] ?? 0);
 }
 
-function linkage(parent: Transform | null, held: Transform | null | undefined, follows: boolean) {
+function linkage(parent: Transform | undefined, held: Transform | undefined, follows: boolean) {
   const solid = !!(parent?.z || held?.z);
   const tips = (t: Transform): Point[] => {
     const { origin, x, y, z } = solid ? spaces.solid(t) : t;
@@ -53,27 +52,27 @@ function linkage(parent: Transform | null, held: Transform | null | undefined, f
 }
 
 type Follows = boolean & Names<["Stays", "Follows"]>;
-type Row<T = Transform> = {
+type Row<P = Transform, C = Transform> = {
   /** The transform that leads. */
-  parent: T | null;
+  parent: P;
   /** The transform that is carried along. */
-  child: T | null;
+  child: C;
   /** Whether the child moves along. */
-  position: Follows | null;
+  position: Follows;
   /** Whether the child turns along. */
-  rotation: Follows | null;
+  rotation: Follows;
   /** Whether the child grows along. */
-  scale: Follows | null;
+  scale: Follows;
 };
 
-type Result<T> = {
+type Result<P, C> = {
   /** Where the child ends up, how it is turned and how large it is. */
-  transform: T | null;
+  transform: P extends Transform<2> ? C : Transform<3>;
   /** Where the child ends up. */
-  position: (T extends Transform<2> ? Vector2 : Vector3) | null;
+  position: P extends Transform<2> ? C extends Transform<2> ? Vector2 : Vector3 : Vector3;
 };
 
-export default class Parent<T extends Transform> {
+export default class Parent<P extends Transform, C extends Transform> {
   static meta = {
     name: "Parent",
     description: "Hold one transform by another and choose what it follows",
@@ -87,17 +86,15 @@ export default class Parent<T extends Transform> {
   rotation: Follows = true;
   scale: Follows = true;
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(row => {
-      const held = hold(row);
-      return held && finite(held) ? { transform: held, position: held.origin } : { transform: null, position: null };
-    }) as Result<T>[];
+  execute(row: Row<P, C>): Result<P, C> {
+    const transform = hold(row);
+    if (!finite(transform)) throw "The transform is too large";
+    return { transform, position: transform.origin } as Result<P, C>;
   }
 
-  display({ parent, position }: Row<T>) {
-    const { outputs, index } = all<Parent<T>>();
+  display({ parent, position }: Partial<Row<P, C>>, result?: Result<P, C>) {
     return plate(
-      linkage(parent, outputs[index]?.transform, !!position), field(">position").ports({ output: "position" }),
+      linkage(parent, result?.transform, !!position), field(">position").ports({ output: "position" }),
       field("position"), field("rotation"), field("scale"),
     );
   }

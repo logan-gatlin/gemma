@@ -1,5 +1,4 @@
 import { plugged } from "@gemma/core/internal.ts";
-import { all } from "@gemma/core";
 import { canvas, plate, travel } from "@gemma/ui";
 import { reading } from "./reading.ts";
 
@@ -7,14 +6,14 @@ const width = 212, height = 136, center = width / 2, valve = 65;
 
 type Row<T> = {
   /** The value to follow and keep. */
-  value: T | null;
+  value: T | undefined;
   /** Follows the value while this is on, and keeps the last one while it is off. */
-  open: boolean | null;
+  open: boolean | undefined;
 };
 
 type Result<T> = {
   /** Empty until first opened, then the live value while open or the last one while closed. */
-  value: T | null;
+  value: T;
 };
 
 export default class Hold<T> {
@@ -29,18 +28,15 @@ export default class Hold<T> {
   };
   open = false;
 
-  private held: (T | null)[] = [];
+  private held?: T;
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    this.held.length = given.length;
-    return given.map(({ value, open }, i) => {
-      if (open) this.held[i] = value;
-      return { value: this.held[i] ?? null };
-    });
+  execute({ value, open }: Row<T>): Result<T> | undefined {
+    if (open && value !== undefined) this.held = value;
+    if (this.held !== undefined) return { value: this.held };
   }
 
-  display({ value, open }: Row<T>) {
-    const view = all<Hold<T>>(), { value: kept } = view.outputs[view.index] ?? {};
+  display({ value, open }: Partial<Row<T>>, output?: Result<T>) {
+    const { value: kept } = output ?? {};
     const wired = plugged("value"), live = open === true && wired, gap = live ? 0 : 8;
     const turn = travel("valve", open === true ? 1 : 0) * 0.47 * Math.PI, across = Math.cos(turn) * 25, up = Math.sin(turn) * 25;
     const face = canvas(width, height, p => {

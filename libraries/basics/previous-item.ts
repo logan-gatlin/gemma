@@ -1,20 +1,20 @@
-import { all, type Kind } from "@gemma/core";
+import type { Kind } from "@gemma/core";
 import { itemOf, plugged, typeOf } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { chip, cord, cordColors, example } from "./lists.ts";
 
 const width = 212, height = 112, edge = 8, few = 6, rows = { list: 21, previous: 91 };
 
-const shifted = <T>(list: readonly T[]) => list.map((_, i) => i ? list[i - 1] : null);
+const shifted = <T>(list: readonly T[]) => list.map((_, i) => i ? list[i - 1] : undefined);
 
 type Row<T> = {
   /** The list whose neighbors you want. */
-  list: readonly (T | null)[] | null;
+  list: readonly T[];
 };
 
 type Result<T> = {
   /** For each item, the one before it. */
-  previous: readonly (T | null)[] | null;
+  previous: readonly (T | undefined)[];
 };
 
 export default class PreviousItem<T> {
@@ -28,12 +28,12 @@ export default class PreviousItem<T> {
     </svg>`,
   };
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(({ list }) => ({ previous: list && shifted(list) }));
+  execute({ list }: Row<T>): Result<T> {
+    return { previous: shifted(list) };
   }
 
-  display({ list }: Row<T>) {
-    const view = all<PreviousItem<T>>(), { previous } = view.outputs[view.index] ?? {};
+  display({ list }: Partial<Row<T>>, result?: Result<T>) {
+    const { previous } = result ?? {};
     const kind = itemOf(typeOf<Kind>("list")), wired = plugged("list"), values = wired ? list ?? [] : example, output = wired ? previous : shifted(example);
     const count = values.length, shown = count > few ? 5 : count, pitch = Math.min(66, (width - 2 * edge - (count > few ? 12 : 0)) / Math.max(shown, 1));
     const place = (i: number) => (count > few ? edge : (width - pitch * count) / 2) + pitch * (i + 0.5), opacity = wired ? 1 : 0.48;

@@ -7,6 +7,6 @@ export default class {
   static test = 'out image:texture';
   execute() {
     const drawing = { layers: [{ path, fill: [0.9, 0.9, 0.8, 1] }] };
-    return [{ image: paint([drawing], { width: 640, height: 360 }) }];
+    return { image: paint([drawing], { width: 640, height: 360 }) };
   }
 }

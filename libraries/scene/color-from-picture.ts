@@ -89,8 +89,8 @@ interface Readback {
   readonly spots: Places;
   readonly looks: Look[];
   readonly places: Colored;
-  readonly colors: readonly (Vector4 | null)[] | null;
-  readonly brightness: readonly (number | null)[] | null;
+  readonly colors: readonly (Vector4 | null)[] | undefined;
+  readonly brightness: readonly (number | null)[] | undefined;
 }
 
 const positionOf = (places: Places) => floats(columnIn(places, "position")!);
@@ -141,18 +141,18 @@ function dotted(image: Picture, places: Places) {
 
 type Row = {
   /** The picture to read. */
-  image: Picture | null;
+  image: Picture;
   /** Where to read, in pixels from the middle of the picture. */
-  places: Spots | null;
+  places: Spots;
 };
 
 type Result = {
   /** The same places, each in the color it lies on, which tints the color it had. @label Colored places */
-  places: Colored | null;
+  places: Colored;
   /** The color at each place, clear black outside the picture. */
-  colors: readonly (Color | null)[] | null;
+  colors: readonly (Color | null)[] | undefined;
   /** Display brightness times alpha at each place, from 0 to 1. */
-  brightness: readonly (number | null)[] | null;
+  brightness: readonly (number | null)[] | undefined;
 };
 
 export default class ColorFromPicture {
@@ -165,46 +165,41 @@ export default class ColorFromPicture {
       <rect x="2" y="3" width="14" height="12" rx="1.5"/><g fill="currentColor" stroke="none"><circle cx="5.6" cy="6.7" r="1.1"/><circle cx="9" cy="6.7" r="1.7"/><circle cx="12.4" cy="6.7" r="1.1"/><circle cx="5.6" cy="11.3" r="1.7"/><circle cx="9" cy="11.3" r="1.1"/><circle cx="12.4" cy="11.3" r="1.7"/></g>
     </svg>`,
   };
-  private reads?: (Readback | undefined)[];
+  private previous?: Readback;
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ image, places }: Row): Result {
     foresee(() => [...tonesOf(painted).flatMap(tone => [coloring(tone), showing(tone)]), measuring]);
     foreseePaint();
     const asked = keysOf(sheet).filter(name => cabled(name)), color = asked.includes("colors"), bright = asked.includes("brightness");
-    let reads: ColorFromPicture["reads"];
-    const results = rows.map(({ image, places }, i) => {
-      if (!image || !places) return { places: null, colors: null, brightness: null };
-      const count = places.length;
-      enough(count, "places");
-      const before = this.reads?.[i], more = color && !before?.colors || bright && !before?.brightness;
-      const fresh = more || image !== before?.image || places !== before.spots;
-      const { table, read } = fresh ? recolored(image, places) : { table: before.places, read: null };
-      if (!asked.length || count > mostListed) {
-        if (asked.length) warn(`Colors and Brightness hold at most ${mostListed.toLocaleString("en")} places, not ${count.toLocaleString("en")}`);
-        return { places: table, colors: null, brightness: null };
-      }
-      const looks = !more && count === before?.spots.length ? before.looks : [];
-      for (const turn of looks) turn.left--;
-      let seen: Look | undefined;
-      if (read) {
-        const next = look(read, count, asked);
-        if (more || before?.spots.length !== count || exporting()) {
-          looks.length = 0;
-          seen = next;
-        } else looks.push(next);
-      }
-      if (looks.length && looks[0].left <= 0) seen = looks.shift();
-      if (looks.length) performance.now();
-      const colors = !color ? null : seen ? listed(seen, "colors") : count ? before?.colors ?? null : [];
-      const brightness = !bright ? null : seen ? listed(seen, "brightness") : count ? before?.brightness ?? null : [];
-      (reads ??= [])[i] = { image, spots: places, looks, places: table, colors, brightness };
-      return { places: table, colors, brightness };
-    });
-    this.reads = reads;
-    return results;
+    const count = places.length;
+    enough(count, "places");
+    const before = this.previous, more = color && !before?.colors || bright && !before?.brightness;
+    const fresh = more || image !== before?.image || places !== before.spots;
+    const { table, read } = fresh ? recolored(image, places) : { table: before.places, read: null };
+    if (!asked.length || count > mostListed) {
+      if (asked.length) warn(`Colors and Brightness hold at most ${mostListed.toLocaleString("en")} places, not ${count.toLocaleString("en")}`);
+      this.previous = undefined;
+      return { places: table, colors: undefined, brightness: undefined };
+    }
+    const looks = !more && count === before?.spots.length ? before.looks : [];
+    for (const turn of looks) turn.left--;
+    let seen: Look | undefined;
+    if (read) {
+      const next = look(read, count, asked);
+      if (more || before?.spots.length !== count || exporting()) {
+        looks.length = 0;
+        seen = next;
+      } else looks.push(next);
+    }
+    if (looks.length && looks[0].left <= 0) seen = looks.shift();
+    if (looks.length) performance.now();
+    const colors = !color ? undefined : seen ? listed(seen, "colors") : count ? before?.colors : [];
+    const brightness = !bright ? undefined : seen ? listed(seen, "brightness") : count ? before?.brightness : [];
+    this.previous = { image, spots: places, looks, places: table, colors, brightness };
+    return { places: table, colors, brightness };
   }
 
-  display({ image, places }: Row) {
+  display({ image, places }: Partial<Row>) {
     const picture = image && places && !nodeError() && dotted(image, places);
     const board = gp.div().relative().size(width, height).child(canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");

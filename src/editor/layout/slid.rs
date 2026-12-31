@@ -192,6 +192,10 @@ impl CardLayout {
     }
 
     pub fn sits_like(&self, other: &Self) -> bool {
+        #[cfg(not(target_family = "wasm"))]
+        if self.bays != other.bays {
+            return false;
+        }
         near(
             self.bounds.size.height.into(),
             other.bounds.size.height.into(),
@@ -211,8 +215,21 @@ impl CardLayout {
         if t >= 1. {
             return shown;
         }
-        let (from, full) = (self.bounds.size.height, to.bounds.size.height);
-        shown.bounds.size.height = from + (full - from) * t;
+        let (from, to_size) = (self.bounds.size, to.bounds.size);
+        shown.bounds.size = size(
+            from.width + (to_size.width - from.width) * t,
+            from.height + (to_size.height - from.height) * t,
+        );
+        shown.ports.width = self.ports.width + (to.ports.width - self.ports.width) * t;
+        #[cfg(not(target_family = "wasm"))]
+        for bay in &mut shown.bays {
+            if let Some(old) = self.bays.iter().find(|b| {
+                b.mount.field == bay.mount.field && (!bay.rack || b.mount.child == bay.mount.child)
+            }) {
+                bay.room = motion::between(old.room, bay.room, t);
+                bay.seat = motion::between(old.seat, bay.seat, t);
+            }
+        }
         shown.strips = slid(&self.strips, &to.strips, 0., t);
         lean(&shown.strips, &to.strips, 0., &mut shown.leans);
         for (piece, strip) in shown.pieces.iter_mut().zip(&shown.strips) {

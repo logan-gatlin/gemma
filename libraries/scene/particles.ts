@@ -1,6 +1,6 @@
-import { all, type Bounds, type Degrees, type Fields, type Numbers, type Percent, type Points, type Range, type Seconds, type Several, type Span, type Step, type Table, type Unit, type Vector2, type Vector3 } from "@gemma/core";
+import type { Bounds, Degrees, Fields, Numbers, Percent, Points, Range, Seconds, Several, Span, Step, Table, Unit, Vector2, Vector3 } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
-import { atMost, filled, keysOf, number, optional, plugged, plural, points, simulated, spaces, vector } from "@gemma/core/internal.ts";
+import { atMost, keysOf, number, optional, plugged, plural, points, simulated, spaces, vector } from "@gemma/core/internal.ts";
 import { about, fromRecord, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { luck } from "./chance.ts";
@@ -18,7 +18,6 @@ import { three } from "@gemma/graphics/matrices.ts";
 type Data = ArrayLike<number>;
 type Cloud = Points<Fields<typeof spots>>;
 interface Flow { readonly rate: number; readonly life: number; readonly velocity: Vector3; readonly spread: number; readonly variation: number; readonly seed: number }
-type Given = { readonly [K in keyof Flow]: Flow[K] | null };
 interface Fresh { readonly at: readonly number[]; readonly own: Readonly<Record<"id" | "born" | "life", readonly number[]>>; readonly rows: Float32Array }
 interface State { readonly living: Listed | null; readonly reach: Points | null; readonly frame: Bounds | null; readonly step: number; readonly time: number; readonly serial: number; readonly owed: number }
 const { cos, floor, hypot, max, min, PI, sin, sqrt } = Math;
@@ -97,10 +96,10 @@ function looksOf(living: Listed | null, gone: readonly number[], at: readonly nu
   return columns;
 }
 
-function advance({ living, reach, frame, step, ...old }: State, { places, forces, ...inputs }: Given & { readonly places: Listed | null; readonly forces: readonly Force[] }, seconds: number, time: number, total: number, serial: number) {
-  const flow = places?.length && filled(inputs) ? { places, ...inputs } : null;
+function advance({ living, reach, frame, step, ...old }: State, { places, forces, ...inputs }: Flow & { readonly places: Listed | null; readonly forces: readonly Force[] }, seconds: number, time: number, total: number, serial: number) {
+  const flow = places?.length ? { places, ...inputs } : null;
   const rate = flow?.rate ?? 0, owed = total - (old.serial - serial), due = floor(owed);
-  const first = max(0, floor(owed - rate * (inputs.life ?? 0)) - 1), { gone, age, own, kept } = aged({ living, time }, min(due - first, most));
+  const first = max(0, floor(owed - rate * inputs.life) - 1), { gone, age, own, kept } = aged({ living, time }, min(due - first, most));
   atMost(kept + due - first, most, "particles");
   const fresh = flow ? births(flow, { serial: old.serial, time, owed, first }) : nobody;
   for (const name of keysOf(own)) own[name].set(fresh.own[name], kept);
@@ -122,8 +121,7 @@ function advance({ living, reach, frame, step, ...old }: State, { places, forces
 }
 
 const sparse = 300;
-function cloud(inputs: Given, view: Vector2) {
-  if (!filled(inputs)) return null;
+function cloud(inputs: Flow, view: Vector2) {
   const { life } = inputs, rate = min(inputs.rate, sparse / life);
   const { rows } = births({ places: origin, ...inputs, rate }, { serial: 0, owed: rate * life, time: 0 });
   if (!rows.length) return null;
@@ -133,21 +131,21 @@ function cloud(inputs: Given, view: Vector2) {
 
 type Row = {
   /** Where the particles start. */
-  places?: Spots | null;
+  places?: Spots;
   /** What pushes the particles, from Force. */
-  force: Several<readonly (Force | null)[] | null | undefined>;
+  force: Several<Force | readonly Force[] | undefined>;
   /** How many start in a second. */
-  rate: Range<0> & Unit<"/s"> | null;
+  rate: Range<0> & Unit<"/s">;
   /** How long each one lives, in seconds. */
-  life: Seconds<0> | null;
+  life: Seconds<0>;
   /** How fast and which way they start. */
-  velocity: Vector3 | null;
+  velocity: Vector3;
   /** How far they stray from that direction, in degrees. */
-  spread: Degrees<0, 180> & Span<0, 180> | null;
+  spread: Degrees<0, 180> & Span<0, 180>;
   /** How much they differ in speed and life, from 0 to 1. */
-  variation: Percent & Span<0, 1> | null;
+  variation: Percent & Span<0, 1>;
   /** Each number gives a different random pattern. */
-  seed: Step<1> | null;
+  seed: Step<1>;
 };
 
 type Result = {
@@ -176,23 +174,14 @@ export default class Particles {
   variation: Percent & Span<0, 1> = 0.3;
   seed: Step<1> = 0;
 
-  private states: State[] = [];
+  private state = start;
 
-  execute(given: readonly Row[]): Result[] {
-    this.states.length = given.length;
-    const seconds = simulated();
-    return given.map((row, i) => {
-      const { state, places, age } = this.emit(row, this.states[i] ?? start, seconds);
-      this.states[i] = state;
-      return { places, age };
-    });
-  }
-
-  private emit({ places: given, force, rate, life, velocity, spread, variation, seed }: Row, old: State, seconds: number) {
-    const from = given === undefined ? origin : given && placesOf(withoutGaps(given)), forces = force.flat().filter(push => !!push);
+  execute({ places: given, force, rate, life, velocity, spread, variation, seed }: Row): Result {
+    const old = this.state, seconds = simulated();
+    const from = given ? placesOf(withoutGaps(given)) : plugged("places") ? null : origin, forces = force.flat().filter(push => !!push);
     foreseeMoved(forces);
     const count = max(1, Math.ceil(seconds * 60)), inputs = { places: from, forces, rate, life, velocity, spread, variation, seed };
-    const births = from?.length && filled(inputs) ? inputs.rate * seconds : 0;
+    const births = from?.length ? rate * seconds : 0;
     function advanceTo(state: State, part: number) {
       const fraction = part / count, total = old.owed + births * fraction, nearest = Math.round(total);
       const due = Math.abs(total - nearest) < 1e-12 ? nearest : total;
@@ -200,14 +189,15 @@ export default class Particles {
     }
     let result = advanceTo(old, 1);
     for (let i = 2; i <= count; i++) result = advanceTo(result.state, i);
-    return result;
+    this.state = result.state;
+    return { places: result.places, age: result.age };
   }
 
-  display({ places: start, force, rate, life, velocity, spread, variation, seed }: Row) {
-    const { outputs, index } = all<Particles>(), places = outputs[index]?.places, state = this.states[index];
-    const veiled = !plugged("places") && !state?.time;
-    const picture = veiled ? cloud({ rate, life, velocity, spread, variation, seed }, this.view)
-      : places?.length ? portrait([places], this.view, { box: state?.frame }) : null;
+  display({ places: start, force = [], rate, life, velocity, spread, variation, seed }: Partial<Row>, result?: Result) {
+    const places = result?.places, state = this.state;
+    const veiled = !plugged("places") && !state.time;
+    const picture = veiled && rate !== undefined && life !== undefined && velocity && spread !== undefined && variation !== undefined && seed !== undefined ? cloud({ rate, life, velocity, spread, variation, seed }, this.view)
+      : places?.length ? portrait([places], this.view, { box: state.frame }) : null;
     const face = preview(this, picture, veiled);
     return plate(
       face.ports({ input: "places", output: "places", at: 0.33 }).ports({ input: "force", output: "age", at: 0.67 }),

@@ -16,20 +16,20 @@ type Result = { shape: Solid; light: Light; eye: Camera };
 
 export default class Triangle {
   static meta = { name: "Triangle" };
-  execute(): Result[] {
+  execute(): Result {
     const geometry = {
       position: Float32Array.of(-120, -80, 0, 120, -80, 0, 0, 120, 0),
       normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1),
     };
     const material = materials.from({ tint: [1, 0.5, 0, 1] });
-    return [{
+    return {
       shape: objects.from({ geometry, material }),
       light: lights.from({ color: [1, 1, 1, 1], intensity: 1 }),
       eye: cameras.from({
         position: [0, 0, 600], target: [0, 0, 0],
         lens: "Orthographic", height: 320, frame: [512, 512],
       }),
-    }];
+    };
   }
 }
 ```
@@ -85,23 +85,24 @@ type Result = { places: Points<{ position: Vector3; scale: number }> };
 
 export default class Pair {
   static meta = { name: "Pair" };
-  execute(): Result[] {
-    return [{
+  execute(): Result {
+    return {
       places: {
         length: 2,
         position: Float64Array.of(0, 0, 0, 50, 0, 0),
         scale: Float64Array.of(1, 2),
       },
-    }];
+    };
   }
 }
 ```
 
 The second point is at `[50, 0, 0]` with scale 2.
 Gemma’s scene nodes expect `position` and recognize `rotation` in degrees, `scale`, `color`, and `opacity`.
+The type of such a record is `Place` from `@gemma/scene`.
 The TypeScript input type is `Points`, with a `Float64Array` for each numeric column.
 
-A [gap](execute.md#gaps) at a `Points` input puts `NaN` in each numeric component at that index.
+A `null` item in a list converted to `Points` puts `NaN` in each numeric component at that index.
 A missing first point gives `position: [NaN, NaN, NaN, 50, 0, 0]` and `scale: [NaN, 2]`.
 Gemma’s nodes skip that point.
 For three-component positions, `Number.isNaN(position[3 * i])` identifies a gap at index `i`.
@@ -182,6 +183,7 @@ With no options it supplies white light from all directions at intensity 1.
 ## Lines and scene data
 
 **Lines** have `points`, `links`, and `width`.
+Their type is `Lines` from `@gemma/scene`.
 The links are points with `from` and `to` columns identifying the endpoints.
 
 The **scene** output of Render supplies Motion Map with `camera`, `objects`, a `depthMap` of pixel depths, and an `objectMap` of object numbers starting at 1.
@@ -227,6 +229,7 @@ Returns the 3D point at the given pixel position and depth.
 
 Deform, Surface Shader, and Force use the same [WGSL input declarations](textures.md#ports-in-wgsl) as pixel shaders.
 Each has its own function signature and accepts no `output` declarations.
+The outputs of Surface Shader and Force have the types `Shader` and `Force` from `@gemma/scene`.
 In all three, `look(texture, uv)` takes coordinates from 0 to 1 with the origin at the bottom left.
 
 | Node | Function | Textures | Lists |

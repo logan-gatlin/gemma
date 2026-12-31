@@ -15,39 +15,29 @@
       "inputs": { "Start": "on.result", "Pitch": null, "Third": "third.item" },
       "outputs": { "Sound": "chord-struck.result" },
       "nodes": {
-        "chord-semitone": {
-          "kind": "@gemma/basics#number",
-          "values": { "value": 1.05946 }
-        },
-        "chord-steps": {
-          "kind": "@gemma/basics#vector",
-          "values": { "in0": 0, "in1": 4, "in2": 7, "in3": 12 },
-          "inputs": { "in1": "in.Third" }
-        },
-        "chord-ratios": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Power" },
-          "inputs": { "a": "chord-semitone.value", "b": "chord-steps.value" }
-        },
         "chord-root": {
           "kind": "@gemma/math#math",
           "values": { "op": "Hertz", "a": 57 },
           "inputs": { "a": "in.Pitch" }
         },
-        "chord-pitches": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Multiply" },
-          "inputs": { "a": "chord-ratios.result", "b": "chord-root.result" }
+        "chord-semitone": {
+          "kind": "@gemma/basics#number",
+          "values": { "value": 1.05946 }
         },
-        "chord-tones": {
-          "kind": "tone",
-          "values": { "wave": "Triangle" },
-          "inputs": { "frequency": "chord-pitches.result" }
-        },
+        "chord-tone-1": { "kind": "tone", "values": {"wave": "Triangle"}, "inputs": {"frequency": "chord-root.result"} },
+        "chord-ratio-2": { "kind": "@gemma/math#math", "values": {"op": "Power", "b": 4}, "inputs": {"a": "chord-semitone.value", "b": "in.Third"} },
+        "chord-pitch-2": { "kind": "@gemma/math#math", "values": {"op": "Multiply"}, "inputs": {"a": "chord-root.result", "b": "chord-ratio-2.result"} },
+        "chord-tone-2": { "kind": "tone", "values": {"wave": "Triangle"}, "inputs": {"frequency": "chord-pitch-2.result"} },
+        "chord-ratio-3": { "kind": "@gemma/math#math", "values": {"op": "Power", "b": 7}, "inputs": {"a": "chord-semitone.value"} },
+        "chord-pitch-3": { "kind": "@gemma/math#math", "values": {"op": "Multiply"}, "inputs": {"a": "chord-root.result", "b": "chord-ratio-3.result"} },
+        "chord-tone-3": { "kind": "tone", "values": {"wave": "Triangle"}, "inputs": {"frequency": "chord-pitch-3.result"} },
+        "chord-ratio-4": { "kind": "@gemma/math#math", "values": {"op": "Power", "b": 12}, "inputs": {"a": "chord-semitone.value"} },
+        "chord-pitch-4": { "kind": "@gemma/math#math", "values": {"op": "Multiply"}, "inputs": {"a": "chord-root.result", "b": "chord-ratio-4.result"} },
+        "chord-tone-4": { "kind": "tone", "values": {"wave": "Triangle"}, "inputs": {"frequency": "chord-pitch-4.result"} },
         "chord-together": {
           "kind": "sound-mix",
-          "values": { "faders": { "sound0": 0.35 } },
-          "inputs": { "sound0": "chord-tones.sound" }
+          "values": { "faders": {"sound0": 0.35, "sound1": 0.35, "sound2": 0.35, "sound3": 0.35} },
+          "inputs": { "sound0": "chord-tone-1.sound", "sound1": "chord-tone-2.sound", "sound2": "chord-tone-3.sound", "sound3": "chord-tone-4.sound" }
         },
         "chord-strike": {
           "kind": "@gemma/motion#envelope",

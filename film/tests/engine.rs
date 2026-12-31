@@ -8,12 +8,12 @@ export default class {
     static test = 'args path:string; fields times:number[]; in times; out number:number ready:boolean';
     constructor(path = '') { this.path = path; }
     times = [0];
-    execute([{ times }]) {
+    execute({ times }) {
         const film = openFilm(this.path), time = times[Math.min(times.length - 1, Math.floor(performance.now() / 1000 + 1e-6))];
         const picture = film?.show(time);
-        if (!picture) return [{ ready: false, number: null }];
+        if (!picture) return { ready: false, number: undefined };
         const light = picture.data, row = 8 * film.width;
-        return [{ ready: film.ready(time), number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 16 * i + 8)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) }];
+        return { ready: film.ready(time), number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 16 * i + 8)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) };
     }
 };";
 const TIMES: [f64; 9] = [0., 2.5, 0.31, 2.95, 2.9, 1.2, 0.033, 0.066, 0.099];
@@ -49,8 +49,8 @@ fn an_export_waits_for_every_picture() {
     let mut plan = engine.compile(&graph).unwrap();
     for (second, number) in (0..).zip(NUMBERS) {
         let values = plan.run_at(Duration::from_secs(second)).unwrap();
-        assert_eq!(values["teller"]["ready"][0], true);
-        assert_eq!(values["teller"]["number"][0], number, "second {second}");
+        assert_eq!(values["teller"]["ready"], true);
+        assert_eq!(values["teller"]["number"], number, "second {second}");
     }
 }
 
@@ -67,10 +67,10 @@ fn a_waiting_project_comes_to_the_right_picture() {
             let progress = live.advance_to(time, usize::MAX).unwrap();
             live.refresh_at(&["teller".into()], time).unwrap();
             let seen = &live.results()["teller"];
-            if !progress.reached || seen["ready"][0] != true {
+            if !progress.reached || seen["ready"] != true {
                 return false;
             }
-            assert_eq!(seen["number"][0], number, "second {second}");
+            assert_eq!(seen["number"], number, "second {second}");
             progress.running == 0
         });
     }
@@ -91,7 +91,7 @@ fn the_first_live_tick_waits_for_the_requested_picture_without_aging() {
             constructor(path = '') { this.path = path; }
             execute() {
                 const film = openFilm(this.path), picture = film?.show(1.2);
-                return [{ ready: !!picture && film.ready(1.2) && !performance.now() && !delta() }];
+                return { ready: !!picture && film.ready(1.2) && !performance.now() && !delta() };
             }
         }"#,
         )
@@ -106,7 +106,7 @@ fn the_first_live_tick_waits_for_the_requested_picture_without_aging() {
     });
     live.refresh_at(&["watch".into()], Duration::ZERO).unwrap();
     assert_eq!(
-        live.results()["watch"]["ready"][0],
+        live.results()["watch"]["ready"],
         true,
         "{:?}",
         live.errors()
@@ -130,7 +130,7 @@ fn a_replaced_film_changes_its_length_with_its_picture() {
             constructor(path = '') { this.path = path; }
             execute() {
                 const film = openFilm(this.path), at = Math.round(performance.now() * 0.06) % 2 ? 2.9 : 0, light = film?.show(at)?.data;
-                return [light ? { ready: film.ready(at), short: film.seconds < 1, blue: light[2] - light[0] > 0.1 } : { ready: false, short: null, blue: null }];
+                return light ? { ready: film.ready(at), short: film.seconds < 1, blue: light[2] - light[0] > 0.1 } : { ready: false, short: undefined, blue: undefined };
             }
         };";
     let mut engine = Engine::new().unwrap();
@@ -152,13 +152,13 @@ fn a_replaced_film_changes_its_length_with_its_picture() {
             live.refresh_at(&["watch".into()], time).unwrap();
             let shown = &live.results()["watch"];
             if i > 0 {
-                assert!(shown["blue"][0].is_boolean());
+                assert!(shown["blue"].is_boolean());
             }
-            assert_eq!(shown["short"][0], shown["blue"][0], "{i}");
-            if shown["ready"][0] == true {
-                assert_eq!(shown["short"][0], i % 2 == 1);
+            assert_eq!(shown.get("short"), shown.get("blue"), "{i}");
+            if shown["ready"] == true {
+                assert_eq!(shown["short"], i % 2 == 1);
             }
-            shown["ready"][0] == true
+            shown["ready"] == true
         });
     }
 }
@@ -229,7 +229,11 @@ fn a_film_that_brings_its_reader_down_twice_stays_out_alone() {
             done(&live).then_some(()).ok_or(live.errors().clone())
         });
     };
-    let shows = |live: &LiveGraph, i: usize| live.results()[&ids[i]]["number"][0] == 0;
+    let shows = |live: &LiveGraph, i: usize| {
+        live.results()[&ids[i]]
+            .get("number")
+            .is_some_and(|number| number == 0)
+    };
     play(&|live| shows(live, 0) && shows(live, 1));
     let [bad, good] = [0, 1].map(|i| reader(&films[i]).unwrap());
     let kill = |program: &str| {

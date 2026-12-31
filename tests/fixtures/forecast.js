@@ -1,4 +1,4 @@
-import { all, gp, signal } from "@gemma/core";
+import { gp, signal } from "@gemma/core";
 
 export default class {
   static meta = { name: "Forecast" };
@@ -7,12 +7,12 @@ export default class {
   constructor(address = "http://localhost:8000/forecast") {
     this.address = address;
   }
-  display() {
-    return gp.text(all().outputs[0]?.text ?? "").onPress({});
+  display(_, result) {
+    return gp.text(result?.text ?? "").onPress({});
   }
-  async execute([{ day }]) {
+  async execute({ day }) {
     const response = await fetch(`${this.address}?day=${day}`, { signal: signal() });
     if (!response.ok) throw Error(`The server answered ${response.status}`);
-    return [{ text: await response.text() }];
+    return { text: await response.text() };
   }
 }

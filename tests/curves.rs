@@ -23,7 +23,7 @@ async fn engine(kind: &str) -> Engine {
 fn sample(engine: &mut Engine, keys: &Value, position: f64) -> Option<f64> {
     let config = Values::from([("keys".into(), keys.clone())]);
     let inputs = Values::from([("progress".into(), json!(position))]);
-    engine.execute("curve", &config, &inputs).unwrap()["value"][0].as_f64()
+    engine.execute("curve", &config, &inputs).unwrap()["value"].as_f64()
 }
 
 fn samples(engine: &mut Engine, keys: &Value) -> Vec<f64> {
@@ -141,9 +141,6 @@ async fn a_curve_passes_through_its_keys_and_holds_its_ends() {
     let curve = samples(&mut engine, &steep);
     assert!(curve.windows(2).all(|w| w[0] <= w[1]), "{curve:?}");
     assert!((curve[100] - 0.5).abs() < 1e-9);
-
-    let nothing = engine.execute("curve", &Values::new(), &Values::new());
-    assert!(nothing.unwrap()["value"][0].is_null());
 }
 
 #[tokio::test]
@@ -335,15 +332,7 @@ async fn remap_scales_a_unit_input_and_preserves_overshoot() {
         let output = engine
             .execute("linear-interpolate", &config, &inputs)
             .unwrap();
-        assert_eq!(output["result"][0].as_f64(), Some(expected));
-    }
-    for name in ["progress", "toLow", "toHigh"] {
-        let mut inputs = Values::from([("progress".into(), json!(0.5))]);
-        inputs.insert(name.into(), Value::Null);
-        let output = engine
-            .execute("linear-interpolate", &Values::new(), &inputs)
-            .unwrap();
-        assert!(output["result"][0].is_null());
+        assert_eq!(output["result"].as_f64(), Some(expected));
     }
 }
 
@@ -361,7 +350,7 @@ async fn range_places_a_value_between_two_ends() {
         let config = Values::from([("low".into(), json!(low)), ("high".into(), json!(high))]);
         let inputs = Values::from([("value".into(), json!(value))]);
         let output = engine.execute("range", &config, &inputs).unwrap();
-        assert_eq!(output["progress"][0].as_f64(), expected);
+        assert_eq!(output["progress"].as_f64(), expected);
     }
 }
 

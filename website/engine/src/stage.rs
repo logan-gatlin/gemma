@@ -304,10 +304,8 @@ impl Page {
                 let (wanted, given) = (&pair.wanted, &pair.given);
                 let fits = wanted.takes(given);
                 let how = fits.then(|| match wanted.turned(given) {
-                    _ if wanted.accepts(given) => json!("whole"),
-                    _ if wanted.wraps(given) => json!("list"),
                     Some((turn, _)) => json!(turn),
-                    None => json!("each"),
+                    None => json!("whole"),
                 });
                 let why = || words::refusal(&pair.taker, &pair.port, &pair.wanted, &pair.given);
                 Ok(json!({

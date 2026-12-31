@@ -1,4 +1,4 @@
-import { all, signal, warn, type Picture } from "@gemma/core";
+import { signal, type Picture } from "@gemma/core";
 import { internal, nodeError, reported } from "@gemma/core/internal.ts";
 import { depth, eyeOf, type Seen } from "./depth.ts";
 import { file } from "./depth-model.ts";
@@ -10,14 +10,14 @@ export const eye = eyeOf({
 
 type Row = {
   /** The picture to look into. */
-  image: Picture | null;
+  image: Picture;
 };
 
 type Result = {
   /** The picture this map belongs to. */
-  image: Picture | null;
+  image: Picture;
   /** The guessed distance of each pixel, not in real units: 500 is the nearest part and 5000 the farthest. */
-  depthMap: Picture | null;
+  depthMap: Picture;
 };
 
 export default class FindDepth {
@@ -32,28 +32,19 @@ export default class FindDepth {
   };
   static [internal] = { downloads: eye.parts };
   view = home;
-  private frames: Seen[] = [];
-  batch = 0;
+  private frame: Seen = {};
 
   model() { return eye; }
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    const batch = ++this.batch, active = signal(), frames = this.frames;
-    const answers = await Promise.allSettled(given.map(({ image }, i) =>
-      depth({ image }, frames[i] ?? {}, this.model())));
-    if (active.aborted || batch !== this.batch) return [];
-    this.frames = answers.map((answer, i) => {
-      if (answer.status === "rejected") {
-        warn(`Item ${i + 1}: ${answer.reason}`);
-        return {};
-      }
-      return answer.value ? { ...frames[i], ...answer.value } : {};
-    });
-    return this.frames.map(({ image, depthMap }) => ({ image: image ?? null, depthMap: depthMap ?? null }));
+  async execute(row: Row): Promise<Result | undefined> {
+    const active = signal(), next = await depth(row, this.frame, this.model());
+    if (active.aborted || !next) return;
+    this.frame = { ...this.frame, ...next };
+    const { image, depthMap } = this.frame;
+    if (image && depthMap) return { image, depthMap };
   }
 
-  display({ image }: Row) {
-    const frame = this.frames[all<FindDepth>().index];
-    return face({ image, view: this.view }, { ...frame, ...reported(), error: nodeError() }, this.model(), view => { this.view = view; });
+  display({ image }: Partial<Row>) {
+    return face({ image, view: this.view }, { ...this.frame, ...reported(), error: nodeError() }, this.model(), view => { this.view = view; });
   }
 }

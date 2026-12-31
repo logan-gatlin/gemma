@@ -43,9 +43,9 @@ export function grip(p: Pen, at: Vector2, port: string | readonly string[], onDr
   handle(p, at, { r: 8, hitRadius: 13, port, cross, dot: cross ? "bright" : "hand", onDrag });
 }
 
-export function ring(image: Picture | null | undefined, radius: number | Vector2 | null) {
+export function ring(image: Picture | null | undefined, radius: number | Vector2 | undefined) {
   return preview(image, p => {
-    if (radius === null || !image) return;
+    if (radius === undefined || !image) return;
     const beam = lever(image, 0, width / 2 - 14), [x, y] = middle;
     const [a, b] = typeof radius === "number" ? [radius, radius] : radius, across = beam.arm(a), up = beam.arm(b);
     const oval = across && up ? gp.oval(middle, across, up) : "";

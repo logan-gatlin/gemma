@@ -1,21 +1,20 @@
-import { all, type Picture, type Pixels, type Percent } from "@gemma/core";
-import { filled } from "@gemma/core/internal.ts";
+import { type Picture, type Pixels, type Percent } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { ring } from "./ring.ts";
 import { surface } from "./surface.ts";
 
 type Row = {
   /** The picture to smooth. */
-  image: Picture | null;
+  image: Picture;
   /** How far each pixel spreads, in pixels. */
-  radius: Pixels<0> | null;
+  radius: Pixels<0>;
   /** How different two pixels may be and still mix, from 0 to 1. */
-  tolerance: Percent<0.02, 1> | null;
+  tolerance: Percent<0.02, 1>;
 };
 
 type Result = {
   /** The smoothed picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class SurfaceBlur {
@@ -31,16 +30,13 @@ export default class SurfaceBlur {
   radius: Pixels<0> = 20;
   tolerance: Percent<0.02, 1> = 0.1;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(row => {
-      if (!filled(row)) return { image: null };
-      const { image, radius, tolerance } = row;
-      return { image: surface(image, radius, tolerance) };
-    });
+  execute(row: Row): Result {
+    const { image, radius, tolerance } = row;
+    return { image: surface(image, radius, tolerance) };
   }
 
-  display({ radius }: Row) {
-    const { outputs, index } = all<SurfaceBlur>(), { image } = outputs[index] ?? {};
+  display({ radius }: Partial<Row>, result?: Result) {
+    const { image } = result ?? {};
     return plate(ring(image, radius), field("radius", { step: 1 }), field("tolerance"));
   }
 }

@@ -39,6 +39,7 @@ const TOOLKIT: &str = "
     sendLamp,
     fieldActions,
     showing,
+    slotBox,
     standard,
     stays,
     whole,

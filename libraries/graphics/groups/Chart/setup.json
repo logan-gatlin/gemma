@@ -7,8 +7,8 @@
     "chart": {
       "name": "Chart",
       "inputs": { "Numbers": null, "Lowest": null, "Highest": null, "Size": null },
-      "outputs": { "Line": "line.path", "Area": "area.path", "Bars": "bars.path", "Places": "places.result" },
-      "ends": [[-480, 670], [4480, 670]],
+      "outputs": { "Line": "line.path", "Area": "area.path", "Bars": "rectangles.list", "Places": "points.list" },
+      "ends": [[-1440, 670], [5080, 670]],
       "nodes": {
         "count": {
           "kind": "@gemma/basics#total",
@@ -22,76 +22,12 @@
           "values": { "op": "Subtract", "b": 0.5 },
           "inputs": { "a": "count.value" }
         },
-        "steps": {
-          "kind": "@gemma/basics#number-series",
-          "at": [960, 0],
-          "values": { "from": 0.5 },
-          "inputs": { "count": "count.value", "to": "to.result" }
-        },
-        "across": {
-          "kind": "@gemma/math#range",
-          "at": [1440, 0],
-          "values": { "low": 0 },
-          "inputs": { "high": "count.value", "value": "steps.numbers" }
-        },
-        "place": {
-          "kind": "@gemma/basics#vector",
-          "at": [1920, 0],
-          "inputs": { "in0": "across.progress", "in1": "up.progress" }
-        },
-        "places": {
-          "kind": "@gemma/scene#apply-transform",
-          "at": [2400, 0],
-          "inputs": { "point": "place.value", "transform": "frame.transform" }
-        },
-        "line": {
-          "kind": "path",
-          "at": [3820, 0],
-          "values": { "bend": "Sharp" },
-          "inputs": { "points": "places.result" }
-        },
-        "least": {
-          "kind": "@gemma/basics#total",
-          "at": [0, 480],
-          "values": { "way": "Min" },
-          "inputs": { "list": "in.Numbers" }
-        },
-        "low": {
-          "kind": "@gemma/math#math",
-          "at": [960, 480],
-          "values": { "op": "Min" },
-          "inputs": { "b": "in.Lowest", "a": "bottom.result" }
-        },
-        "bottom": {
-          "kind": "@gemma/math#math",
-          "at": [480, 480],
-          "inputs": { "a": "least.value" },
-          "values": { "op": "Min", "b": 0 }
-        },
-        "up": {
-          "kind": "@gemma/math#range",
-          "at": [1440, 480],
-          "inputs": { "value": "in.Numbers", "low": "low.result", "high": "high.result" }
-        },
-        "greatest": {
-          "kind": "@gemma/basics#total",
-          "at": [0, 960],
-          "values": { "way": "Max" },
-          "inputs": { "list": "in.Numbers" }
-        },
-        "high": {
-          "kind": "@gemma/math#math",
-          "at": [960, 960],
-          "values": { "op": "Max" },
-          "inputs": { "b": "in.Highest", "a": "top.result" }
-        },
-        "top": {
-          "kind": "@gemma/math#math",
-          "at": [480, 960],
-          "inputs": { "a": "greatest.value" },
-          "values": { "op": "Max", "b": 0 }
-        },
-        "nought": { "kind": "@gemma/basics#number", "at": [960, 1380], "values": {"value": 0} },
+        "line": { "kind": "path", "at": [3850, -180], "values": {"bend": "Sharp"}, "inputs": {"points": "points.list"} },
+        "least": { "kind": "@gemma/basics#total", "at": [480, 480], "values": {"way": "Min"}, "inputs": {"list": "extent.chain"} },
+        "low": { "kind": "@gemma/math#math", "at": [960, 480], "values": {"op": "Min"}, "inputs": {"b": "in.Lowest", "a": "least.value"} },
+        "greatest": { "kind": "@gemma/basics#total", "at": [480, 960], "values": {"way": "Max"}, "inputs": {"list": "extent.chain"} },
+        "high": { "kind": "@gemma/math#math", "at": [960, 960], "values": {"op": "Max"}, "inputs": {"b": "in.Highest", "a": "greatest.value"} },
+        "nought": { "kind": "@gemma/basics#number", "at": [-960, 860], "values": {"value": 0} },
         "zero": {
           "kind": "@gemma/math#range",
           "at": [1440, 960],
@@ -99,7 +35,7 @@
         },
         "frame": {
           "kind": "@gemma/scene#transform",
-          "at": [1920, 480],
+          "at": [1840, 560],
           "values": { "pivot": [0.5, 0.5], "scale": [800, 400], "position": [-0.5, -0.5] },
           "inputs": { "scale": "in.Size" }
         },
@@ -109,102 +45,83 @@
           "values": { "to": 0.5, "count": 2 },
           "inputs": { "from": "to.result" }
         },
-        "sides": {
-          "kind": "@gemma/math#range",
-          "at": [1440, 1580],
-          "values": { "low": 0 },
-          "inputs": { "high": "count.value", "value": "ends.numbers" }
-        },
-        "foot": {
-          "kind": "@gemma/basics#vector",
-          "at": [1920, 1440],
-          "inputs": { "in0": "sides.progress", "in1": "zero.progress" }
-        },
-        "feet": {
-          "kind": "@gemma/scene#apply-transform",
-          "at": [2400, 1200],
-          "inputs": { "transform": "frame.transform", "point": "foot.value" }
-        },
-        "round": {
-          "kind": "@gemma/basics#chain",
-          "at": [2880, 480],
-          "inputs": { "list0": "places.result", "list1": "feet.result" }
-        },
+        "round": { "kind": "@gemma/basics#chain", "at": [3250, 520], "inputs": {"list0": "points.list", "list1": "base.list"} },
         "area": {
           "kind": "path",
           "at": [3820, 600],
           "values": { "bend": "Sharp", "ends": "Closed" },
           "inputs": { "points": "round.chain" }
         },
-        "sum": {
-          "kind": "@gemma/math#math",
-          "at": [1880, 1940],
-          "values": { "op": "Add" },
-          "inputs": { "a": "up.progress", "b": "zero.progress" }
-        },
-        "half": {
-          "kind": "@gemma/math#math",
-          "at": [2340, 1940],
-          "values": { "op": "Multiply", "b": 0.5 },
-          "inputs": { "a": "sum.result" }
-        },
-        "middle": {
-          "kind": "@gemma/basics#vector",
-          "at": [2800, 1940],
-          "inputs": { "in0": "across.progress", "in1": "half.result" }
-        },
-        "middles": {
-          "kind": "@gemma/scene#apply-transform",
-          "at": [3260, 1940],
-          "inputs": { "transform": "frame.transform", "point": "middle.value" }
-        },
         "whole": {
           "kind": "@gemma/scene#apply-transform",
-          "at": [2340, 2790],
+          "at": [2300, 2210],
           "values": { "kind": "Direction", "point": [1, 1, 0] },
           "inputs": { "transform": "frame.transform" }
         },
-        "tall": {
-          "kind": "@gemma/math#math",
-          "at": [2340, 2370],
-          "values": { "op": "Subtract" },
-          "inputs": { "a": "up.progress", "b": "zero.progress" }
+        "wide": { "kind": "@gemma/basics#item", "at": [2800, 2210], "values": {"index": 0}, "inputs": {"list": "whole.result"} },
+        "share": { "kind": "@gemma/math#math", "at": [3260, 2210], "values": {"op": "Multiply", "b": 0.8}, "inputs": {"a": "wide.item"} },
+        "width": { "kind": "@gemma/math#range", "at": [3720, 2210], "values": {"low": 0}, "inputs": {"high": "count.value", "value": "share.result"} },
+        "point": {
+          "name": "Chart Point",
+          "inputs": { "Item": null, "Index": null, "Count": "count.value", "Low": "low.result", "High": "high.result", "Frame": "frame.transform" },
+          "outputs": { "Result": "places.result" },
+          "ends": [[-480, 200], [2020, 200]],
+          "nodes": {
+            "center": { "kind": "@gemma/math#math", "at": [0, 0], "values": {"op": "Add", "b": 0.5}, "inputs": {"a": "in.Index"} },
+            "across": { "kind": "@gemma/math#range", "at": [460, 0], "values": {"low": 0}, "inputs": {"high": "in.Count", "value": "center.result"} },
+            "up": { "kind": "@gemma/math#range", "at": [460, 460], "inputs": {"value": "in.Item", "low": "in.Low", "high": "in.High"} },
+            "place": { "kind": "@gemma/basics#vector", "at": [960, 0], "inputs": {"in0": "across.progress", "in1": "up.progress"} },
+            "places": { "kind": "@gemma/scene#apply-transform", "at": [1420, 0], "inputs": {"point": "place.value", "transform": "in.Frame"} }
+          }
         },
-        "high-side": {
-          "kind": "@gemma/basics#item",
-          "at": [2800, 2520],
-          "values": { "index": 1 },
-          "inputs": { "list": "whole.result" }
+        "points": {
+          "kind": "@gemma/basics#map",
+          "at": [2600, 0],
+          "inputs": { "list": "in.Numbers" },
+          "slots": { "step": {"node": "point", "inputs": {"item": "Item", "index": "Index"}, "outputs": {"result": "Result"}} }
         },
-        "height": {
-          "kind": "@gemma/math#math",
-          "at": [3260, 2370],
-          "values": { "op": "Multiply" },
-          "inputs": { "a": "tall.result", "b": "high-side.item" }
+        "endpoint": {
+          "name": "Baseline End",
+          "inputs": { "Item": null, "Count": "count.value", "Zero": "zero.progress", "Frame": "frame.transform" },
+          "outputs": { "Result": "feet.result" },
+          "ends": [[-480, 200], [1520, 200]],
+          "nodes": {
+            "sides": { "kind": "@gemma/math#range", "at": [0, 0], "values": {"low": 0}, "inputs": {"high": "in.Count", "value": "in.Item"} },
+            "foot": { "kind": "@gemma/basics#vector", "at": [460, 0], "inputs": {"in0": "sides.progress", "in1": "in.Zero"} },
+            "feet": { "kind": "@gemma/scene#apply-transform", "at": [920, 0], "inputs": {"transform": "in.Frame", "point": "foot.value"} }
+          }
         },
-        "wide": {
-          "kind": "@gemma/basics#item",
-          "at": [2800, 3000],
-          "values": { "index": 0 },
-          "inputs": { "list": "whole.result" }
+        "base": {
+          "kind": "@gemma/basics#map",
+          "at": [2600, 770],
+          "inputs": { "list": "ends.numbers" },
+          "slots": { "step": {"node": "endpoint", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
         },
-        "share": {
-          "kind": "@gemma/math#math",
-          "at": [3260, 3000],
-          "values": { "op": "Multiply", "b": 0.8 },
-          "inputs": { "a": "wide.item" }
+        "start": { "kind": "@gemma/basics#item", "at": [3180, 1310], "values": {"index": 0}, "inputs": {"list": "base.list"} },
+        "zero-y": { "kind": "@gemma/basics#item", "at": [3730, 1310], "values": {"index": 1}, "inputs": {"list": "start.item"} },
+        "bar": {
+          "name": "Bar",
+          "inputs": { "Item": null, "Zero": "zero-y.item", "Width": "width.progress" },
+          "outputs": { "Result": "bars.path" },
+          "ends": [[-480, 200], [2440, 200]],
+          "nodes": {
+            "x": { "kind": "@gemma/basics#item", "at": [0, 0], "values": {"index": 0}, "inputs": {"list": "in.Item"} },
+            "y": { "kind": "@gemma/basics#item", "at": [0, 430], "values": {"index": 1}, "inputs": {"list": "in.Item"} },
+            "sum": { "kind": "@gemma/math#math", "at": [460, 430], "values": {"op": "Add"}, "inputs": {"a": "y.item", "b": "in.Zero"} },
+            "half": { "kind": "@gemma/math#math", "at": [920, 430], "values": {"op": "Multiply", "b": 0.5}, "inputs": {"a": "sum.result"} },
+            "middle": { "kind": "@gemma/basics#vector", "at": [1380, 0], "inputs": {"in0": "x.item", "in1": "half.result"} },
+            "height": { "kind": "@gemma/math#math", "at": [920, 940], "values": {"op": "Subtract"}, "inputs": {"a": "y.item", "b": "in.Zero"} },
+            "bars": { "kind": "shape", "at": [1840, 0], "inputs": {"position": "middle.value", "height": "height.result", "width": "in.Width"} }
+          }
         },
-        "width": {
-          "kind": "@gemma/math#range",
-          "at": [3720, 3000],
-          "values": { "low": 0 },
-          "inputs": { "high": "count.value", "value": "share.result" }
+        "rectangles": {
+          "kind": "@gemma/basics#map",
+          "at": [4350, 1420],
+          "inputs": { "list": "points.list" },
+          "slots": { "step": {"node": "bar", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
         },
-        "bars": {
-          "kind": "shape",
-          "at": [3820, 1650],
-          "inputs": { "position": "middles.result", "height": "height.result", "width": "width.progress" }
-        }
+        "baseline": { "kind": "@gemma/basics#list", "at": [-480, 860], "inputs": {"in0": "nought.value"} },
+        "extent": { "kind": "@gemma/basics#chain", "at": [0, 700], "inputs": {"list0": "baseline.value", "list1": "in.Numbers"} }
       }
     }
   }

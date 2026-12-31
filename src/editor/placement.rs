@@ -277,7 +277,11 @@ impl Editor {
         let routes = &self.worker.snapshot.routes;
         self.positions
             .iter()
-            .filter(|(id, _)| routes.home(id) == canvas && !moving(id))
+            .filter(|(id, _)| {
+                routes.home(id) == canvas
+                    && !moving(id)
+                    && !self.worker.snapshot.parents.contains_key(*id)
+            })
             .map(|(id, at)| Spot::of(&self.layouts[id], *at))
             .chain(self.arriving(canvas))
             .collect()
@@ -285,6 +289,7 @@ impl Editor {
 
     pub(super) fn part_cards(&mut self) -> bool {
         if self.crowd.is_empty()
+            || self.worker.changing_slots()
             || !self.worker.shows_faces()
             || self.measure_layout
             || !matches!(self.drag, None | Some(Drag::Wire { .. }))
@@ -296,6 +301,9 @@ impl Editor {
         let routes = &self.worker.snapshot.routes;
         let mut canvases: HashMap<_, Vec<_>> = HashMap::new();
         for id in self.order.iter() {
+            if self.worker.snapshot.parents.contains_key(id) {
+                continue;
+            }
             if let (Some(at), Some(layout)) = (self.positions.get(id), self.layouts.get(id)) {
                 let cards = canvases.entry(routes.home(id)).or_default();
                 cards.push((id.clone(), Seated::of(layout, *at, crowd.get(id))));

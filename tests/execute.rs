@@ -44,7 +44,7 @@ impl Lab {
     }
 
     fn value(&mut self, place: &str) -> Value {
-        self.values(&[place])[0][0].clone()
+        self.values(&[place])[0].clone()
     }
 
     fn set(&mut self, node: &str, name: &str, value: Value) {
@@ -73,14 +73,14 @@ impl Found for Vec<(&str, &str)> {
         results: &std::collections::BTreeMap<String, gemma::Values>,
     ) -> Vec<Value> {
         self.iter()
-            .map(|(node, port)| results[*node][*port].clone())
+            .map(|(node, port)| results[*node].get(*port).cloned().unwrap_or_default())
             .collect()
     }
 }
 
 const GIVE: (&str, &str) = (
     "give",
-    "static test = 'fields value:number; in value; out value:number'; value = 0; execute(rows) { return rows; }",
+    "static test = 'fields value:number; in value; out value:number'; value = 0; execute(row) { return row; }",
 );
 
 #[test]
@@ -90,7 +90,7 @@ fn tracing_the_last_run_leaves_the_node_alone() {
         "a = 3;
         b = 5;
         static test = 'fields a:number b:number; in a b; out value:number';
-        execute([inputs]) { return [{ value: this.value = this.value ? inputs.b : inputs.a }]; }",
+        execute(inputs) { return { value: this.value = this.value ? inputs.b : inputs.a }; }",
     );
     let mut lab = Lab::new(&[pick], json!({"p": {"kind": "pick"}}));
     for _ in 0..2 {
@@ -110,8 +110,8 @@ fn names_belong_to_the_node_even_when_object_has_them_too() {
         let body = r#"["KEY"] = 11;
             ["INPUT"] = 2;
             static test = 'fields KEY:number INPUT:number; in KEY INPUT; out OUTPUT:number field:record(KEY:number)';
-            execute([given]) {
-                return [{ ["OUTPUT"]: given.KEY, field: { ["KEY"]: given.INPUT } }];
+            execute(given) {
+                return { ["OUTPUT"]: given.KEY, field: { ["KEY"]: given.INPUT } };
             }"#
         .replace("KEY", name)
         .replace("INPUT", names[(i + 1) % 4])
@@ -127,24 +127,41 @@ fn names_belong_to_the_node_even_when_object_has_them_too() {
 fn what_comes_in_has_the_names_of_inputs() {
     let kind = ("plain", "way = 'up';
         c = 3;
-        static test = 'fields way:string c:number; in way a:number b?:number c place*?:number; out said:unknown';
-        execute(rows) { return rows.map(({ a, b = 'free', c, way, place }) => ({ said: [a, b, c, way, place] })); }");
+        static test = 'fields way:string c:number; in way a?:number b?:number c place*?:number; out said:unknown';
+        execute({ a, b = 'free', c, way, place }) { return { said: [a === undefined, b, c, way, place] }; }");
     let nodes = json!({
         "n": {"kind": "plain", "inputs": {"place0": "g.value"}},
         "g": {"kind": "give", "values": {"value": 7}}
     });
     let mut lab = Lab::new(&[kind, GIVE], nodes);
-    assert_eq!(lab.value("n.said"), json!([null, "free", 3, "up", [7]]));
+    assert_eq!(lab.value("n.said"), json!([true, "free", 3, "up", [7]]));
+}
+
+#[test]
+fn a_missing_required_input_leaves_memory_untouched_and_still_draws() {
+    let kind = (
+        "counter",
+        "static test = 'in n:number; out count:number';
+        count = 0;
+        execute() { return { count: ++this.count }; }
+        display({ n }) { return gp.text(`${typeof n} at ${this.count}`); }",
+    );
+    let mut lab = Lab::new(&[kind], json!({"n":{"kind":"counter"}}));
+    lab.at(10);
+    let face = lab.face("n");
+    assert!(face.contains("undefined at 0"), "{face}");
+    lab.live.refresh_at(&["n".into()], lab.time).unwrap();
+    assert!(!lab.live.results()["n"].contains_key("count"));
 }
 
 const SPRING: (&str, &str) = (
     "ease",
     "static test = 'in goal:number; out value:number';
-    execute([{ goal }]) {
+    execute({ goal }) {
         const value = this.value ??= goal;
-        if (value === goal) return [{ value }];
+        if (value === goal) return { value };
         const next = goal + (value - goal) * 0.5 ** (delta() / 0.1);
-        return [{ value: this.value = Math.abs(next - goal) > 0.001 ? next : goal }];
+        return { value: this.value = Math.abs(next - goal) > 0.001 ? next : goal };
     }",
 );
 
@@ -165,26 +182,24 @@ fn a_node_that_asks_for_the_time_runs_until_it_no_longer_asks() {
 }
 
 #[test]
-fn a_long_list_gives_each_item_read_only_values() {
+fn a_long_list_arrives_whole_and_read_only() {
     let list = (
         "list",
         "static test = 'out values:number[] anchors:vector2[]';
         execute() {
             const values = Array.from({ length: 64 }, (_, i) => i + performance.now());
-            return [{ values, anchors: values.map((_, i) => [i, i]) }];
+            return { values, anchors: values.map((_, i) => [i, i]) };
         }",
     );
     let each = (
         "each",
-        "static test = 'in x:number anchor:vector2; out y:number';
-        execute(given) {
-            return given.map(row => {
-                const { x, anchor } = row;
-                try { Reflect.set(row, 'x', -1); } catch {}
-                try { Reflect.set(anchor, 0, -1); } catch {}
-                if (row.x !== x || anchor[0] === -1) throw 'Writable input';
-                return { y: x };
-            });
+        "static test = 'in x:number[] anchor:vector2[]; out y:number[]';
+        execute(row) {
+            const { x, anchor } = row;
+            try { Reflect.set(row, 'x', -1); } catch {}
+            try { Reflect.set(anchor[0], 0, -1); } catch {}
+            if (row.x !== x || anchor[0][0] === -1) throw 'Writable input';
+            return { y: x };
         }",
     );
     let nodes = json!({
@@ -203,7 +218,7 @@ fn a_long_list_gives_each_item_read_only_values() {
 fn a_node_plugged_into_itself_goes_on_from_its_last_round() {
     let kind = (
         "grow",
-        "static test = 'in n:number; out n:number'; execute(rows) { return rows.map(({ n }) => ({ n: (n ?? 0) + 1 })); }",
+        "static test = 'in n?:number; out n:number'; execute({ n = 0 }) { return { n: n + 1 }; }",
     );
     let nodes = json!({"n": {"kind": "grow", "inputs": {"n": "n.n"}}});
     let mut lab = Lab::new(&[kind], nodes);
@@ -221,7 +236,7 @@ fn a_simulation_keeps_a_long_list() {
         execute() {
             const time = delta();
             for (let i = 0; i < this.places.length; i++) this.places[i] += (this.speeds[i] += (i + 1) * time) * time;
-            return [{ high: [...this.places.slice(0, 3)] }];
+            return { high: [...this.places.slice(0, 3)] };
         }",
     );
     let nodes = json!({"n": {"kind": "fall"}});
@@ -240,7 +255,7 @@ fn a_list_or_column_is_different_from_a_record_in_either_order() {
         "static test = 'out same:boolean[]';
             execute() {
             const pairs = [[[], {}], [Uint8Array.of(7), {0: 7}]];
-            return [{ same: pairs.flatMap(([a,b]) => [equalValues(a,b), equalValues(b,a)]) }];
+            return { same: pairs.flatMap(([a,b]) => [equalValues(a,b), equalValues(b,a)]) };
         }",
     );
     let mut lab = Lab::new(&[kind], json!({"n":{"kind":"compares"}}));
@@ -256,7 +271,7 @@ fn what_a_node_does_not_read_does_not_run_it() {
         b = 1;
         static test = 'fields shown:number a:number b:number; in shown a b; out runs:number';
         runs = 0;
-        execute([{ a }]) { return [{ runs: ++this.runs }]; }
+        execute({ a }) { return { runs: ++this.runs }; }
         display({ shown, b }) { return gp.text(`${shown} ${b}`); }",
     );
     let nodes = json!({"n": {"kind": "reads"}});

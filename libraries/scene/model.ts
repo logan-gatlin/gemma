@@ -15,12 +15,12 @@ const models = reader(readModel);
 
 type Row = {
   /** The path of the 3D file. */
-  file: Address<"model/*"> | null;
+  file: Address<"model/*">;
 };
 
 type Result = {
   /** The parts of the file, each with its place and material. */
-  objects: readonly (Piece | null)[] | null;
+  objects: readonly Piece[];
 };
 
 export default class Model {
@@ -36,11 +36,12 @@ export default class Model {
   view = home;
   file: Address<"model/*"> = "";
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    return models.open(this, given, data => ({ objects: data?.objects ?? null }));
+  async execute({ file }: Row): Promise<Result | undefined> {
+    const data = await models.open(this, file);
+    if (data) return { objects: data.objects };
   }
 
-  display({ file }: Row) {
+  display({ file }: Partial<Row>) {
     const { objects, lacks = [] } = models.known(this, file) ?? {};
     const parts = objects?.length ?? 0, moves = objects?.find(({ rig }) => rig)?.rig?.animations.length ?? 0;
     const triangles = objects?.reduce((sum, { geometry }) => sum + about(geometry).vertices / 3, 0) ?? 0;

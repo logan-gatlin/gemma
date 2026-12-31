@@ -42,7 +42,7 @@ test("LTC on one stereo channel follows a changing clock through block boundarie
       expect(end.locked).toBe(true);
       expect(anchor?.fps).toBe(fps);
       expect(end.seconds).toBeCloseTo(seconds, 3);
-      const lost = follow(ltc(state, null, now + 0.22, setting).anchor, now + 0.22);
+      const lost = follow(ltc(state, undefined, now + 0.22, setting).anchor, now + 0.22);
       expect(lost.locked).toBe(false);
       expect(lost.coasting).toBe(true);
       expect(lost.seconds).toBeCloseTo(seconds + speed * 0.22, 2);

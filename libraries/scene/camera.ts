@@ -1,4 +1,4 @@
-import { all, gp, type Handler, type Transform, type Vector2, type Vector3, type Degrees, type Range } from "@gemma/core";
+import { gp, type Handler, type Transform, type Vector2, type Vector3, type Degrees, type Range } from "@gemma/core";
 import { clamp, loose, vectors, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, roundUp, steady, travel, words, column, type Look, type Pen } from "@gemma/ui";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -6,7 +6,7 @@ import { finder, height as glass, width } from "./finder.ts";
 import { aim, cameras, lensFault, optics, stand, viewOf, type Camera as Framed, type Lens, type View } from "./view.ts";
 
 type Key = "position" | "target";
-interface Given { readonly position: Vector3 | Transform<3> | null; readonly target: Vector3 | null; readonly orbit: number | null; readonly lens?: Lens | null }
+type Given = Partial<Row>;
 type Settings = ReturnType<typeof settingsOf>;
 const { dot, minus, unit } = vectors;
 const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, pitch = 14, reach = 5, origo: Vector3 = [0, 0, 0];
@@ -32,7 +32,7 @@ function turned([x, y, z]: Vector3, degrees: number, middle?: Vector3 | null): V
   return [mx + dx * Math.cos(a) + dz * Math.sin(a), y, mz + dz * Math.cos(a) - dx * Math.sin(a)];
 }
 
-const needed = (...points: readonly (Vector3 | null)[]) => Math.max(...points.flatMap(point => point ?? 0).map(Math.abs)) / reach;
+const needed = (...points: readonly (Vector3 | null | undefined)[]) => Math.max(...points.flatMap(point => point ?? 0).map(Math.abs)) / reach;
 
 const tidy = (place: Vector3, square: number) => {
   const snap = 10 ** (Math.floor(Math.log10(square)) - 2);
@@ -139,18 +139,18 @@ function readout(p: Pen, { position, target, lens, oriented }: Settings) {
 
 type Row = {
   /** Where the camera stands, or a transform for it to follow. */
-  position: Vector3 | Transform<3> | null;
+  position: Vector3 | Transform<3>;
   /** The point it looks at. */
-  target: Vector3 | null;
+  target: Vector3;
   /** How far it has gone around its target, in degrees. */
-  orbit: Degrees | null;
+  orbit: Degrees;
   /** How the camera sees, from Lens, instead of a plain view. */
-  lens?: Lens | null;
+  lens?: Lens;
 };
 
 type Result = {
   /** The camera, for Render. */
-  camera: Framed | null;
+  camera: Framed;
 };
 
 export default class Camera {
@@ -169,19 +169,15 @@ export default class Camera {
   target: Vector3 = stand.target;
   orbit: Degrees = 0;
 
-  execute(rows: readonly Row[]): Result[] {
-    const aimed = plugged("target");
-    return rows.map(given => {
-      const settings = settingsOf(given, aimed), { position, target, lens } = settings;
-      if (!position || !target || !lens) return { camera: null };
-      const camera = framed(settings, position, target, lens);
-      viewOf(camera);
-      return { camera };
-    });
+  execute(given: Row): Result {
+    const settings = settingsOf(given, plugged("target")), { position, target, lens } = settings;
+    const camera = framed(settings, position!, target!, lens);
+    viewOf(camera);
+    return { camera };
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Camera>(), held = outputs[index]?.camera;
+  display(given: Partial<Row>, result?: Result) {
+    const held = result?.camera;
     const camera = held && viewOf(held);
     const settings = settingsOf(given, plugged("target")), { target, oriented } = settings;
     return plate(column(

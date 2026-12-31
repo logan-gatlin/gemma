@@ -320,7 +320,7 @@ fn after_a_checker_exit_the_new_process_gets_the_latest_edit() {
             export default class {{
                 inputs = 2;
                 outputs = 1;
-                execute(rows: {{ n:number | null }}[]) {{ return [{{ {key}: this.inputs + this.outputs }}]; }}
+                execute(row: {{ n:number }}) {{ return {{ {key}: this.inputs + this.outputs }}; }}
             }}"
         );
         let result = checker.check(
@@ -328,7 +328,7 @@ fn after_a_checker_exit_the_new_process_gets_the_latest_edit() {
             [
                 (
                     other.as_path(),
-                    "export default class { execute() { return [{ label: 'ok' }]; } }",
+                    "export default class { execute() { return { label: 'ok' }; } }",
                 ),
                 (path.as_path(), text.as_str()),
             ]

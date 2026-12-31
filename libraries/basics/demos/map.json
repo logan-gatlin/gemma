@@ -1,0 +1,20 @@
+{
+  "main": "dots",
+  "nodes": {
+    "dots": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "before": "sizes.numbers", "after": "map.list" },
+      "values": {
+        "source": "name Double;\ninput before: array<f32>;\ninput after: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = (at - 0.5 * size) / max(size.x / 1020, size.y / 680);\n  var c = select(vec3f(0.976, 0.925, 0.851), vec3f(0.067, 0.161, 0.282), p.y > 0);\n  let step = 960 / f32(beforeCount);\n  for (var i = 0; i < beforeCount; i++) {\n    let q = p - vec2f((f32(i) + 0.5) * step - 480, 0);\n    let color = select(vec3f(1, 0.337, 0.22), vec3f(1, 0.773, 0.18), i % 2 == 1);\n    let dots = min(length(q + vec2f(0, 170)) - before[i], length(q - vec2f(0, 170)) - after[i]);\n    c = mix(c, color, saturate(0.5 - dots));\n    let arrow = min(max(abs(q.x) - 6, abs(q.y + 10) - 40), max(abs(q.x) - 26, abs(q.y + abs(q.x) - 36) - 8));\n    c = mix(c, vec3f(0.247, 0.447, 0.706), saturate(0.5 - arrow));\n  }\n  return toLight(vec4f(c, 1));\n}\n",
+        "size": [1020, 680]
+      }
+    },
+    "sizes": { "kind": "number-series", "values": { "from": 22, "to": 52, "count": 4 } },
+    "map": {
+      "kind": "map",
+      "inputs": { "list": "sizes.numbers" },
+      "slots": { "step": { "node": "double", "inputs": { "item": "a" }, "outputs": { "result": "result" } } }
+    },
+    "double": { "kind": "@gemma/math#math", "values": { "op": "Multiply", "b": 2 } }
+  }
+}

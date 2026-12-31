@@ -1,4 +1,4 @@
-import { all, gp, type Glance, type Percent, type Picture, type Seconds, type Size, type Span, type Vector2, type Vector4 } from "@gemma/core";
+import { gp, type Glance, type Percent, type Picture, type Seconds, type Size, type Span, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp, plugged, simulated } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { advanced, foreseeCurrents, gathered, gridFor, motionOf, opened } from "./currents.ts";
@@ -10,7 +10,7 @@ interface State {
   readonly whole: Size; readonly flow: Picture | null; readonly push: Picture | null; readonly drawn: Picture | null; readonly walls: Picture | null; readonly open: Picture | null;
   readonly still: boolean; readonly age: number; readonly span: number; readonly quiet: number; readonly rest: number;
 }
-interface Memory { readonly motionMap?: Picture | null; readonly stir?: Vector2 | null; readonly state?: State }
+interface Memory { readonly motionMap?: Picture; readonly stir?: Vector2 | null; readonly state?: State }
 
 const { floor, hypot, max, min, round } = Math;
 const step = 1 / 60, longest = 4, patience = 0.2, near = 1e-6, calm = 9;
@@ -51,20 +51,20 @@ function streaks({ width, height, data }: Glance, [left, top, w, h]: Vector4, no
 
 type Row = {
   /** What stirs the fluid: a motion map, from Find Motion or Motion Map. */
-  push?: Picture | null;
+  push?: Picture;
   /** White where nothing flows. */
-  walls?: Picture | null;
+  walls?: Picture;
   /** The width and height of the fluid, in pixels, or a picture to take them from. */
-  size: Dimensions | Picture | null;
+  size: Dimensions | Picture;
   /** How much it curls, from 0 to 1. */
-  swirl: Percent & Span<0, 1> | null;
+  swirl: Percent & Span<0, 1>;
   /** How long the flow takes to calm down, in seconds. */
-  fade: Seconds<0> | null;
+  fade: Seconds<0>;
 };
 
 type Result = {
   /** How far and which way each pixel moved. */
-  motionMap: Picture | null;
+  motionMap: Picture;
 };
 
 export default class Fluid {
@@ -81,18 +81,19 @@ export default class Fluid {
   size: Dimensions = [1280, 720];
   swirl: Percent & Span<0, 1> = 0.3;
   fade: Seconds<0> = 2;
-  private history: Memory[] = [];
+  private history: Memory = {};
 
-  execute(given: readonly Row[]): Result[] {
-    this.history = given.map((row, i) => ({ ...this.advance(row, this.history[i]), stir: this.stir }));
-    return this.history.map(({ motionMap }) => ({ motionMap: motionMap ?? null }));
+  execute(row: Row): Result | undefined {
+    this.history = { ...this.advance(row, this.history), stir: this.stir };
+    const { motionMap } = this.history;
+    if (motionMap) return { motionMap };
   }
 
-  advance({ push = null, walls = null, size, swirl, fade }: Row, { motionMap, stir: from, state: known }: Memory = {}): Memory {
-    const { stir } = this;
+  advance({ push: force, walls: mask, size, swirl, fade }: Row, { motionMap, stir: from, state: known }: Memory = {}): Memory {
+    const { stir } = this, push = force ?? null, walls = mask ?? null;
     foreseeCurrents(plugged("walls"));
-    const whole = push ? sizeOf([push.width, push.height]) : plugged("push") ? known?.whole : size && sizeOf(pixels(size));
-    if (!whole || swirl === null || fade === null) return {};
+    const whole = push ? sizeOf([push.width, push.height]) : plugged("push") ? known?.whole : sizeOf(pixels(size));
+    if (!whole) return {};
     const old = known && fits(known.whole, whole) ? known : atRest(whole), held = push === old.push, grid = gridFor(whole);
     const still = !push || held && (old.still || old.age > patience && isEmpty(old.drawn));
     if (still && !stir && (!old.flow || old.quiet >= calm * fade)) {
@@ -111,15 +112,15 @@ export default class Fluid {
     };
   }
 
-  display({ push, walls, size, swirl, fade }: Row) {
-    const state = this.history[all<Fluid>().index]?.state, pushing = plugged("push");
+  display({ push, walls, size, swirl, fade }: Partial<Row>) {
+    const state = this.history.state, pushing = plugged("push");
     const whole = push ?? state?.whole ?? (!pushing && size ? sizeOf(pixels(size)) : { width, height }), seen = state?.flow && sampled(state.flow, Object.values(state).filter(isPicture).length);
     const { box } = gp.fit(whole, { width, height }, 5), [left, top, w, h] = box;
     const glass = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       p.rect(left, top, w, h, { stroke: "faint" });
       if (walls) p.show(levels(walls, walls, { channel: "Luminance" }), ...box, { opacity: 0.35 });
-      if (swirl === null || fade === null) return;
+      if (swirl === undefined || fade === undefined) return;
       const paths = streaks(seen || { width: 1, height: 1, data: new Float32Array(2) }, box, seen ? performance.now() / 1000 : 0);
       paths.forEach((path, i) => { if (path) p.path(path, { stroke: "bright", width: seen ? 1.3 : 1.7, opacity: shades[i] }); });
     }).cursor("grab").onDrag(({ x, y, held }) => { this.stir = held ? [clamp((x - left) / w), clamp((y - top) / h)] : null; }, { follows: true });

@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { all } from "@gemma/core";
 import HuggingFace, { face, type Row } from "../../libraries/graphics/hugging-face.ts";
 import type { Given, Seen } from "../../libraries/graphics/hub-run.ts";
 import type { Revision } from "../../libraries/graphics/hub.ts";
@@ -32,10 +31,10 @@ export default class extends HuggingFace {
     return { names: ["mask", "electric fan", "sea urchin", "lampshade", "iPod"], scores: [0.08285, 0.04749, 0.04580, 0.03596, 0.02828] };
   }
 
-  display({ image, words }: Row) {
-    const state = this.model, last = this.history[all<HuggingFace>().index];
+  display({ image, words }: Partial<Row>) {
+    const state = this.model, last = this.history;
     const model = state === "unknown" ? "example/missing-model" : chosen(state).name, revision = this.selected();
-    const sound = state === "sound" || state === "speech" ? { rate: 16000, samples: new Float32Array() } : null;
+    const sound = state === "sound" || state === "speech" ? { rate: 16000, samples: new Float32Array() } : undefined;
     return face({ model, image, revision, words, sound }, { ...last, model, revision }, files => state === "running" || variants[state] ? [] : [...files]);
   }
 }

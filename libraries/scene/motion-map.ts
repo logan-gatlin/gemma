@@ -1,5 +1,5 @@
 import { Button } from "@gemma/motion/transport.ts";
-import { all, type Picture } from "@gemma/core";
+import type { Picture } from "@gemma/core";
 import { canvas, plate } from "@gemma/ui";
 import { extent } from "@gemma/graphics/size.ts";
 import { texture, vectors } from "@gemma/core/internal.ts";
@@ -7,7 +7,7 @@ import { foresee } from "@gemma/graphics/foresee.ts";
 import { alike, compute, fromRecord, levelsOf } from "@gemma/graphics/pass.ts";
 import { finder, width, height } from "./finder.ts";
 import { resetRow } from "./panels.ts";
-import { type Scene } from "./shapes.ts";
+import type { Scene } from "./shapes.ts";
 import { shiftsOf } from "./shifts.ts";
 import { depthMatrix, scaleAt, viewOf, type View } from "./view.ts";
 import { shifting } from "./wgsl.ts";
@@ -64,16 +64,16 @@ const follows = (a: View, b: View) => !a.angle === !b.angle && dot(a.forward, b.
 
 type Row = {
   /** The scene that Render drew. */
-  scene: Scene | null;
+  scene: Scene;
   /** Forgets what was visible before while this is on. */
-  reset?: boolean | null;
+  reset?: boolean;
 };
 
 type Result = {
   /** Offset to the previous picture in pixels, with red pointing right and green down. */
-  motionMap: Picture | null;
+  motionMap: Picture;
   /** White where the same point was already visible a moment ago, black where it was hidden. */
-  seenBefore: Picture | null;
+  seenBefore: Picture;
 };
 
 export default class MotionMap {
@@ -89,21 +89,13 @@ export default class MotionMap {
   private button = new Button();
   reset = false;
 
-  private scenes: (Scene | null)[] = [];
+  private previous?: Scene;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ scene, reset }: Row): Result {
     const held = this.button.read() || this.button.down;
     foresee(() => [code, shifting]);
-    this.scenes.length = given.length;
-    return given.map(({ scene, reset }, i) => {
-      const before = this.scenes[i];
-      this.scenes[i] = scene;
-      if (!scene || reset === null) return { motionMap: null, seenBefore: null };
-      return this.motion(scene, reset || held ? null : before);
-    });
-  }
-
-  private motion(scene: Scene, before?: Scene | null) {
+    const before = !reset && !held ? this.previous : undefined;
+    this.previous = scene;
     const { objects, depthMap: depth, objectMap: ids } = scene, camera = viewOf(scene.camera);
     const reuse = !!before && alike(depth, before.depthMap) && follows(camera, viewOf(before.camera)), last = reuse ? before : scene, was = viewOf(last.camera), { width, height } = depth;
     const { models, shifts } = shiftsOf(camera, { width, height }, objects, last.objects);
@@ -116,8 +108,8 @@ export default class MotionMap {
       images: [...[depth, ids, last.depthMap, last.objectMap].map(levelsOf), shifts] });
   }
 
-  display({ scene, reset }: Row) {
-    const { outputs, index } = all<MotionMap>(), { motionMap, seenBefore } = outputs[index] ?? {};
+  display({ scene, reset }: Partial<Row>, result?: Result) {
+    const { motionMap, seenBefore } = result ?? {};
     return plate(
       canvas(width, height, p => {
         finder(p, scene && motionMap ? viewOf(scene.camera) : null, undefined, motionMap ?? undefined);

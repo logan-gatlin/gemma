@@ -21,8 +21,8 @@ interface Corner { readonly uv: Vector2; readonly at: Vector3 }
 type Corners = readonly [Corner, Corner, Corner];
 interface Struck { readonly away: number; readonly depth: number; readonly id: number; readonly size: Vector2; readonly uv: Vector2 }
 interface Solid {
-  readonly mesh: Mesh | null; readonly height: number; readonly chosen?: number; readonly pieces?: Pieces | null; readonly placed?: Transform<3> | null;
-  readonly preview: boolean; readonly face?: number | null; readonly across?: number | null; readonly up?: number | null; readonly rotation?: number | null;
+  readonly mesh?: Mesh; readonly height: number; readonly chosen?: number; readonly pieces?: Pieces | null; readonly placed?: Transform<3> | null;
+  readonly preview: boolean; readonly face?: number | null; readonly across?: number | null; readonly up?: number | null; readonly rotation?: number;
 }
 const { abs, atan2, ceil, floor, hypot, max, min, PI, round } = Math, { cross, dot, minus, mix, plus, times } = vectors;
 const degree = PI / 180, arm = 40;
@@ -250,7 +250,7 @@ export function solid(node: Orbit, { mesh, height, chosen, pieces, placed, previ
   }).absolute().inset(0).opacity(opacity));
   return board.child(canvas(width, height, p => {
     p.rect(0, 0, width, height, { onDrag: spin(node), cursor: "grab" });
-    if (!stand || rotation === null || rotation === undefined) return;
+    if (!stand || rotation === undefined) return;
     const dim = stand.near ? "" : "70";
     for (const [i, tip] of [...stand.tips.entries()].toSorted(([, a], [, b]) => a[2] - b[2])) {
       if (stand.near) p.path([spot, end(tip)], { stroke: "#0c1517c0", width: 4.6 });

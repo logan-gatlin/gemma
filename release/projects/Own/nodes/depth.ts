@@ -5,16 +5,18 @@ import { eye } from "@gemma/graphics/find-depth.ts";
 const whole = `import ${JSON.stringify(eye.module)}; export const see = async ({ width, height }) => new Float32Array(width * height).fill(1);`;
 const own = { ...eye, missing: () => [], module: "data:text/javascript," + encodeURIComponent(whole) };
 
-type Row = { image?: Picture | null };
-type Result = { image: Picture | null; depthMap: Picture | null };
+type Row = { image: Picture };
+type Result = { image: Picture; depthMap: Picture };
 
 export default class Depth {
   static meta = { name: "Depth" };
   private seen: Seen = {};
 
-  async execute([row]: readonly Row[]): Promise<Result[]> {
-    const frame = await depth({ image: row?.image ?? null }, this.seen, own);
-    this.seen = frame ? { ...this.seen, ...frame } : {};
-    return [{ image: this.seen.image ?? null, depthMap: this.seen.depthMap ?? null }];
+  async execute(row: Row): Promise<Result | undefined> {
+    const frame = await depth(row, this.seen, own);
+    if (!frame) return;
+    this.seen = { ...this.seen, ...frame };
+    const { image, depthMap } = this.seen;
+    if (image && depthMap) return { image, depthMap };
   }
 }

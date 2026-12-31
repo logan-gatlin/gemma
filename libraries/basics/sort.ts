@@ -1,4 +1,4 @@
-import { all, type Table, type Kind } from "@gemma/core";
+import { type Table, type Kind } from "@gemma/core";
 import { fraction, itemOf, mustMatch, plugged, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate, travel, type Pen } from "@gemma/ui";
 import { chip, cord, cordColors, example } from "./lists.ts";
@@ -76,16 +76,16 @@ const rows = { list: 23, by: 70, sorted: 129, order: 176 }, height = 195;
 
 type Row<T> = {
   /** The list to put in order. */
-  list: readonly (T | null)[] | null;
+  list: readonly T[];
   /** A number, text or switch for each item to sort by, instead of the items themselves. */
-  by?: readonly (number | string | boolean | null)[] | null;
+  by?: readonly Key[];
 };
 
 type Result<T> = {
   /** The list in its new order. */
-  sorted: readonly (T | null)[] | null;
+  sorted: readonly T[];
   /** The old index of each item, in the new order. */
-  order: readonly (number | null)[] | null;
+  order: readonly number[];
 };
 
 export default class Sort<T> {
@@ -100,19 +100,16 @@ export default class Sort<T> {
   };
   way: "Rising" | "Falling" = "Rising";
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(({ list, by }) => {
-      const keys = by === undefined ? list : by;
-      if (!list || !keys) return { sorted: null, order: null };
-      mustMatch(["List", "By"], list, keys);
-      const order = orderOf(keys, this.way);
-      return { sorted: order.map(i => list[i]), order };
-    });
+  execute({ list, by }: Row<T>): Result<T> {
+    const keys = by ?? list;
+    mustMatch(["List", "By"], list, keys);
+    const order = orderOf(keys, this.way);
+    return { sorted: order.map(i => list[i]), order };
   }
 
-  display({ list, by }: Row<T>) {
-    const view = all<Sort<T>>(), order = view.outputs[view.index]?.order, way = this.way;
-    const kind = itemOf(typeOf<Kind>("list")), preview = !plugged("list") && by === undefined, values = preview ? example : list, sorted = preview ? orderOf(example, way) : order as readonly number[] | null;
+  display({ list, by }: Partial<Row<T>>, output?: Result<T>) {
+    const order = output?.order, way = this.way;
+    const kind = itemOf(typeOf<Kind>("list")), preview = !plugged("list") && by === undefined, values = preview ? example : list, sorted = preview ? orderOf(example, way) : order;
     const count = values?.length ?? 0, pitch = Math.min(66, (width - 2 * edge) / Math.max(1, count)), opacity = preview ? 0.48 : 1;
     const place = (i: number) => width / 2 + (i + 0.5 - count / 2) * pitch;
     const panel = canvas(width, height, p => {

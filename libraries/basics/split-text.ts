@@ -1,4 +1,3 @@
-import { all } from "@gemma/core";
 import { plugged } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
 import { slips } from "./slips.ts";
@@ -12,19 +11,19 @@ const ways = {
   },
   Words: (text: string) => text.match(/\S+/g) ?? [],
   Letters: (text: string) => Array.from(letters.segment(text), ({ segment }) => segment),
-  Mark: (text: string, mark: string | null) => !text ? [] : mark ? text.split(mark) : [text],
+  Mark: (text: string, mark: string) => !text ? [] : mark ? text.split(mark) : [text],
 };
 
 type Row = {
   /** The text to cut. */
-  text: string | null;
+  text: string;
   /** The sign to cut at; it is left out. */
-  mark: string | null;
+  mark?: string;
 };
 
 type Result = {
   /** The pieces in order. */
-  parts: readonly (string | null)[] | null;
+  parts: readonly string[];
 };
 
 export default class SplitText {
@@ -41,16 +40,13 @@ export default class SplitText {
 
   mark = ",";
 
-  execute(given: readonly Row[]): Result[] {
-    const { at } = this;
-    return given.map(({ text, mark }) => ({
-      parts: text === null || at === "Mark" && mark === null ? null : ways[at](text, mark),
-    }));
+  execute({ text, mark = this.mark }: Row): Result {
+    return { parts: ways[this.at](text, mark) };
   }
 
-  display({ text, mark }: Row) {
-    const view = all<SplitText>(), { parts } = view.outputs[view.index] ?? {};
-    const { at } = this, preview = !plugged("text"), list = preview ? ways[at](example, mark) : parts;
+  display({ text, mark }: Partial<Row>, output?: Result) {
+    const { parts } = output ?? {};
+    const { at } = this, preview = !plugged("text"), list = preview ? ways[at](example, mark ?? this.mark) : parts;
     const face = plate(slips(preview ? example : text, list, preview), field("at", { label: "" }), at === "Mark" && field("mark"));
     return at === "Mark" ? face : face.hide("mark");
   }

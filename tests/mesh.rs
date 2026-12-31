@@ -80,7 +80,7 @@ fn config(value: Value) -> Values {
 
 fn surface(engine: &mut Engine, graph: &Graph, node: &str) -> Surface {
     let mut plan = engine.compile(graph).unwrap();
-    let faces = plan.run().unwrap()[node]["mesh"][0]["faces"].clone();
+    let faces = plan.run().unwrap()[node]["mesh"]["faces"].clone();
     let mut column = |key| match plan.read_buffer(node, "mesh", Some(key)).unwrap() {
         MediaBuffer::F32(data) => data,
         other => panic!("{other:?}"),
@@ -349,24 +349,14 @@ async fn sizes_that_run_out_of_range_stay_usable() {
         engine.execute("mesh", &config(settings), &config(inputs))
     };
     assert_eq!(
-        result(&mut engine, json!({}), json!({"width": -2})).unwrap()["mesh"][0]["faces"],
-        result(&mut engine, json!({}), json!({"width": 0})).unwrap()["mesh"][0]["faces"]
+        result(&mut engine, json!({}), json!({"width": -2})).unwrap()["mesh"]["faces"],
+        result(&mut engine, json!({}), json!({"width": 0})).unwrap()["mesh"]["faces"]
     );
     for (given, used) in [(0., 1.), (2.6, 2.)] {
         let mut made = |n: f64| made(&mut engine, json!({ "divisions": n })).vertices.len();
         assert_eq!(made(given), made(used), "{given}");
     }
     assert!(result(&mut engine, json!({}), json!({"width": 1e31})).is_err());
-    for missing in ["width", "height", "depth", "divisions"] {
-        let result = result(&mut engine, json!({}), json!({missing: null})).unwrap();
-        assert!(result["mesh"][0].is_null(), "{missing}");
-    }
-    let plane = result(
-        &mut engine,
-        json!({"shape": "Plane"}),
-        json!({"depth": null}),
-    );
-    assert!(!plane.unwrap()["mesh"][0].is_null());
 }
 
 #[tokio::test]
@@ -378,14 +368,12 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
         export default class {{
             spots = [];
             static test = 'fields spots:vector3[]; in mesh:mesh(position:vector3,normal:vector3) spots; out points:number[][][]';
-            execute(given) {{
-                return given.map(({{ mesh, spots }}) => {{
-                    const find = surfacePoints(mesh);
+            execute({{ mesh, spots }}) {{
+                const find = surfacePoints(mesh);
                     return {{ points: spots.map(spot => {{
                         const p = find(...spot);
                         return p ? [p.position, p.normal, p.tangent, p.bitangent].map(v => [...v]) : [];
                     }}) }};
-                }});
             }}
         }}"#,
         concat!(env!("GEMMA_TEST_ROOT"), "/libraries/scene/surface.ts")
@@ -396,7 +384,7 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
             "m":mesh(settings),
             "p":{"kind":"probe","values":{"spots":spots},"inputs":{"mesh":"m.mesh"}}
         }));
-        let result = engine.compile(&g).unwrap().run().unwrap()["p"]["points"][0].clone();
+        let result = engine.compile(&g).unwrap().run().unwrap()["p"]["points"].clone();
         let points = result.as_array().unwrap().iter();
         points
             .map(|p| p.as_array().unwrap().iter().map(vec3).collect())

@@ -20,24 +20,24 @@ const FLAT: &str = "
         color = [0, 0, 0, 1];
         size = [4, 2];
         static test = 'fields color:unknown size:number[]; in color size; out image:texture';
-        execute(rows) { return rows.map(given => given.color === null ? { image: null } : pass(`input color: vec4f;\nfn draw(at: vec2f) -> vec4f { return color; }`, given)); }
+        execute(given) { return given.color === null ? undefined : pass(`input color: vec4f;\nfn draw(at: vec2f) -> vec4f { return color; }`, given); }
     };";
 const SUM: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default class {
-        static test = 'in a:texture b:texture; out image:texture';
-        execute(rows) { return rows.map(given => pass(`input a: texture;
+        static test = 'in a?:texture b?:texture; out image:texture';
+        execute(given) { return pass(`input a: texture;
             input b: texture;
-            fn draw(at: vec2f) -> vec4f { return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }`, given)); }
+            fn draw(at: vec2f) -> vec4f { return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }`, given); }
     };";
 const SCALE: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default class {
         factor = 1;
         static test = 'fields factor:number; in factor image:texture; out image:texture';
-        execute(rows) { return rows.map(given => pass(`input image: texture;
+        execute(given) { return pass(`input image: texture;
             input factor: f32;
-            fn draw(at: vec2f) -> vec4f { return vec4f(look(image, at).rgb * factor, look(image, at).a); }`, { ...given, ...given })); }
+            fn draw(at: vec2f) -> vec4f { return vec4f(look(image, at).rgb * factor, look(image, at).a); }`, given); }
     };";
 const KINDS: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
@@ -84,7 +84,7 @@ const KINDS: &str = "
             ].map(odd => {
                 try { return String(pass(code, { ...given, ...odd })); } catch ({ message }) { return message; }
             });
-            return [{ seen, faults }];
+            return { seen, faults };
         }
     };";
 const GRAY: &str = "
@@ -92,13 +92,13 @@ const GRAY: &str = "
         format = 'r8';
         level = 0;
         static test = 'fields format:string level:number; in format level; out image:texture';
-        execute(rows) { return rows.map(({ format, level }) => ({
+        execute({ format, level }) { return {
             image: { width: 4, height: 2, data: format === 'rgba16f' ? new Float16Array(32).fill(level) : format === 'r32f' ? new Float32Array(8).fill(level) : new Uint8Array(8).fill(level) },
-        })); }
+        }; }
     };";
 const LEVELS: &str = "export default class {
     static test = 'out image:texture';
-    execute() { return [{ image: { width: 256, height: 1, data: Uint8Array.from({ length: 1024 }, (_, i) => i % 4 < 3 ? i >> 2 : 255) } }]; }
+    execute() { return { image: { width: 256, height: 1, data: Uint8Array.from({ length: 1024 }, (_, i) => i % 4 < 3 ? i >> 2 : 255) } }; }
 };";
 const ANSWERS: &str = "export default class {
     static test = 'out text:string';
@@ -111,7 +111,7 @@ const ANSWERS: &str = "export default class {
             cells[0] = status;
             try { return card.answer({ cells, note }); } catch ({ message, passing }) { return passing ?? message; }
         });
-        return [{ text: told.join() }];
+        return { text: told.join() };
     }
 };";
 const TRAIL: &str = "
@@ -128,7 +128,7 @@ const TRAIL: &str = "
                 { size: [256, 256], image: this.image });
             this.image = image;
             this.taken = Math.max(budget.taken, this.taken);
-            return [{ image, taken: this.taken }];
+            return { image, taken: this.taken };
         }
     };";
 const STAGE: &str = "
@@ -145,8 +145,8 @@ const STAGE: &str = "
             const tick = Math.round(performance.now() / 1000 / delta());
             geometry ??= fromRecord(mesh({ position: vector(3), normal: vector(3) }), { position: Array(9).fill(0), normal: Array(9).fill(0) });
             const thing = x => ({ geometry, placement: transforms.from({ position: [x, 0, 0] }) });
-            return [{ scene: { camera, objects: [thing(tick), thing(0)],
-                depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) } }];
+            return { scene: { camera, objects: [thing(tick), thing(0)],
+                depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) } };
         }
     };";
 const CROWD: &str = "
@@ -163,7 +163,7 @@ const CROWD: &str = "
             square ??= fromRecord(mesh({ position: vector(3), normal: vector(3) }), { position: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0].map(n => n / 2), normal: Array(18).fill(1) });
             const [id, across, seen] = Math.round(performance.now() / 1000 / delta()) % 2 ? [[7, 8], [-2.5, 1.5], [0, 1, 0, 0, 0, 1, 0, 0]] : [[8, 9], [0.5, 3.5], [0, 0, 0, 0, 1, 0, 0, 1]];
             const places = across.map((x, i) => ({ position: [x, 0, 0], id: id[i] }));
-            return [{ scene: { camera, objects: [objects.from({ geometry: copied(square, places, 'Origin').copies })], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) } }];
+            return { scene: { camera, objects: [objects.from({ geometry: copied(square, places, 'Origin').copies })], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) } };
         }
     };";
 const VIEW: &str = "
@@ -173,8 +173,8 @@ const VIEW: &str = "
     export default class {
         swaps = false;
         static test = 'fields swaps:boolean; in swaps image:texture; out image:texture';
-        execute(rows) { return rows.map(({ image, swaps }) => ({ image: image && swaps ? swapped(image) : image })); }
-        display({image}) { const outputs = all().outputs[0] ?? {}; return gp.text('in ' + text(image)).child(gp.text('out ' + text(outputs.image))); }
+        execute({ image, swaps }) { return { image: image && swaps ? swapped(image) : image }; }
+        display({image}, result) { const outputs = result ?? {}; return gp.text('in ' + text(image)).child(gp.text('out ' + text(outputs.image))); }
     };";
 const NARROW: &str = "
     import { readFileSync } from 'node:fs';
@@ -201,7 +201,7 @@ const DOOR: &str = "
     globalThis[name] = url => connect(String(url).endsWith('/pass-worker.ts') ? new URL('./worker.js', import.meta.url) : url);";
 const PHOTO: &str = "export default class {
     static test = 'out image:texture';
-    execute() { return [{ image: { width: 1024, height: 1024, data: Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255) } }]; }
+    execute() { return { image: { width: 1024, height: 1024, data: Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255) } }; }
 };";
 const TURNS: &str = "
     import 'DIR/door.js';
@@ -212,8 +212,8 @@ const TURNS: &str = "
     export default class {
         times = 1;
         static test = 'fields times:number; in times image:texture; out image:texture';
-        execute(rows) { return rows.map(given => ({ image: given.image && Array(given.times).fill().reduce(image => pass(code, { image }).image, given.image) })); }
-        display() { const { image } = all().outputs[0] ?? {}; try { return gp.text(image && glance(image)?.data.slice(0, 4).join() || 'nothing'); } catch (error) { return gp.text(error.message); } }
+        execute(given) { return { image: given.image && Array(given.times).fill().reduce(image => pass(code, { image }).image, given.image) }; }
+        display(_, result) { const { image } = result ?? {}; try { return gp.text(image && glance(image)?.data.slice(0, 4).join() || 'nothing'); } catch (error) { return gp.text(error.message); } }
     };";
 const AGAIN: &str = "
     import 'DIR/door.js';
@@ -230,12 +230,12 @@ const AGAIN: &str = "
                 writeFileSync('DIR/places', String(places));
                 try { told.push(ticket.take(true).data[0]); } catch ({ passing }) { told.push(passing); }
             }
-            return [{ text: told.join() }];
+            return { text: told.join() };
         }
     };";
 const READER: &str = "export default class {
     static test = 'in image:texture; out text:string';
-    async execute([{ image }]) { return [{ text: glance(image).data.slice(0, 4).join() }]; }
+    async execute({ image }) { return { text: glance(image).data.slice(0, 4).join() }; }
 };";
 const SWELL: &str = "
     import { mesh, points, vector } from '@gemma/core/internal.ts';
@@ -253,20 +253,21 @@ const SWELL: &str = "
             });
             this.mesh = fromRecord(mesh({ position: vector(3) }), swollen(this.mesh));
             this.dots = fromRecord(points({ position: vector(3) }), { length: 3, ...swollen(this.dots) });
-            return [{ mesh: this.mesh, dots: this.dots }];
+            return { mesh: this.mesh, dots: this.dots };
         }
     };";
 const POINTS: &str = "export default class {
     static test = 'in mesh:mesh(position:vector3) dots:points(position:vector3); out text:string';
-    async execute([{ mesh, dots }]) { return [{ text: [...mesh.position, ...dots.position.slice(6)].join() }]; }
+    async execute({ mesh, dots }) { return { text: [...mesh.position, ...dots.position.slice(6)].join() }; }
 };";
 const TORN: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default class {
         static test = 'out image:texture';
-        execute() { return [pass('fn draw(at: vec2f) -> vec4f { return torn; }', { size: [4, 2] })]; }
+        execute() { return pass('fn draw(at: vec2f) -> vec4f { return torn; }', { size: [4, 2] }); }
     };";
-const EMPTY: &str = "export default class { static test = 'out image:texture'; execute() { return [{ image: null }]; } };";
+const EMPTY: &str =
+    "export default class { static test = 'out image:texture'; execute() { return; } };";
 
 const LINE: &str = "
     import { texture } from '@gemma/core/internal.ts';
@@ -286,7 +287,7 @@ const LINE: &str = "
                 }
                 return 2 * Math.sqrt(spread / sum);
             });
-            return [{ radii }];
+            return { radii };
         }
     };";
 
@@ -316,7 +317,7 @@ const BLURS: &str = "
                 const soft = seen(blur(spot)), row = Array.from({ length: width }, (_, x) => soft[4 * (width * 50 + x) + 3]);
                 return row.filter(n => n > Math.max(...row) / 2).length;
             });
-            return [{ uneven, reach }];
+            return { uneven, reach };
         }
     };";
 
@@ -327,7 +328,7 @@ const HEAP: &str = "
     const heap = [0, 1, 2].map(n => fromRecord(texture(), { width: 2000, height: 1500, data: new Uint8Array(12e6).fill(n) }));
     export default class {
         static test = 'out waiting:number heap:texture[]';
-        execute() { return [{ waiting: onTheirWay(heap).size, heap }]; }
+        execute() { return { waiting: onTheirWay(heap).size, heap }; }
     };";
 
 const LARGE: &str = "
@@ -347,7 +348,7 @@ const LARGE: &str = "
         static test = 'out seen:number[] taken:number';
         execute() {
             const first = seen(drawn, small, { mipmaps: true }), { taken } = budget;
-            return [{ taken: taken / 2 ** 20, seen: [first, seen(drawn, plain), ...Array.from({ length: 4 }, () => seen(merged, plain, { once: true })), seen(merged, small, { mipmaps: true })] }];
+            return { taken: taken / 2 ** 20, seen: [first, seen(drawn, plain), ...Array.from({ length: 4 }, () => seen(merged, plain, { once: true })), seen(merged, small, { mipmaps: true })] };
         }
     };";
 
@@ -355,18 +356,20 @@ const OPEN: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     import { texture } from '@gemma/core/internal.ts';
     import { fromRecord, kindOf, later, levelsOf } from 'ROOT/libraries/graphics/pass.ts';
-    const size = { width: 4, height: 2 }, made = globalThis.made = [];
+    const size = { width: 4, height: 2 };
     const kinds = { rgba8: [Uint8Array, 32], r8: [Uint8Array, 8], rgba16f: [Float16Array, 32], r32f: [Float32Array, 8], rg32f: [Float32Array, 16] };
     export default class {
         kind = 'r8';
-        static test = 'fields kind:string; in kind; out image:texture';
-        execute([{ kind }]) {
+        made = [];
+        static test = 'fields kind:string; in kind; out image:texture made:number';
+        execute({ kind }) {
+            performance.now();
             const [List, length] = kinds[kind], image = fromRecord(texture(), { ...size, data: () => {
-                made.push(kind);
+                this.made.push(kind);
                 return new List(length).fill(1);
             } });
             const code = right => `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * 0.0 + ${right ? 1 : 0}.0; }`;
-            return [{ image: levelsOf(later(size, [image], () => pass(code(kindOf(image) === kind), { image }).image)) }];
+            return { made: this.made.length, image: levelsOf(later(size, [image], () => pass(code(kindOf(image) === kind), { image }).image)) };
         }
     };";
 const MOVING: &str = "
@@ -376,7 +379,7 @@ const MOVING: &str = "
         static test = 'out image:texture';
         execute() {
             const now = performance.now();
-            return [pass(code, { image: { width: 1, height: 1, data: () => Uint8Array.of(now, 0, 0, 255) } })];
+            return pass(code, { image: { width: 1, height: 1, data: () => Uint8Array.of(now, 0, 0, 255) } });
         }
     };";
 const THERE: &str = "
@@ -387,10 +390,9 @@ const THERE: &str = "
         execute() {
             const { image } = pass(`fn draw(at: vec2f) -> vec4f { return vec4f(0.5, 0, 0, 0.5); }`, { size: [1, 1] });
             const light = image.data, back = pass(code, { image: { width: 1, height: 1, data: Float16Array.of(0.5, 0, 0, 0.5) } }).image.data;
-            return [{ light, back, shown: glance(image).data }];
+            return { light, back, shown: glance(image).data };
         }
     };";
-const TALLY: &str = "export default class { static test = 'out made:string'; execute() { return [{ made: made.join() }]; } };";
 
 async fn library(kinds: &[&str]) -> Option<Engine> {
     if !graphics() {
@@ -494,7 +496,7 @@ async fn a_pass_reads_an_empty_picture_as_transparent() {
 }
 
 #[tokio::test]
-async fn shader_parameters_use_their_names_and_reject_the_wrong_value_on_its_row() {
+async fn shader_parameters_use_their_names_and_reject_the_wrong_value() {
     let Some(mut engine) = library(&["shader"]).await else {
         return;
     };
@@ -521,43 +523,19 @@ fn draw(at: vec2f) -> vec4f { amount = gain; return vec4f(gain, f32(dataCount), 
     assert_eq!(specs["code"].words(true, "image"), Some("The foreground."));
     assert!(specs["code"].inputs.contains_key("under"));
     let settings = serde_json::from_value(settings).unwrap();
-    for (inputs, gap) in [
-        (json!({}), false),
-        (json!({"data":[1,2,3],"gain":0.75}), false),
-        (json!({"gain":null}), true),
-        (json!({"enabled":12}), true),
-        (json!({"data":[1,"bad"]}), true),
-    ] {
+    for inputs in [json!({}), json!({"data":[1,2,3],"gain":0.75})] {
         let inputs = serde_json::from_value(inputs).unwrap();
         let result = engine.execute("shader", &settings, &inputs).unwrap();
-        assert_eq!(result["image"][0].is_null(), gap, "{inputs:?}");
+        assert!(result.contains_key("image"), "{inputs:?}");
     }
-    engine
-        .fixture(
-            "lists",
-            "export default class {
-                static test = 'out data:unknown[]';
-                execute() { return [[1], [{ n: 2 }], [3]].map(data => ({ data })); }
-            }",
-        )
-        .unwrap();
-    let mut plan = engine
-        .compile(&graph(json!({
-            "lists": {"kind":"lists"},
-            "code": {"kind":"shader", "values":settings, "inputs":{"data":"lists.data"}}
-        })))
-        .unwrap();
-    let values = plan.run().unwrap();
-    let images = values["code"]["image"].as_array().unwrap();
-    assert_eq!(
-        images.iter().map(Value::is_null).collect::<Vec<_>>(),
-        [false, true, false]
-    );
-    assert!(
-        plan.warned()
-            .iter()
-            .any(|(_, message)| message.contains("Item 2: data[0] has to be a number"))
-    );
+    for (inputs, message) in [
+        (json!({"enabled":12}), "enabled has to be"),
+        (json!({"data":[1,"bad"]}), "data[1] has to be a number"),
+    ] {
+        let inputs = serde_json::from_value(inputs).unwrap();
+        let error = engine.execute("shader", &settings, &inputs).unwrap_err();
+        assert!(error.to_string().contains(message), "{error}");
+    }
 }
 
 #[tokio::test]
@@ -660,7 +638,7 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
     let values = engine.compile(&nodes).unwrap().run().unwrap();
     let results = &values["kinds"];
     assert_eq!(
-        results["seen"][0],
+        results["seen"],
         json!([
             3, 1, 1, 5, 0.5, 7, 6, 0, 0, 1, 3, 2, 3, 0, 0, 4, 2, 1, 8, 14, 0.5
         ])
@@ -676,7 +654,7 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
         "null",
         "null",
     ];
-    assert_eq!(results["faults"][0], json!(wanted));
+    assert_eq!(results["faults"], json!(wanted));
 }
 
 #[tokio::test]
@@ -723,7 +701,7 @@ async fn light_comes_off_the_card_and_goes_back_unchanged() {
     let nodes = graph(json!({"there": {"kind": "there"}}));
     let results = engine.compile(&nodes).unwrap().run().unwrap();
     let light = json!([0.5, 0, 0, 0.5]);
-    let wanted = json!({"light": [light], "back": [light], "shown": [[255, 0, 0, 128]]});
+    let wanted = json!({"light": light, "back": light, "shown": [255, 0, 0, 128]});
     assert_eq!(json!(results["there"]), wanted);
 }
 
@@ -741,7 +719,7 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
     let radii: Vec<f64> = until(|| {
         live.step().unwrap();
         live.refresh(&["line".into()]).unwrap();
-        serde_json::from_value(live.results()["line"]["radii"][0].clone())
+        serde_json::from_value(live.results()["line"]["radii"].clone())
     });
     for (radius, wanted) in radii.iter().zip([2., 6., 40., 130.]) {
         assert!((radius / wanted - 1.).abs() < 0.01, "{radii:?}");
@@ -761,7 +739,7 @@ async fn every_kind_of_blur_keeps_an_even_picture_and_reaches_as_far_as_it_says(
         live.step().unwrap();
         live.refresh(&["blurs".into()]).unwrap();
         let results = &live.results()["blurs"];
-        serde_json::from_value(json!([results["uneven"][0], results["reach"][0]]))
+        serde_json::from_value(json!([results["uneven"], results["reach"]]))
     });
     assert!(uneven.iter().all(|n| *n < 0.004), "{uneven:?}");
     for (reach, wanted) in reaches.iter().zip([60., 60., 60., 60., 12., 12.]) {
@@ -878,7 +856,7 @@ async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
     let mut live = engine.live(&nodes).unwrap();
     live.refresh(&["answers".into()]).unwrap();
     assert_eq!(
-        live.results()["answers"]["text"][0],
+        live.results()["answers"]["text"],
         "true,false,torn,crowded,late"
     );
 }
@@ -956,9 +934,9 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
         let points = live.read_buffer(node, port, Some("position")).unwrap();
         assert_eq!(points, MediaBuffer::F32(vec![grown; 9]), "{node}");
     }
-    let dots = json!(live.results()["swell"]["dots"][0]);
+    let dots = json!(live.results()["swell"]["dots"]);
     assert_eq!(dots[2]["position"].to_string(), "[100,100,100]");
-    let taken = live.results()["trail"]["taken"][0].as_u64().unwrap();
+    let taken = live.results()["trail"]["taken"].as_u64().unwrap();
     assert!((8 << 20..=16 << 20).contains(&taken), "{taken}");
 }
 
@@ -1036,7 +1014,7 @@ async fn a_picture_without_room_says_so_at_one_node_and_comes_once_there_is_room
     let nodes = json!({"again":{"kind":"again"}});
     card.live.update(&graph(nodes)).unwrap();
     card.live.refresh(&["again".into()]).unwrap();
-    assert_eq!(card.live.results()["again"]["text"][0], "crowded,255");
+    assert_eq!(card.live.results()["again"]["text"], "crowded,255");
 }
 
 #[tokio::test]
@@ -1061,24 +1039,27 @@ async fn a_picture_of_an_open_kind_is_made_once_and_only_for_a_look() {
     };
     let open = OPEN.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.fixture("open", open).unwrap();
-    engine.fixture("tally", TALLY).unwrap();
     let kinds = ["rgba8", "r8", "rgba16f", "r32f", "rg32f"];
-    let tally = json!({"tally": {"kind": "tally"}});
-    let mut nodes = tally.clone();
+    let mut nodes = json!({});
     for kind in kinds {
         nodes[kind] = json!({"kind": "open", "values": {"kind": kind}});
     }
     let mut plan = engine.compile(&graph(nodes)).unwrap();
-    assert_eq!(plan.run().unwrap()["tally"]["made"][0], "");
+    plan.run_frame(0, 120).unwrap();
+    let before = plan.run_frame(1, 120).unwrap();
+    for kind in kinds {
+        assert_eq!(before[kind]["made"], 0, "{kind}");
+    }
     for _ in 0..2 {
         for kind in kinds {
             let image = plan.read_buffer(kind, "image", None).unwrap();
             assert_eq!(first(image), [255; 4], "{kind}");
         }
     }
-    drop(plan);
-    let after = engine.compile(&graph(tally)).unwrap().run();
-    assert_eq!(after.unwrap()["tally"]["made"][0], kinds.join(","));
+    let after = plan.run_frame(2, 120).unwrap();
+    for kind in kinds {
+        assert_eq!(after[kind]["made"], 1, "{kind}");
+    }
 }
 
 #[tokio::test]
@@ -1106,12 +1087,12 @@ async fn the_waiting_count_falls_by_one_live_and_is_zero_in_exports() {
     engine.fixture("heap", heap).unwrap();
     let nodes = graph(json!({"heap":{"kind":"heap"}}));
     let export = engine.compile(&nodes).unwrap().run().unwrap();
-    assert_eq!(export["heap"]["waiting"][0], 0);
+    assert_eq!(export["heap"]["waiting"], 0);
     let mut live = engine.live(&nodes).unwrap();
     for expected in [2, 1, 0] {
         until(|| {
             live.refresh(&["heap".into()]).unwrap();
-            let waiting = &live.results()["heap"]["waiting"][0];
+            let waiting = &live.results()["heap"]["waiting"];
             if *waiting == expected + 1 {
                 return false;
             }
@@ -1130,8 +1111,8 @@ async fn a_large_picture_is_on_the_card_once_and_comes_back_when_it_is_needed_ag
     engine.fixture("large", large).unwrap();
     let nodes = graph(json!({"large":{"kind":"large"}}));
     let made = engine.compile(&nodes).unwrap().run().unwrap();
-    assert_eq!(made["large"]["seen"][0], json!([1, 1, 1, 1, 1, 1, 1]));
-    assert!(made["large"]["taken"][0].as_f64().unwrap() < 40.);
+    assert_eq!(made["large"]["seen"], json!([1, 1, 1, 1, 1, 1, 1]));
+    assert!(made["large"]["taken"].as_f64().unwrap() < 40.);
 }
 
 #[tokio::test]
@@ -1191,7 +1172,7 @@ async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
         import { pass } from 'ROOT/libraries/graphics/index.ts';
         export default class {
             static test = 'out image:texture';
-            execute() { return [pass(`input tick: f32;\nfn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }`, { size: [64, 64], tick: performance.now() })]; }
+            execute() { return pass(`input tick: f32;\nfn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }`, { size: [64, 64], tick: performance.now() }); }
         };";
     let drift = drift.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.fixture("drift", drift).unwrap();
@@ -1224,11 +1205,8 @@ async fn an_async_node_reads_a_picture_and_geometry_from_the_card() {
     live.step().unwrap();
     live.refresh_at(&["good", "bad", "points"].map(String::from), Duration::ZERO)
         .unwrap();
-    assert_eq!(live.results()["good"]["text"][0], "51,102,153,255");
-    assert_eq!(
-        live.results()["points"]["text"][0],
-        "1,1,1,1,1,1,1,1,1,1,1,1"
-    );
+    assert_eq!(live.results()["good"]["text"], "51,102,153,255");
+    assert_eq!(live.results()["points"]["text"], "1,1,1,1,1,1,1,1,1,1,1,1");
     let errors = live.errors();
     assert!(
         !errors.contains_key("good") && errors["bad"].contains("torn"),
@@ -1360,7 +1338,7 @@ async fn thicken_moves_a_round_edge_by_its_amount() {
     let disc = "
     const side = 200, cover = i => Math.min(1, Math.max(0, 30.5 - Math.hypot(i % side - 99.5, (i / side | 0) - 99.5)));
     const image = { width: side, height: side, data: Uint8Array.from({ length: 4 * side * side }, (_, i) => 255 * cover(i >> 2)) };
-    export default class { static test = 'out image:texture'; execute() { return [{ image }]; } };";
+    export default class { static test = 'out image:texture'; execute() { return { image }; } };";
     engine.fixture("disc", disc).unwrap();
     for amount in [3.5, 20., 60., -10.] {
         let nodes = json!({

@@ -1,4 +1,4 @@
-import { all, gp, type Names, type Picture, type Range, type Step, type Vector2, type Vector4 } from "@gemma/core";
+import { gp, type Names, type Picture, type Range, type Step, type Vector2, type Vector4 } from "@gemma/core";
 import { plugged } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, readout } from "@gemma/ui";
 import { isPicture } from "./pass.ts";
@@ -38,16 +38,16 @@ type Alignment = readonly [Offset, Offset] & Names<["Across", "Up"]>;
 
 type Row = {
   /** The picture to resize. */
-  image: Picture | null;
+  image: Picture;
   /** The width and height of the new picture, in pixels, or a picture to take them from. */
-  size: Dimensions | Picture | null;
+  size: Dimensions | Picture;
   /** Where the picture sits: 0 is the middle, 1 all the way to the right or the top. */
-  align: Alignment | null;
+  align: Alignment;
 };
 
 type Result = {
   /** The picture in its new size. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Resize {
@@ -64,17 +64,14 @@ export default class Resize {
   align: Alignment = [0, 0];
   fit: Mode = "Whole";
 
-  execute(given: readonly Row[]): Result[] {
+  execute(row: Row): Result {
     const { fit } = this;
-    return given.map(row => {
-      const { image, size } = row, align: Vector2 | null = fit === "Stretch" ? [0, 0] : row.align;
-      return { image: image && size && align ? resized(image, pixels(size), fit, align) : null };
-    });
+    const { image, size } = row, align: Vector2 = fit === "Stretch" ? [0, 0] : row.align;
+    return { image: resized(image, pixels(size), fit, align) };
   }
 
-  display({ image, align, size }: Row) {
+  display({ image, align, size }: Partial<Row>, result?: Result) {
     const { fit } = this;
-    const { outputs, index } = all<Resize>(), result = outputs[index];
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       if (!image || !size || fit !== "Stretch" && !align) return p.show(result?.image, 5, 5, width - 10, height - 10);

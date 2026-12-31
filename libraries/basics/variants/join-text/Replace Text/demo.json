@@ -24,79 +24,62 @@
     },
     "pose": {
       "kind": "@gemma/scene#pose",
-      "inputs": { "items": "text-layout.textPieces", "strength": "switch.selected" },
+      "inputs": { "items": "text-layout.textPieces", "strength": "strength.list" },
       "values": { "color": [1, 0.337, 0.22, 1] }
     },
     "text-layout": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "text.text" },
-      "values": {
-        "size": 250,
-        "weight": "Bold",
-        "align": "Center",
-        "color": [0.067, 0.161, 0.282, 1],
-        "position": [0, 160]
-      }
+      "values": { "size": 250, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282, 1], "position": [0, 160] }
     },
     "text": { "kind": "text", "values": { "text": "banana" } },
-    "switch": {
-      "kind": "@gemma/signals#switch",
-      "inputs": { "case0": "number.value", "case1": "number-2.value", "index": "equals.result" }
-    },
-    "equals": { "kind": "@gemma/math#equals", "inputs": { "a": "split-text.parts", "b": "b.text" } },
-    "split-text": {
-      "kind": "split-text",
-      "inputs": { "text": "text-2.text" },
-      "values": { "at": "Letters" }
-    },
-    "text-2": { "kind": "text", "values": { "text": "banana" } },
-    "b": { "kind": "text", "values": { "text": "a" } },
-    "number": { "kind": "number", "values": { "value": 0 } },
-    "number-2": { "kind": "number", "values": { "value": 1 } },
+    "split-text": { "kind": "split-text", "inputs": { "text": "text.text" }, "values": { "at": "Letters" } },
     "pose-2": {
       "kind": "@gemma/scene#pose",
-      "inputs": { "items": "text-layout-2.textPieces", "strength": "switch-2.selected" },
+      "inputs": { "items": "text-layout-2.textPieces", "strength": "strength-2.list" },
       "values": { "color": [1, 0.337, 0.22, 1] }
     },
     "text-layout-2": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "new.text" },
-      "values": {
-        "size": 250,
-        "weight": "Bold",
-        "align": "Center",
-        "color": [0.067, 0.161, 0.282, 1],
-        "position": [0, -160]
-      }
+      "values": { "size": 250, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282, 1], "position": [0, -160] }
     },
-    "new": {
-      "kind": "join-text",
-      "inputs": { "mark": "mark-2.text", "parts": "split-text-2.parts" },
-      "values": { "mark": "new" }
-    },
+    "new": { "kind": "join-text", "inputs": { "mark": "mark-2.text", "parts": "split-text-2.parts" }, "values": { "mark": "new" } },
     "split-text-2": {
       "kind": "split-text",
-      "inputs": { "mark": "mark.text", "text": "text-3.text" },
+      "inputs": { "mark": "mark.text", "text": "text.text" },
       "values": { "at": "Mark", "mark": "old" }
     },
-    "text-3": { "kind": "text", "values": { "text": "banana" } },
     "mark": { "kind": "text", "values": { "text": "a" } },
     "mark-2": { "kind": "text", "values": { "text": "o" } },
-    "switch-2": {
-      "kind": "@gemma/signals#switch",
-      "inputs": { "case0": "number-3.value", "case1": "number-4.value", "index": "equals-2.result" }
+    "split-text-3": { "kind": "split-text", "inputs": { "text": "new.text" }, "values": { "at": "Letters" } },
+    "strength": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "split-text.parts" },
+      "slots": { "step": { "node": "highlight", "inputs": { "item": "Item" }, "outputs": { "result": "Result" } } }
     },
-    "equals-2": {
-      "kind": "@gemma/math#equals",
-      "inputs": { "a": "split-text-3.parts", "b": "b-2.text" }
+    "highlight": {
+      "name": "Highlight letter",
+      "inputs": { "Item": null, "Letter": "mark.text" },
+      "outputs": { "Result": "switch.selected" },
+      "nodes": {
+        "equals": { "kind": "@gemma/math#equals", "inputs": { "a": "in.Item", "b": "in.Letter" } },
+        "switch": { "kind": "@gemma/signals#switch", "inputs": { "index": "equals.result" }, "values": { "case0": 0, "case1": 1 } }
+      }
     },
-    "split-text-3": {
-      "kind": "split-text",
-      "inputs": { "text": "new.text" },
-      "values": { "at": "Letters" }
+    "strength-2": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "split-text-3.parts" },
+      "slots": { "step": { "node": "highlight-2", "inputs": { "item": "Item" }, "outputs": { "result": "Result" } } }
     },
-    "b-2": { "kind": "text", "values": { "text": "o" } },
-    "number-3": { "kind": "number", "values": { "value": 0 } },
-    "number-4": { "kind": "number", "values": { "value": 1 } }
+    "highlight-2": {
+      "name": "Highlight letter",
+      "inputs": { "Item": null, "Letter": "mark-2.text" },
+      "outputs": { "Result": "switch-2.selected" },
+      "nodes": {
+        "equals-2": { "kind": "@gemma/math#equals", "inputs": { "a": "in.Item", "b": "in.Letter" } },
+        "switch-2": { "kind": "@gemma/signals#switch", "inputs": { "index": "equals-2.result" }, "values": { "case0": 0, "case1": 1 } }
+      }
+    }
   }
 }

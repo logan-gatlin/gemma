@@ -1,5 +1,5 @@
 import { Button } from "@gemma/motion/transport.ts";
-import { all, type Bounds, type Percent, type Seconds, type Several, type Span, type Vector2, type Vector3 } from "@gemma/core";
+import type { Bounds, Percent, Seconds, Several, Span, Vector2, Vector3 } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
 import { clamp, internal, simulated, memo, plural, record, rowKeys, recorded as worldOf } from "@gemma/core/internal.ts";
 import { asleep, gathered, onCard, placed, tally, unmoved, wide, type Gathered, type Placed } from "./bodies.ts";
@@ -18,16 +18,16 @@ import type { Objects } from "./things.ts";
 
 interface Report { readonly obstacles: readonly number[]; readonly frame: Bounds | null; readonly count?: number; readonly objects?: readonly number[]; readonly moving?: number; readonly driven?: number; readonly share?: number }
 interface World {
-  readonly run?: Fallen;
   readonly inputs: Row;
   readonly state: State;
   readonly still: boolean;
   readonly told: Report | null;
-  readonly result: Result;
+  readonly result?: Result;
+  readonly run?: Fallen;
 }
 const { max, min, round } = Math, deepest = 8, restless = 60, pace = 60, earth: Vector3 = [0, -980, 0], weightless: Vector3 = [0, 0, 0];
 
-const filled = (rows?: Wired) => rows?.some(row => !!row) ? rows : null;
+const available = (rows?: Wired) => rows?.some(row => !!row) ? rows : null;
 
 const boxOf = (things: Objects) => {
   const box = reachOf(things.filter(thing => thing !== null));
@@ -47,38 +47,38 @@ function framed(things: Objects, standing: readonly Bounds[], floor: number, las
 const fallen: readonly (readonly [Vector3, Vector3])[] = [[[-70, 50, 10], [0, 20, 0]], [[62, 50, -30], [0, -35, 0]], [[-8, 150, -8], [0, 48, 0]], [[104, 212, 26], [24, 10, -38]], [[-96, 290, -20], [-30, 40, 62]]];
 const sample = (level: number) => copied(previewBox(), fallen.map(([[x, y, z], rotation]) => ({ position: [x, y + level, z] as const, rotation })), "Origin").copies;
 const isFree = (rows: Wired) => rows.every(things => things === undefined);
-function pictured({ object, obstacle, floor, view }: { readonly object: Wired; readonly obstacle: Wired; readonly floor: number | null; readonly view: Vector2 }, { objects, told }: { readonly objects?: Objects | null; readonly told?: Report | null }) {
-  if (isFree(object) && isFree(obstacle)) return floor === null ? null : portrait([sample(floor)], view);
+function pictured({ object, obstacle, floor, view }: { readonly object: Wired; readonly obstacle: Wired; readonly floor: number | undefined; readonly view: Vector2 }, { objects, told }: { readonly objects?: Objects | null; readonly told?: Report | null }) {
+  if (isFree(object) && isFree(obstacle)) return floor === undefined ? null : portrait([sample(floor)], view);
   return told && portrait([...objects ?? [], ...unmoved(thingsOf(obstacle))].filter(thing => thing !== null), view, { box: told.frame });
 }
-const nothing = { run: undefined, objects: null, places: null, told: null, still: false }, ports = ["object", "obstacle", "force", "floor", "bounce", "friction", "reset", "progress", "duration"] as const;
+const nothing = { run: undefined, objects: undefined, places: undefined, told: null, still: false }, ports = ["object", "obstacle", "force", "floor", "bounce", "friction", "reset", "progress", "duration"] as const;
 
 type Row = {
   /** A mesh, dots, lines or a list of objects that fall and bump. */
-  object: Several<Things | null | undefined>;
+  object: Several<Things | undefined>;
   /** A mesh, dots, lines or a list of objects they bump into, which don't move by themselves. */
-  obstacle: Several<Things | null | undefined>;
+  obstacle: Several<Things | undefined>;
   /** What pushes them, from Force; with nothing connected, they fall as on earth. */
-  force: Several<readonly (Force | null)[] | null | undefined>;
+  force: Several<Force | readonly Force[] | undefined>;
   /** How high the invisible floor lies. @label Floor height */
-  floor: number | null;
+  floor: number;
   /** How high they jump back after a hit, from 0 to 1. */
-  bounce: Percent<0> & Span<0, 1> | null;
+  bounce: Percent<0> & Span<0, 1>;
   /** How much they grip when they slide, from 0 to 1. */
-  friction: Percent<0> & Span<0, 1> | null;
+  friction: Percent<0> & Span<0, 1>;
   /** Puts the objects back to where they started while this is on. */
-  reset?: boolean | null;
+  reset?: boolean;
   /** How far the fall has come, from 0 to 1, forward and backward, instead of running by itself. */
-  progress?: number | null;
+  progress?: number;
   /** How many seconds of falling Progress runs through. */
-  duration: Seconds | null;
+  duration: Seconds;
 };
 
 type Result = {
   /** The objects where they are now. */
-  objects: readonly (Thing | null)[] | null;
+  objects: readonly Thing[];
   /** Where each object is now; an empty object keeps an empty place. */
-  places: Placed | null;
+  places: Placed | undefined;
 };
 
 export default class RigidBodies {
@@ -100,44 +100,40 @@ export default class RigidBodies {
   private button = new Button();
   duration: Seconds = 5;
 
-  private worlds: World[] = [];
+  private world?: World;
 
-  execute(given: readonly Row[]): Result[] {
+  execute(row: Row): Result | undefined {
     const held = this.button.read() || this.button.down;
-    for (let i = given.length; i < this.worlds.length; i++) drop(this.worlds[i]?.state.world ?? null);
-    this.worlds.length = given.length;
-    const results = given.map((row, i) => {
-      const inputs = held ? { ...row, reset: true } : row, old = this.worlds[i];
-      const same = !!old && ports.every(key => {
-        const previous = old.inputs[key], next = inputs[key];
-        if (next === previous) return true;
-        if (key !== "object" && key !== "obstacle" && key !== "force") return false;
-        const a = inputs[key], b = old.inputs[key];
-        return a.length === b.length && a.every((value, i) => value === b[i]);
-      });
-      if (same && old.still) return old.result;
-      const { state, still, told, objects, places, run } = this.simulate(i, inputs, old?.state ?? unborn, old?.inputs, same);
-      const result = { objects, places };
-      this.worlds[i] = { inputs, state, still, told, result, run };
-      return result;
+    const inputs = held ? { ...row, reset: true } : row, old = this.world;
+    const same = !!old && ports.every(key => {
+      const previous = old.inputs[key], next = inputs[key];
+      if (next === previous) return true;
+      if (key !== "object" && key !== "obstacle" && key !== "force") return false;
+      const a = inputs[key], b = old.inputs[key];
+      return a.length === b.length && a.every((value, i) => value === b[i]);
     });
-    if (this.worlds.some(world => world.run)) record(() => write(this.worlds));
-    return results;
+    if (!same || !old.still) {
+      const { state, still, told, objects, places, run } = this.simulate(inputs, old?.state ?? unborn, old?.inputs, same);
+      const result = objects && { objects: objects.filter(item => item !== null), places };
+      this.world = { inputs, state, still, told, result, run };
+    }
+    const { run, result } = this.world!;
+    if (run) record(() => write(run));
+    return result;
   }
 
-  private simulate(index: number, given: Row, state: State, previous: Row | undefined, same: boolean) {
+  private simulate(given: Row, state: State, previous: Row | undefined, same: boolean) {
     const { object, obstacle: obstacles, force: pushes, floor, bounce, friction, reset, progress, duration } = given;
     const seconds = simulated(), named = rowKeys("object");
     if (isFree(object)) {
-      const standing = thingsOf(obstacles), late = onCard(standing), told = !late && floor !== null && standing.some(thing => !!thing);
+      const standing = thingsOf(obstacles), late = onCard(standing), told = !late && standing.some(thing => !!thing);
       drop(state.world);
       open();
       return { ...nothing, state: unborn, still: !late, told: told ? { obstacles: tally(obstacles, gathered(standing)), frame: framed(unmoved(standing), [], floor) } : null };
     }
     const forces = pushes.flat().filter(push => !!push), held = { ...nothing, state: { ...state, named } };
     foreseePushed(forces);
-    if (!object.some(things => !!things) || floor === null || bounce === null || friction === null || obstacles.includes(null)) return held;
-    const [own, solid] = (["object", "obstacle"] as const).map(name => onCard(thingsOf(given[name])) ? filled(previous?.[name]) : given[name]);
+    const [own, solid] = (["object", "obstacle"] as const).map(name => onCard(thingsOf(given[name])) ? available(previous?.[name]) : given[name]);
     if (!own || !solid) return { ...held, objects: unmoved(thingsOf(object)) };
     const list = gathered(thingsOf(own)), walls = gathered(thingsOf(solid));
     const rows = { names: own === object ? named : state.named ?? named, sizes: sizesOf(own) };
@@ -149,8 +145,7 @@ export default class RigidBodies {
     const about = { count: list.count, objects: tally(own, list), obstacles: tally(solid, walls), moving: 0, driven: 0 };
     if (progress !== undefined) {
       drop(state.world);
-      if (progress === null || duration === null) return held;
-      const steps = max(1, round(duration * pace)), ahead: { readonly run: Fallen; readonly fresh?: boolean; readonly share: number; readonly falls?: readonly Fall[] } = recorded instanceof Uint8Array ? { run: recalled(recorded, index), share: 1 }
+      const steps = max(1, round(duration * pace)), ahead: { readonly run: Fallen; readonly fresh?: boolean; readonly share: number; readonly falls?: readonly Fall[] } = recorded instanceof Uint8Array ? { run: recalled(recorded), share: 1 }
         : worked(list, walls, rows, { ...settings, seconds: 1 / pace }, steps, state.falls);
       const { run, fresh, share, falls = [] } = ahead, turns = fresh ? (state.turns ?? 0) + 1 : 0, old = runOf(state.shown), at = reset ? 0 : clamp(progress) * steps;
       if (turns > restless) throw "Something at the inputs keeps moving. Progress needs objects, obstacles and forces that hold still.";
@@ -173,9 +168,9 @@ export default class RigidBodies {
     };
   }
 
-  display({ object, obstacle, force, floor, reset, progress }: Row) {
-    const { outputs, index } = all<RigidBodies>(), told = this.worlds[index]?.told;
-    const picture = outputs[index] && pictured({ object, obstacle, floor, view: this.view }, { objects: outputs[index].objects, told });
+  display({ object = [], obstacle = [], force = [], floor, reset, progress }: Partial<Row>, result?: Result) {
+    const told = this.world?.told;
+    const picture = pictured({ object, obstacle, floor, view: this.view }, { objects: result?.objects, told });
     const rows = (group: Wired, counts: readonly number[] | undefined, noun: string) => group.map((value, i) =>
       readout(value && counts && counts[i] >= 0 ? plural(counts[i], noun) : null, { color: "cable" }).ports({ input: noun + i }));
     const veiled = isFree(object) && isFree(obstacle), ahead = progress !== undefined;

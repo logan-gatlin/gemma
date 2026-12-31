@@ -1,4 +1,4 @@
-import { all, dense, type Handler, type Range, type Several, type Step, type Unit } from "@gemma/core";
+import { type Handler, type Range, type Several, type Step, type Unit } from "@gemma/core";
 import { clamp, plugged, timeline, wrapped } from "@gemma/core/internal.ts";
 import { canvas, field, plate, roundUp, row } from "@gemma/ui";
 
@@ -23,18 +23,18 @@ function frameAt(count: number, time: number | undefined, rate: number, loop: bo
 
 type Row = {
   /** Where to read, in seconds, instead of running by itself. */
-  time?: number | null;
+  time?: number;
   /** The length in frames. */
-  frames: Range<2> & Step<1> | null;
+  frames: Range<2> & Step<1>;
   /** The number of frames in a second. */
-  rate: Range<1> & Unit<"fps"> | null;
+  rate: Range<1> & Unit<"fps">;
 };
 
 type Result = {
   /** The frame at the playhead, starting at zero. */
-  frame: number | null;
+  frame: number;
   /** Progress from 0 at the start of this bar to 1 at its end. */
-  progress: Several<number | null, 1>;
+  progress: Several<number, 1>;
 };
 
 export default class Timeline {
@@ -50,23 +50,21 @@ export default class Timeline {
   frames: Range<2> & Step<1> = defaultFrames;
   rate: Range<1> & Unit<"fps"> = 24;
 
-  execute(given: readonly Row[]): Result[] {
-    const bars = dense(this.bars);
+  execute({ frames, rate, time }: Row): Result | undefined {
+    if (time === undefined && plugged("time")) return;
+    const { bars } = this;
     if (!bars.length) throw "A timeline needs a bar";
     for (const { from, to } of bars) if (!Number.isInteger(from) || !Number.isInteger(to) || from >= to) throw "A bar ends at least one frame after it starts";
-    return given.map(({ frames, rate, time }) => {
-      const frame = frames === null || rate === null || time === null ? null : frameAt(lengthOf(frames), time, rate, this.loop);
-      const limit = within(lengthOf(frames ?? defaultFrames) - 1);
-      const progress = bars.map(bar => {
-        const { from, to } = limit(bar);
-        return frame === null ? null : clamp((frame - from) / (to - from));
-      });
-      return { frame, progress };
+    const count = lengthOf(frames), frame = frameAt(count, time, rate, this.loop), limit = within(count - 1);
+    const progress = bars.map(bar => {
+      const { from, to } = limit(bar);
+      return clamp((frame - from) / (to - from));
     });
+    return { frame, progress };
   }
 
-  display({ frames, rate, time }: Row) {
-    const { outputs, index } = all<Timeline>(), frame = outputs[index]?.frame ?? null;
+  display({ frames, rate, time }: Partial<Row>, output?: Result) {
+    const frame = output?.frame ?? null;
     const { bars: source, loop } = this;
     const count = lengthOf(frames ?? source.reduce((n, bar) => Math.max(n, bar.to + 1), defaultFrames));
     const last = count - 1, list = source.map(within(last));

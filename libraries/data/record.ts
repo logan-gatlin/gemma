@@ -52,14 +52,11 @@ export default class Record {
   };
   fields: Fields = [{ id: 0, name: "Name", text: "" }, { id: 1, name: "Value", text: "" }];
 
-  execute(given: readonly Row[]): Result[] {
-    const fields = typed(this.fields);
-    return given.map(({ values }) => ({
-      record: Object.fromEntries(fields.map(({ title }, i) => [title, values[i] ?? null])),
-    }));
+  execute({ values }: Row): Result {
+    return { record: Object.fromEntries(typed(this.fields).map(({ title }, i) => [title, values[i] ?? null])) };
   }
 
-  display(given: Row) {
+  display(given: Partial<Row>) {
     const { fields } = this, count = fields.length, height = count * pitch + last, values = typed(fields);
     const wired = (i: number) => i < count && plugged(values[i].port);
     const under = (i: number): number => wired(i) ? under(i + 1) : i;
@@ -84,7 +81,7 @@ export default class Record {
         p.show("×", 2, y + 2, gutter - 4, pitch - 4, { color: "quiet", size: 18, onPress: () => ({ fields: fields.toSpliced(i, 1) }) });
         if (!wired(i)) return;
         p.rect(split + 3, y + 3, words - 6, pitch - 6, "glass");
-        const value = given.values[i];
+        const value = given.values?.[i];
         p.show(value, split + 10, y + 8, words - 20, pitch - 16, { align: "end" });
       });
       p.show("+", 2, height - last, gutter - 4, last, { size: 21, onPress: () => ({ fields: roomy([...fields, { id: freeIn(fields), name: "", text: "" }]) }) });

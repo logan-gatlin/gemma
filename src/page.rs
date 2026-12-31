@@ -1178,11 +1178,11 @@ mod tests {
             display() { return field('page'); }
             async execute() {
             write('page:caption', ['import.meta.url', '/usr/bin/env', import.meta.url]);
-            return [{ image: { ...size, data: new Uint8Array(await readFile(watchFile(this.page))) } }]; } }";
+            return { image: { ...size, data: new Uint8Array(await readFile(watchFile(this.page))) } }; } }";
         fs::write(project.join("nodes/dot.ts"), dot).unwrap();
         fs::write(
             project.join("nodes/unused.ts"),
-            "export default class { file = 'private.bin'; static test = 'fields file:address(.bin); in file'; execute([{file}]) { read('page:name'); read(file); return []; } }",
+            "export default class { file = 'private.bin'; static test = 'fields file:address(.bin); in file'; execute({file}) { read('page:name'); read(file); return undefined; } }",
         )
         .unwrap();
         fs::write(project.join("private.bin"), [1, 2, 3]).unwrap();
@@ -1315,13 +1315,14 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("nodes")).unwrap();
         let own = [
-            ("hear", "return [{ value: read('channel:Height') ?? 1 }];"),
-            ("say", "write('channel:Height', 7); return [{ value: 0 }];"),
-            ("count", "return [{ value: ++this.count }];"),
+            ("half", "return { value: 0.5 };"),
+            ("hear", "return { value: read('channel:Height') ?? 1 };"),
+            ("say", "write('channel:Height', 7); return { value: 0 };"),
+            ("count", "return { value: ++this.count };"),
             ("boom", "throw 'Boom';"),
-            ("wait", "return [{ value: read('channel:Late') ?? 2 }];"),
-            ("scroll", "return [{ value: read('page:Scroll') ? 1 : 3 }];"),
-            ("file", "return [{ value: read('floor.txt').length }];"),
+            ("wait", "return { value: read('channel:Late') ?? 2 };"),
+            ("scroll", "return { value: read('page:Scroll') ? 1 : 3 };"),
+            ("file", "return { value: read('floor.txt').length };"),
         ];
         for (kind, work) in own {
             let state = if kind == "count" { "count = 0;" } else { "" };
@@ -1335,7 +1336,7 @@ mod tests {
             export default class {
             static [internal] = { ahead: 'progress' };
             floor = 0; progress = 0; static test = 'fields floor:number progress:number; in floor progress';
-            execute([{ floor }]) { record(() => new Uint8Array([floor])); return []; } }";
+            execute({ floor }) { record(() => new Uint8Array([floor])); return undefined; } }";
         fs::write(home.path().join("nodes/keep.ts"), keep).unwrap();
         let torn = keep.replace("new Uint8Array([floor])", "{ throw 'Torn'; }");
         fs::write(home.path().join("nodes/torn.ts"), torn).unwrap();
@@ -1343,12 +1344,12 @@ mod tests {
         let late = "import { write } from '@gemma/core';
             export default class {
             static test = 'args to:save(channel:)'; constructor(to = 'channel:Late') { this.to = to; }
-            execute() { if (performance.now() >= 100) write(this.to, 0); return []; } }";
+            execute() { if (performance.now() >= 100) write(this.to, 0); return undefined; } }";
         fs::write(home.path().join("nodes/late.ts"), late).unwrap();
         let kept = |kind: &str, floor: &str| json!({"kind": kind, "inputs": {"floor": floor, "progress": "half.value"}});
         let keep = |floor: &str| kept("keep", floor);
         let cards = json!({"nodes": {
-            "half": {"kind": "@gemma/basics#number"},
+            "half": {"kind": "half"},
             "hear": {"kind": "hear"}, "count": {"kind": "count"}, "boom": {"kind": "boom"},
             "heard": keep("hear.value"), "counted": keep("count.value"), "broken": keep("boom.value"),
             "wait": {"kind": "wait"}, "scroll": {"kind": "scroll"}, "file": {"kind": "file"},
@@ -1416,7 +1417,7 @@ mod tests {
                 if (!code.startsWith('fn draw')) throw Error('Missing shader text');
                 if (!shape.meta.icon) throw Error('Missing library icon');
                 if (!shape.prototype.display) throw Error('Missing library display');
-                return [{ image: { width: 1, height: 1, data: new Uint8Array(4) } }];
+                return { image: { width: 1, height: 1, data: new Uint8Array(4) } };
             } }",
         )
         .unwrap();
@@ -1437,14 +1438,14 @@ mod tests {
         let send = "import { write } from '@gemma/core'; export default class {
             static test = 'args to:save(channel:)';
             constructor(to = '') { this.to = to; }
-            execute() { write(this.to, performance.now() < 60000 ? null : 1); return []; } }";
+            execute() { write(this.to, performance.now() < 60000 ? null : 1); return undefined; } }";
         let hear = "import { read } from '@gemma/core'; export default class {
             static test = 'args from:address(channel:); out image:texture';
             constructor(from = '') { this.from = from; }
-            execute() { return [{ image: { width: 1, height: 1, data: new Uint8Array(4).fill(read(this.from) ?? 0) } }]; } }";
+            execute() { return { image: { width: 1, height: 1, data: new Uint8Array(4).fill(read(this.from) ?? 0) } }; } }";
         fs::write(project.join("nodes/send.ts"), send).unwrap();
         let after = "import { write } from '@gemma/core'; export default class { static test = 'in image:texture';
-            execute() { write('channel:a', performance.now() < 60000 ? null : 1); return []; } }";
+            execute() { write('channel:a', performance.now() < 60000 ? null : 1); return undefined; } }";
         fs::write(project.join("nodes/hear.ts"), hear).unwrap();
         fs::write(project.join("nodes/after.ts"), after).unwrap();
         let cards = json!({ "nodes": {
@@ -1485,15 +1486,15 @@ mod tests {
             " quokka at an end`;
             export default class { file = ''; mode = 'open'; later = ''; note = ''; picks = {};
             static test = 'fields file:string mode:string later:string note:string picks:unknown; in file mode; out file:string';
-            execute(rows) {
-                if (performance.now() >= 60000) return [{ file: this.later }];
-                return rows.map(({ file }) => ({ file: code && this.mode === 'open' && this.picks.file === 'take' ? file : '' }));
+            execute({ file }) {
+                if (performance.now() >= 60000) return { file: this.later };
+                return { file: code && this.mode === 'open' && this.picks.file === 'take' ? file : '' };
             } }",
         ];
         fs::write(place("nodes/own.ts"), own.concat()).unwrap();
         fs::write(
             place("nodes/send.ts"),
-            "import { write } from '@gemma/core'; export default class { target = ''; static test = 'fields target:string; in target'; execute([{target}]) { write(target, null); return []; } }",
+            "import { write } from '@gemma/core'; export default class { target = ''; static test = 'fields target:string; in target'; execute({target}) { write(target, null); return undefined; } }",
         )
         .unwrap();
         let shader = format!(

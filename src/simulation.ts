@@ -1,4 +1,4 @@
-import type { Clock, FrameRate, Given, List, Mode, Pictures, Plan, Results, Sample, Samples, Source, Step, Steps, Values } from "./types.ts";
+import type { Clock, FrameRate, Given, Mode, Pictures, Plan, Results, Sample, Samples, Source, Step, Steps, Values } from "./types.ts";
 
 export interface Options {
   readonly seek?: boolean;
@@ -13,7 +13,7 @@ export interface Progress {
 }
 interface Surroundings extends Pick<Pictures, "failedIn" | "isPicture">, Pick<Steps, "evaluate" | "stuckAt" | "resolveValues" | "each">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Given, "troubleOf" | "clocks" | "Retold" | "watch"> {
   away(step: Step): boolean; arrange(steps: readonly Step[], tick: number): readonly Step[]; before(step: Step): readonly string[] | undefined; stale(files?: Sample["files"]): boolean;
-  detached(id: string, maker: string, message: string): boolean; live(): Plan; loading(): boolean; reading(): () => boolean; begin(clock: Clock, scope: string | undefined, ...seen: readonly (Samples | undefined)[]): void; outdated(files?: Sample["files"]): boolean; tidy(sim: object, state: object, waits: boolean): void;
+  detached(id: string, maker: string, message: string): boolean; live(): Plan; waiting(): boolean; loading(): boolean; reading(): () => boolean; begin(clock: Clock, scope: string | undefined, ...seen: readonly (Samples | undefined)[]): void; outdated(files?: Sample["files"]): boolean; tidy(sim: object, state: object, waits: boolean): void;
 }
 
 export default (api: Surroundings) => {
@@ -38,9 +38,9 @@ export default (api: Surroundings) => {
   }
 
   function valueOf(from: Source, samples: Samples, past: Past) {
-    if (from.via && past.intake) return past.intake.get(from) ?? null;
+    if (from.via && past.intake) return past.intake.get(from);
     const { node, port, late } = from;
-    return (late ? past.get(node) : samples.get(node)?.value)?.[port] ?? null;
+    return (late ? past.get(node) : samples.get(node)?.value)?.[port];
   }
 
   function read(step: Step, samples: Samples, past: Past) {
@@ -51,56 +51,21 @@ export default (api: Surroundings) => {
   const keeps = ({ media }: Step) => media.remembers !== false;
 
   function changed(step: Step, samples: Samples, past: Past, tick: number, old: Sample | undefined, exact: boolean) {
+    if (step.inside?.some(child => {
+      const prior = samples.get(child.id);
+      return child.def.local?.edited || !prior?.raw || child.timeout !== prior.timeout || prior.timed && prior.tick !== tick || prior.late || (exact ? outdated(prior.files) : api.stale(prior.files))
+        || child.wires.some(([, from], i) => !sameValue(valueOf(from, samples, past), prior.raw![i]));
+    })) return true;
     const raw = old?.raw, { reads } = step.media, all = old?.refused || !!old?.error || !!old?.timeout;
     if (step.def.local?.edited || !raw || old.late || step.timeout !== old.timeout || old.passing && old.passing.until <= tick) return true;
     if (old.timed && old.tick !== tick || (exact ? outdated(old.files) : old.tick !== tick && api.stale(old.files))) return true;
-    let expanded: Results | undefined;
     for (let i = 0; i < raw.length; i++) {
       const [name, from] = step.wires[i], now = valueOf(from, samples, past);
       if (now === raw[i]) continue;
       if ((all || !reads.idle(step.asks[i])) && !sameValue(now, raw[i])) return true;
-      if (!step.parts.has(name)) continue;
-      if (step.expand?.[name]) {
-        expanded ??= resolveValues(step, read(step, samples, past), old);
-        if ((expanded[name] as List | null)?.length !== (old.inputs?.[name] as List | null)?.length) return true;
-      } else if ((now as List | null)?.length !== (raw[i] as List | null)?.length) return true;
+      if (step.runner.hands.required.has(name) && (now === undefined || raw[i] === undefined || step.unsure.has(name))) return true;
     }
     return false;
-  }
-
-  function events(step: Step, samples: Samples, tick: number, old?: Sample) {
-    if (!step.calm || old?.tick === tick) return;
-    let count = 0, ordered = false, batch = false;
-    let series: { at: number; port: string; rows: readonly Results[] }[] | undefined;
-    for (let i = 0; i < step.wires.length; i++) {
-      const [name, { node, port, late }] = step.wires[i];
-      if (late) continue;
-      const sample = samples.get(node);
-      if (sample?.tick !== tick) continue;
-      if (sample.ordered || sample.events?.batch === port) {
-        if (step.spread.length === 1 && step.parts.has(name)) ordered = true;
-        else if ((sample.value[port] as List | null)?.length) batch = true;
-      } else if (sample.events?.rows.length && Object.hasOwn(sample.events.rows[0], port)) {
-        const { rows } = sample.events;
-        (series ??= []).push({ at: i, port, rows });
-        count = Math.max(count, rows.length);
-      }
-    }
-    if (ordered || batch || count) return { ordered, count, series };
-  }
-
-  function deliver(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, how: Parameters<typeof evaluate>[5], incoming: NonNullable<ReturnType<typeof events>>) {
-    if (incoming.ordered || !incoming.series) return evaluate(step, raw, old, clock, strict, how, incoming.ordered);
-    const rows: Results[] = [];
-    for (let i = 0; i < incoming.count; i++) {
-      const inputs = raw.slice();
-      for (const wire of incoming.series) if (i < wire.rows.length) inputs[wire.at] = wire.rows[i][wire.port];
-      const next = evaluate(step, inputs, old, clock, strict, how);
-      if (typeof next === "function" || next.error || next.late) return next;
-      rows.push(next.value);
-      old = next;
-    }
-    return { ...old!, events: { rows } };
   }
 
   function seen(step: Step, samples: Samples, past: Past, old: Sample): Sample {
@@ -173,7 +138,10 @@ export default (api: Surroundings) => {
       const step = admitted.get(id) ?? plan.get(id);
       if (!step || seen.has(id)) return;
       seen.add(id);
-      for (const [, wire] of step.wires) if (!wire.late) visit(wire.node);
+      if (step.host) return visit(step.host.id);
+      for (const owner of step.inside ? [step, ...step.inside] : [step]) {
+        for (const [, wire] of owner.wires) if (!wire.late) visit(wire.node);
+      }
       order.push(step);
     }
     for (const id of plan.keys()) visit(id);
@@ -185,16 +153,18 @@ export default (api: Surroundings) => {
     const ready = new Map<string, number>(), groups: Step[][] = [];
     for (const step of steps) {
       let stage = 0;
-      for (const [, { node, late }] of step.wires) if (!late) stage = Math.max(stage, ready.get(node) ?? 0);
+      for (const owner of step.inside ? [step, ...step.inside] : [step])
+        for (const [, { node, late }] of owner.wires) if (!late) stage = Math.max(stage, ready.get(node) ?? 0);
       for (const id of api.before(step) ?? []) stage = Math.max(stage, ready.get(id) ?? 0);
       const waits = step.def.background;
       (groups[stage * 2 + Number(!!waits)] ??= []).push(step);
       ready.set(step.id, stage + Number(!!waits));
+      for (const child of step.inside ?? []) ready.set(child.id, stage + Number(!!waits));
     }
     return groups.filter(Boolean);
   }
 
-  const stays = (step: Step) => !!step.def.local?.memory || step.def.saves || step.def.background;
+  const stays = (step: Step) => !!step.def.local?.memory || step.def.saves || step.def.background || step.inside?.some(child => child.def.local?.memory || child.def.saves || child.def.background);
 
   const prepared = new WeakMap<readonly Step[], ReturnType<typeof batches>>();
   function* runTick(steps: readonly Step[], state: State, from: Samples, strict: boolean, hold: boolean, exact: boolean, plan: Plan | undefined, preview?: "look" | "edit", admitted?: Plan, scope?: string, play?: Options["play"]) {
@@ -204,7 +174,7 @@ export default (api: Surroundings) => {
     const order = api.arrange(steps, clock.tick);
     let groups = prepared.get(order);
     if (!groups) prepared.set(order, groups = batches(order));
-    let resume = held?.id, delivering = !!held;
+    let resume = held?.id;
     state.held = undefined;
     let skipped: Set<string> | undefined = held && state.retry ? new Set(state.retry) : undefined;
     const skip = (id: string) => { (skipped ??= new Set()).add(id); };
@@ -233,14 +203,12 @@ export default (api: Surroundings) => {
         }
         const reason = attempt(step, samples, late, old, exact && !plan, () => {
           const ahead = !preview && previews && (!step.def.background || !keeps(step)) && (!keeps(step) || old === from.get(id)) ? previews.get(id) : undefined;
-          const incoming = delivering && !preview && !finish && events(step, samples, clock.tick, old);
-          const value = finish ? finish() : incoming ? deliver(step, read(step, samples, late), old, clock, strict, how, incoming)
-            : still(step, old) ?? still(step, ahead) ?? evaluate(step, read(step, samples, late), preview ? committed : old, clock, strict, how);
+          const value = finish ? finish() : still(step, old) ?? still(step, ahead) ?? evaluate(step, read(step, samples, late), preview ? committed : old, clock, strict,
+            step.inside ? { ...how, calls: { clock, edited, read: child => read(child, samples, late), samples, changed: state.changed, finish: new Map() } } : how);
           if (typeof value === "function") {
             (later ??= new Map()).set(step, value);
           } else if (value) {
             samples.set(id, value);
-            if (value.events) delivering = true;
           } else skip(id);
         });
         if (state.changed && samples.get(id) !== committed) state.changed.add(id);
@@ -257,7 +225,6 @@ export default (api: Surroundings) => {
     state.retry = skipped;
   }
 
-  const deepOf = ({ spread }: Step, name: string) => spread.filter(ports => ports.includes(name)).length;
 
   return class Simulation {
     static tickAt = tickAt;
@@ -279,8 +246,9 @@ export default (api: Surroundings) => {
       this.plan = plan;
       this.compiled = !!rate;
       this.rate = rate ?? prior?.rate;
-      this.steps = [...plan.values()];
-      this.loops = this.steps.filter(({ held }) => held.length).map(({ id }) => id);
+      const all = [...plan.values()];
+      this.steps = all.some(step => step.host) ? scheduled(plan, plan) : all;
+      this.loops = all.filter(({ held }) => held.length).map(({ id }) => id);
       this.state = initialState(hz);
       if (prior) this.reuse(prior);
     }
@@ -299,10 +267,10 @@ export default (api: Surroundings) => {
       state.retry = prior.state.retry;
       state.edited = true;
       const previews: Samples = state.previews = new Map();
-      for (const step of this.steps) {
+      for (const step of this.plan.values()) {
         const old = prior.plan.get(step.id), cache = prior.state.samples.get(step.id), preview = shown.get(step.id);
         if (!old || step.def.local !== old.def.local || step.entry.owner !== old.entry.owner) continue;
-        if (old.signature === step.signature && (old === step || old.media.reads.fits(old.values, step.values))) {
+        if (!step.inside && !step.host && old.signature === step.signature && (old === step || old.media.reads.fits(old.values, step.values))) {
           const kept = (sample: Sample) => old === step ? sample : refreshed(step, sample);
           if (preview) previews.set(step.id, kept(preview));
           if (cache) state.samples.set(step.id, kept(cache));
@@ -319,7 +287,7 @@ export default (api: Surroundings) => {
         });
         if (preview?.inputs && old.def.create === step.def.create) {
           const inputs = Object.fromEntries(Object.entries(preview.inputs).map(([name, value]) =>
-            [name, sameValue(old.shapes[name], step.shapes[name]) && deepOf(old, name) === deepOf(step, name) ? value : null]));
+            [name, sameValue(old.shapes[name], step.shapes[name]) ? value : undefined]));
           previews.set(step.id, { ...goesOn ? carried(preview) : empty, inputs });
         }
         if (cache && goesOn) state.samples.set(step.id, carried(cache));
@@ -339,11 +307,17 @@ export default (api: Surroundings) => {
       if (!requested) return this.steps;
       const needed = new Set([...requested, ...this.loops]), steps: Step[] = [];
       for (const step of this.steps.toReversed()) {
-        if (!(keeps(step) || beside(step, this.compiled) || step.sink || needed.has(step.id))) continue;
+        const members = step.inside ? [step, ...step.inside] : [step];
+        if (!members.some(node => keeps(node) || beside(node, this.compiled) || node.sink || needed.has(node.id))) continue;
         steps.push(step);
-        for (const [, from] of step.wires) needed.add(from.node);
+        for (const node of members) for (const [, from] of node.wires) needed.add(from.node);
       }
       return steps.reverse();
+    }
+
+    visible(ids: readonly string[]) {
+      const steps = this.demand(ids);
+      return this.plan.size === this.steps.length ? steps : steps.flatMap(step => step.inside ? [step, ...step.inside] : [step]);
     }
 
     owes(steps: readonly Step[]) {
@@ -396,10 +370,11 @@ export default (api: Surroundings) => {
       try {
         run(steps, { ...state, samples }, true, step => {
           const { id } = step, real = state.samples.get(id), { media } = this.plan.get(id)!;
-          if (cut || !real || media.holds || real.events || real.ordered || real.files?.size || real.fault) return;
+          if (cut || !real || media.holds || real.files?.size || real.fault) return;
           const raw = read(step, samples, state.late);
           if (!real.timed && raw.every((value, i) => sameValue(value, real.raw?.[i]))) return;
-          const sample = evaluate(step, raw, previous?.get(id), clock, true, { exact: true, ticking: true });
+          const calls = step.inside && { clock, read: (child: Step) => read(child, samples, state.late), samples, finish: new Map() };
+          const sample = evaluate(step, raw, previous?.get(id), clock, true, { exact: true, ticking: true, calls });
           if (!sample || typeof sample === "function") return;
           if (sample.route !== real.route) cut = true;
           for (const [port, value] of Object.entries(real.value)) {
@@ -435,6 +410,7 @@ export default (api: Surroundings) => {
           state.late = intake ? Object.assign(new Map(state.next), { intake }) : state.next;
         }
         yield* runTick(admitted?.size ? scheduled(this.plan, admitted) : this.steps, state, base.samples, strict, hold, exact, this.compiled ? undefined : document, undefined, admitted, scope, play);
+        if ((exact || mode === "rehearsal") && api.waiting()) yield scope === undefined ? undefined : { plan: this.plan, state };
         if (state.held) {
           if (api.loading()) {
             const reading = api.reading();

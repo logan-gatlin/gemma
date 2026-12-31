@@ -8,11 +8,9 @@ const states: Record<string, { message: string; connected: boolean; arrived: str
 };
 
 export default class extends Websocket {
-  execute(given: Parameters<Websocket["execute"]>[0]) {
-    return given.map(({ address, message: said }, i) => {
-      const to = address ?? "", { message, connected, arrived, until, lost = null, odd = null } = states[to];
-      this.sockets[i] = { to, message, connected, until, lost, odd, said: typeof said === "string" ? said : null };
-      return { message, connected, arrived };
-    });
+  execute({ address, message: said }: Parameters<Websocket["execute"]>[0]) {
+    const to = address, { message, connected, arrived, until, lost = null, odd = null } = states[to];
+    this.socket = { to, message, connected, until, lost, odd, said: typeof said === "string" ? said : null };
+    return { message, connected, arrived };
   }
 }

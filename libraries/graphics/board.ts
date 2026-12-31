@@ -9,14 +9,14 @@ export const scaleHeight = 25;
 
 interface Ruled extends Size { readonly square: number; readonly shown?: number }
 export const view = ({ square, shown = square, ...size }: Ruled) => gp.view(size, pitch / shown);
-export function around(box: Vector4 | null, size: Size, rim: number) {
+export function around(box: Vector4 | null | undefined, size: Size, rim: number) {
   if (!box) return view({ ...size, square: 100 });
   const [left, bottom, right, top] = box;
   return gp.fit([right - left, top - bottom], size, rim, [(left + right) / 2, (bottom + top) / 2]);
 }
 
 export const limits = ({ width, height }: Size, square: number) => [width, height].map(room => Math.floor(room / pitch - 1) / 2 * square);
-function reaches(size: Size, box: Vector4 | null) {
+function reaches(size: Size, box: Vector4 | null | undefined) {
   const rooms = limits(size, 1);
   const need = (reach: (low: number, high: number) => number) => box && Math.max(...rooms.map((room, i) => reach(box[i], box[i + 2]) / room)) || 0;
   const near = need((low, high) => Math.abs(clamp(0, low, high))), whole = need((low, high) => Math.max(-low, high));
@@ -29,7 +29,7 @@ export function scaleFor(chosen: number, least = smallest, most = biggest) {
   const square = steady(fresh, old => old >= fresh && old <= high);
   return { square, shown: travel("square", square), least: low, most: high };
 }
-export function fitBoard(size: Size, box: Vector4 | null, chosen: number | null) {
+export function fitBoard(size: Size, box: Vector4 | null | undefined, chosen: number | null) {
   const { near, whole } = reaches(size, box);
   return { ...size, ...scaleFor(chosen ?? Math.max(100, whole), near) };
 }
@@ -95,7 +95,7 @@ export function clip(points: readonly Vector2[], { width, height }: Size, closed
   return lines.filter(line => line.length > 1);
 }
 
-export function outline({ draw }: Surface, path: Path | null, { matrix }: Pick<View, "matrix">, size: Size, color: string, { trace = false }: { readonly trace?: boolean } = {}) {
+export function outline({ draw }: Surface, path: Path | null | undefined, { matrix }: Pick<View, "matrix">, size: Size, color: string, { trace = false }: { readonly trace?: boolean } = {}) {
   if (!path?.contours.length) return;
   const shown = mapped(path, matrix), knots = shown.contours.flatMap(contour => contour.knots);
   const fill = { fill: gp.blend(color, "#000000", 0.2) + "2e", nonzero: true };

@@ -58,10 +58,10 @@ export default class Table {
   protected top = 0;
   protected left = 0;
 
-  execute(): Result[] {
+  execute(): Result {
     const { table } = this;
     if (!table.names.length) throw "A table needs a name for a column";
-    return [{ data: recordsOf(table.names, table.rows, columnsIn(table).map(({ kind }) => kind)) }];
+    return { data: recordsOf(table.names, table.rows, columnsIn(table).map(({ kind }) => kind)) };
   }
 
   display() {

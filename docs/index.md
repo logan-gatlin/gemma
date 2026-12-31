@@ -16,7 +16,8 @@ This book has four chapters which can be read in any order.
 
 - [Properties](properties.md) Fields, the constructor, and the name and appearance of a node.
 - [I/O](io.md) Ports, cables, files, channels, and devices.
-- [Execute](execute.md) Input records, output lists, and instance state.
+- [Execute](execute.md) Input values, results, and instance state.
+- [Slots](slots.md) Run another node and place its card on your own.
 - [Time](time.md) Clocks, feedback loops, playback, film export, and async work.
 - [Exceptions](exceptions.md) Thrown exceptions, error messages, and their effects.
 

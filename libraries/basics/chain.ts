@@ -1,26 +1,23 @@
 import type { Kind, Several } from "@gemma/core";
-import { isList, itemOf, lengthOf, received, typeOf } from "@gemma/core/internal.ts";
+import { isList, itemOf, received, typeOf } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
 import { chip, chipWidth, jackets } from "./lists.ts";
 
-type List<T> = readonly (T | null)[];
+type List<T> = readonly T[];
 type Row<T> = {
   /** A list to join on, in order from the top. */
-  list: Several<List<T> | List<List<T>> | null>;
+  list: Several<List<T> | List<List<T>> | undefined>;
 };
 type Result<T> = {
   /** The items of all lists in one list. */
-  chain: List<T> | null;
+  chain: List<T>;
 };
 
 const width = 212, pitch = 47, strip = 46;
 const flat = (shape?: Kind) => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
-const reach = (shape?: Kind) => isList(itemOf(shape)) ? undefined : lengthOf(shape);
 const rows = (): readonly (Kind | undefined)[] => Object.values(typeOf("list") ?? {});
-function laid<T>(list: List<T | List<T>> | null | undefined, shape?: Kind): List<T> | null {
-  const size = reach(shape);
-  if (!list) return size === undefined ? null : Array<null>(size).fill(null);
-  return isList(itemOf(shape)) ? list.flatMap<T | null>(items => items ?? []) : list as List<T>;
+function laid<T>(list: List<T> | List<List<T>>, shape?: Kind): List<T> {
+  return isList(itemOf(shape)) ? (list as List<List<T>>).flat() as List<T> : list as List<T>;
 }
 
 function wagon(p: Pen, list: readonly unknown[], kind: Kind, i: number, x: number, y: number, room: number, wide: number, count: boolean) {
@@ -49,24 +46,18 @@ export default class Chain<T> {
     </svg>`,
   };
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    const types = rows();
-    return given.map(({ list }) => {
-      const chain: (T | null)[] = [];
-      let found = false;
-      for (const [i, items] of list.entries()) {
-        const values = laid(items, types[i]);
-        if (!values) continue;
-        for (const value of values) chain.push(value);
-        found = true;
-      }
-      return { chain: found ? received("chain", chain) : null };
+  execute({ list }: Row<T>): Result<T> | undefined {
+    const types = rows(), chain: T[] = [];
+    if (!list.some(items => items !== undefined)) return;
+    list.forEach((items, i) => {
+      if (items) for (const value of laid(items, types[i])) chain.push(value);
     });
+    return { chain: received("chain", chain) };
   }
 
-  display({ list }: Row<T>) {
+  display({ list = [] }: Partial<Row<T>>) {
     const types = rows(), inputs = list.map((items, i) => {
-      const values = laid(items, types[i]), kind = flat(types[i]);
+      const values = items && laid(items, types[i]), kind = flat(types[i]);
       return { values, kind, i, wide: chipWidth(kind, values?.[0]) };
     });
     const height = Math.max(1, inputs.length) * pitch + strip, end = height - strip / 2;

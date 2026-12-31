@@ -1,4 +1,4 @@
-import { all, toScreen, type Picture, type Vector2, type Range } from "@gemma/core";
+import { toScreen, type Picture, type Vector2, type Range } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { lab } from "./matrices.ts";
@@ -44,13 +44,11 @@ function framing(image: Picture, place: Vector2, zoom: string) {
   return { by, point, start, counts };
 }
 
-const readings = new WeakMap<Loupe, string[]>();
-
 type Row = {
   /** The picture to inspect. */
-  image: Picture | null;
+  image: Picture;
   /** Another picture of the same size, on the left of the line. */
-  other?: Picture | null;
+  other?: Picture;
 };
 
 export default class Loupe {
@@ -68,26 +66,22 @@ export default class Loupe {
   clipped = false;
   safe = false;
 
-  execute(given: readonly Row[]) {
+  private sample?: string;
+
+  execute({ image, other }: Row) {
     foreseePass(() => [code, probe]);
-    const samples: string[] = [];
-    readings.set(this, samples);
-    return given.map(({ image, other }, i) => {
-      if (image && other && !alike(image, other)) throw `The pictures must be the same size. They are ${extent(image)} and ${extent(other)}`;
-      if (image) {
-        const { point } = framing(image, this.place, this.zoom);
-        samples[i] = reading(other && Math.round(width * this.split) > width / 2 ? other : image, point);
-      }
-      return {};
-    });
+    this.sample = undefined;
+    if (other && !alike(image, other)) throw `The pictures must be the same size. They are ${extent(image)} and ${extent(other)}`;
+    const { point } = framing(image, this.place, this.zoom);
+    this.sample = reading(other && Math.round(width * this.split) > width / 2 ? other : image, point);
   }
 
-  display({ image, other }: Row) {
+  display({ image, other }: Partial<Row>) {
     const { zoom, place, split, clipped, safe } = this;
     const frame = image && (!other || alike(image, other)) && framing(image, place, zoom);
     const line = other ? Math.round(width * split) : 0;
     const view = image && frame && pass(code, { image, other: other ?? image, start: frame.start, zoom: frame.by, line, clipped, size: [width, height] })?.image;
-    const sample = image && frame && readings.get(this)?.[all<Loupe>().index];
+    const sample = image && frame && this.sample;
     const picture = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       if (!view || !image || !frame) return;

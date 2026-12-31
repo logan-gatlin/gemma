@@ -17,29 +17,29 @@ const PAINT: &str =
     execute() {
     const data = new Float16Array(18 * 16 * 4).fill(1);
     for (let i = 0; i < 288; i++) data[4 * i] = performance.now() % 256 / 255, data[4 * i + 1] = 4.5;
-    return [{ image: { width: 18, height: 16, data } }];
+    return { image: { width: 18, height: 16, data } };
 }
 }";
 const DRAWN: &str = "import { pass } from 'ROOT/libraries/graphics/index.ts';
 export default class {
         static test = 'out image:texture';
-        execute() { return [pass(`fn draw(at: vec2f) -> vec4f {
+        execute() { return pass(`fn draw(at: vec2f) -> vec4f {
         return select(vec4f(0.5, 0, 0, 0.5), vec4f(0, 0.2159, 1, 1), at.x > 8.0);
-    }`, { size: [16, 16] })]; }
+    }`, { size: [16, 16] }); }
     }";
 const LAID: &str = "export default class {
     static test = 'out image:texture';
     execute() {
     const data = new Uint8Array(16 * 16 * 4);
     for (let i = 0; i < 256; i++) data.set(i % 16 < 8 ? [255, 0, 0, 128] : [0, 128, 255, 255], 4 * i);
-    return [{ image: { width: 16, height: 16, data } }];
+    return { image: { width: 16, height: 16, data } };
 }
 }";
 const REST: &str = "export default class {
     static test = 'out sound:sound data:unknown';
-    execute() { return [{
+    execute() { return {
     sound: { rate: 48000, samples: new Float32Array(2 * Math.round(48000 * delta())).fill(0.5) },
-    data: [{ name: 'a, b', size: 1 }, { size: 2.5, place: [1, 2] }] }]; }
+    data: [{ name: 'a, b', size: 1 }, { size: 2.5, place: [1, 2] }] }; }
 }";
 const TAKE: &str = "import { internal, saver } from '@gemma/core/internal.ts';
 export default class {
@@ -49,12 +49,12 @@ export default class {
     end = 9;
     hush = 9;
     static test = 'fields file:string start:number end:number hush:number; in file start end hush';
-    execute([{ file, start, end, hush }]) {
-    const take = saver(0), now = performance.now() / 1000, on = now >= start && now < end, going = take.file !== null;
+    execute({ file, start, end, hush }) {
+    const take = saver(), now = performance.now() / 1000, on = now >= start && now < end, going = take.file !== null;
     if (on && !going) take.start(file, undefined, true);
     if (on || going) take.sound(now >= hush ? null : { rate: 48000,
         samples: new Float32Array(2 * Math.round(48000 * delta())).fill((1 + Math.floor(now) % 3) / 4) });
-    if (going && !on) take.finish(); return [{}]; }
+    if (going && !on) take.finish(); return {}; }
 }";
 
 struct Desk {
@@ -101,10 +101,9 @@ impl Desk {
             "import Save from {path:?};
             export default class extends Save {{
                 button = false;
-                execute(rows) {{
-                    if (this.button) this.pressed.add(0);
-                    else this.pressed.delete(0);
-                    return super.execute(rows);
+                execute(row) {{
+                    this.pressed = this.button;
+                    return super.execute(row);
                 }}
             }}"
         );
@@ -165,7 +164,10 @@ impl Desk {
 
     fn saved(&mut self) -> Value {
         self.live.refresh_at(&["save".into()], self.time).unwrap();
-        self.live.results()["save"]["savedFile"][0].clone()
+        self.live.results()["save"]
+            .get("savedFile")
+            .cloned()
+            .unwrap_or_default()
     }
 
     fn arrives(&mut self, name: &str) {
@@ -415,7 +417,7 @@ fn closing_saves_the_first_picture_and_lets_its_maker_finish_writing() {
             async *execute() {
             try {
                 write('log', '[');
-                yield [{ image: { width: 18, height: 16, data: new Uint8Array(18 * 16 * 4) } }];
+                yield { image: { width: 18, height: 16, data: new Uint8Array(18 * 16 * 4) } };
             } finally {
                 while (!existsSync('go')) await Bun.sleep(1);
                 write('log?append', ']');
@@ -599,7 +601,7 @@ fn film(graph: Value, fps: u32, run: impl FnOnce(&mut CompiledGraph)) -> tempfil
         export default class {
             static test = '';
             async *execute() {
-            try { for (;;) { write('ticks?append', String(performance.now() / 250)); yield [{}]; } }
+            try { for (;;) { write('ticks?append', String(performance.now() / 250)); yield {}; } }
             finally { write('ticks?append', '!'); throw 'late trouble'; }
         }
         }";
@@ -722,67 +724,13 @@ fn a_picture_and_a_table_need_no_playing_project() {
 }
 
 #[test]
-fn a_file_ends_with_the_item_that_writes_it() {
-    const WRITER: &str = "import { internal, saver } from '@gemma/core/internal.ts';
-        export default class {
-        static [internal] = { saves: true };
-        static test = 'in name:string; out name:string';
-        execute(rows) {
-            performance.now();
-            return rows.map(({ name }, i) => {
-                const take = saver(i);
-                if (!take.name) take.start(name + '.txt');
-                take.text('.');
-                return { name: take.name };
-            });
-        }
-    }";
-    const NAMES: &str = "export default class {
-        count = 2;
-        static test = 'fields count:number; in count; out names:string[]';
-        execute(rows) { return rows.map(({ count }) => ({ names: ['a', 'b'].slice(0, count) })); }
-    }";
-    let folder = tempfile::tempdir_in("target").unwrap();
-    let prelude = include_str!("../src/prelude.ts");
-    let budget = Some(Duration::from_secs(5));
-    let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
-    engine.fixture("writer", WRITER).unwrap();
-    engine.fixture("names", NAMES).unwrap();
-    let graph = |count: u32| -> Graph {
-        let graph = json!({"nodes":{
-            "names":{"kind":"names","values":{"count":count}},
-            "writer":{"kind":"writer","inputs":{"name":"names.names"}}
-        }});
-        serde_json::from_value(graph).unwrap()
-    };
-    let mut live = engine.live(&graph(2)).unwrap();
-    live.perform(true).unwrap();
-    for (count, there) in [
-        (1, vec!["b.txt"]),
-        (2, vec!["b.txt"]),
-        (1, vec!["b 2.txt", "b.txt"]),
-    ] {
-        live.step().unwrap();
-        live.update(&graph(count)).unwrap();
-        until(|| {
-            live.step().unwrap();
-            let mut files = files(folder.path());
-            files.retain(|file| file.ends_with(".txt"));
-            (files == there).then_some(()).ok_or(files)
-        });
-    }
-    live.perform(false).unwrap();
-    assert!(folder.path().join("a.txt").is_file());
-}
-
-#[test]
 fn a_run_that_the_card_keeps_waiting_records_nothing() {
     const WRITER: &str = "import { internal, saver } from '@gemma/core/internal.ts';
         export default class {
         static [internal] = { saves: true };
         static test = '';
         execute() {
-        const take = saver(0), { card } = globalThis[Symbol.for('gemma.media')], tick = Math.round(performance.now() / 100);
+        const take = saver(), { card } = globalThis[Symbol.for('gemma.media')], tick = Math.round(performance.now() / 100);
         if (tick === 0) take.start('a.txt');
         else if (tick < 4) {
             take.start('b.txt');
@@ -791,7 +739,7 @@ fn a_run_that_the_card_keeps_waiting_records_nothing() {
         }
         if (tick < 5) take.text(String(tick));
         if (tick === 4) take.finish();
-        return [{}];
+        return {};
     }
     }";
     let folder = tempfile::tempdir_in("target").unwrap();
@@ -824,20 +772,20 @@ fn a_step_that_was_not_made_writes_nothing() {
         static [internal] = { saves: true };
         static test = 'out n:number';
         execute() {
-        const take = saver(0), tick = Math.round(performance.now() / 100);
+        const take = saver(), tick = Math.round(performance.now() / 100);
         take.start('a' + tick + '.txt');
         take.text(String(tick));
         take.finish();
-        return [{ n: tick }];
+        return { n: tick };
     }
     }";
     const SHY: &str = "let tries = 0;
         export default class {
         static test = 'in n:number; out n:number';
-        execute([{ n }]) {
+        execute({ n }) {
         const { card } = globalThis[Symbol.for('gemma.media')];
         if (n === 0 && tries++ < 2) throw card.trouble('late');
-        return [{ n }];
+        return { n };
     }
     }";
     let folder = tempfile::tempdir_in("target").unwrap();

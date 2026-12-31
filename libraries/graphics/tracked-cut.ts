@@ -32,7 +32,7 @@ export function covered(seen: readonly Seen[], { width, height }: Size) {
   return shaded(code, {
     cuts: cuts.length ? fromRecord(texture(), { width: side, height: side * cuts.length, data }) : null, size: [width, height],
     left: seen.map(({ left }) => left), middles: cuts.map(({ box: { x, y } }) => [x, y]), ways: cuts.map(({ box: { size, turn = 0 } }) => [Math.cos(turn) / size, Math.sin(turn) / size]),
-  }, format)?.image ?? null;
+  }, format).image;
 }
 
 export const foreseen = () => foreseePass(() => [code], format);

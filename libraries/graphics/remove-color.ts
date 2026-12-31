@@ -1,5 +1,5 @@
-import { all, gp, rgba, type Color, type Numbers, type Handler, type Vector3, type Picture, type Percent } from "@gemma/core";
-import { controlDrag, clamp, filled, light } from "@gemma/core/internal.ts";
+import { gp, rgba, type Color, type Numbers, type Handler, type Vector3, type Picture, type Percent } from "@gemma/core";
+import { controlDrag, clamp, light } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row } from "@gemma/ui";
 import { gripLook } from "./board.ts";
 import { sampled } from "./monitor.ts";
@@ -97,20 +97,20 @@ function sorted(seen: NonNullable<ReturnType<typeof sampled>>, key: Color) {
 
 type Row = {
   /** The picture to take the color out of. */
-  image: Picture | null;
+  image: Picture;
   /** The color that becomes clear. */
-  color: Color | null;
+  color: Color;
   /** How different a color may be and still vanish, from 0 to 1. */
-  tolerance: Percent | null;
+  tolerance: Percent;
   /** How gradual the change is from vanished to kept, from 0 to 1. */
-  softness: Percent<0> | null;
+  softness: Percent<0>;
 };
 
 type Result = {
   /** The picture without that color. */
-  image: Picture | null;
+  image: Picture;
   /** White where the picture stays, black where it vanished. */
-  mask: Picture | null;
+  mask: Picture;
 };
 
 export default class RemoveColor {
@@ -127,18 +127,14 @@ export default class RemoveColor {
   tolerance: Percent = 0.25;
   softness: Percent<0> = 0.45;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(row => {
-      foresee(() => [code]);
-      if (!filled(row)) return { image: null, mask: null };
-      const { image, color: value, tolerance, softness } = row, { width, height } = image, { key, order, full, lean, tinted } = traits(value);
-      return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
-        buffers: [Float32Array.of(...key, tolerance, ...order, max(hard, softness), lean, full, tinted, 0)] });
-    });
+  execute(row: Row): Result {
+    foresee(() => [code]);
+    const { image, color: value, tolerance, softness } = row, { width, height } = image, { key, order, full, lean, tinted } = traits(value);
+    return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
+      buffers: [Float32Array.of(...key, tolerance, ...order, max(hard, softness), lean, full, tinted, 0)] });
   }
 
-  display({ image, color, tolerance, softness }: Row) {
-    const { outputs, index } = all<RemoveColor>(), result = outputs[index];
+  display({ image, color, tolerance, softness }: Partial<Row>, result?: Result) {
     const seen = image && sampled(image), heaps = seen && color && sorted(seen, color);
     const picture = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
@@ -162,7 +158,7 @@ export default class RemoveColor {
       heaps?.forEach(({ level, color }, i) => {
         if (level) p.rect(x(i / bars), foot - level * room.h, room.w / bars + 0.3, level * room.h, color);
       });
-      if (tolerance === null || softness === null) return;
+      if (tolerance === undefined || softness === undefined) return;
       const end = tolerance + max(hard, softness), cut = clamp(end), top = foot - room.h * clamp((cut - tolerance) / (end - tolerance));
       const line = `M${x(0)} ${foot}H${x(tolerance)}L${x(cut)} ${top}${end < 1 ? `H${x(1)}` : ""}`;
       p.path(line + `V${room.y}H${x(0)}Z`, { fill: "#0b1013a0" });

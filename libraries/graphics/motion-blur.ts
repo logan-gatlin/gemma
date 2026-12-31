@@ -1,5 +1,5 @@
-import { all, gp, type Vector2, type Picture, type Unit, type Pixels } from "@gemma/core";
-import { filled, vectors, plugged } from "@gemma/core/internal.ts";
+import { gp, type Vector2, type Picture, type Unit, type Pixels } from "@gemma/core";
+import { vectors, plugged } from "@gemma/core/internal.ts";
 import { field, moved, plate, readout } from "@gemma/ui";
 import { isPicture, later } from "./pass.ts";
 import { grip, guide, lever, middle, preview } from "./ring.ts";
@@ -13,16 +13,16 @@ const line = smearer("input motion: vec2f;\nfn moved(at: vec2f, t: f32) -> vec2f
 
 type Row = {
   /** The picture to smear. */
-  image: Picture | null;
+  image: Picture;
   /** How far and which way it smears, in pixels, or a motion map for every pixel. */
-  motion: readonly [Pixels, Pixels] | Picture | null;
+  motion: readonly [Pixels, Pixels] | Picture;
   /** How much of the motion counts, where 1 is all of it. */
-  amount: Unit<"%"> | null;
+  amount: Unit<"%">;
 };
 
 type Result = {
   /** The smeared picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class MotionBlur {
@@ -38,23 +38,20 @@ export default class MotionBlur {
   motion: readonly [Pixels, Pixels] | Picture = [120, 0];
   amount: Unit<"%"> = 1;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map((row: Row) => {
-      if (!filled(row)) return { image: null };
-      const { image, motion, amount } = row;
-      if ("width" in motion) {
-        return { image: !amount ? image : later(image, [motion], () => {
-          const [across, down] = reachOf(motion, image, [amount, amount]), by = measured(motion) ? 1 : full;
-          return stream(image, pushOf(motion), [by * across, -by * down]);
-        }) };
-      }
-      const [x, y] = motion.map(n => n * amount);
-      return { image: line(image, hypot(x, y), { motion: [x, -y] }) };
-    });
+  execute(row: Row): Result {
+    const { image, motion, amount } = row;
+    if ("width" in motion) {
+      return { image: !amount ? image : later(image, [motion], () => {
+        const [across, down] = reachOf(motion, image, [amount, amount]), by = measured(motion) ? 1 : full;
+        return stream(image, pushOf(motion), [by * across, -by * down]);
+      }) };
+    }
+    const [x, y] = motion.map(n => n * amount);
+    return { image: line(image, hypot(x, y), { motion: [x, -y] }) };
   }
 
-  display({ motion }: Row) {
-    const { outputs, index } = all<MotionBlur>(), { image } = outputs[index] ?? {};
+  display({ motion }: Partial<Row>, result?: Result) {
+    const { image } = result ?? {};
     const face = preview(image, p => {
       if (!image || !motion || isPicture(motion)) return;
       const scale = lever(image), length = hypot(...motion), long = scale.arm(length);

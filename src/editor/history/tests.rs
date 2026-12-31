@@ -539,7 +539,7 @@ export default class Gain {
     amount = 2
     bias = 3
     display() { return plate(field("amount"), field("scale"), field("bias")) }
-    execute(given) { return given.map(({ amount }) => ({ result: this.scale * amount + this.bias })) }
+    execute({ amount }) { return { result: this.scale * amount + this.bias }; }
 }"#,
     );
     desk.until(|desk| desk.kind("gain").is_some()).await;
@@ -690,7 +690,7 @@ async fn a_step_fits_the_code_that_the_nodes_have_now() {
                 {first} = 1;
                 kept = 1;
                 static test = 'fields {first}:number kept:number; in {first} kept; out {output}:number';
-                execute() {{ return [{{ {output}: 1 }}]; }}
+                execute() {{ return {{ {output}: 1 }}; }}
             }}"
         )
     };
@@ -872,7 +872,7 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
         static meta = { name: "Page" };
         static test = 'args file:address(.txt); out file:string';
         constructor(file = "") { this.file = file; }
-        execute() { return [{ file: this.file }]; }
+        execute() { return { file: this.file }; }
     }"#;
     desk.write("page.js", source);
     desk.until(|desk| desk.kind("page").is_some()).await;

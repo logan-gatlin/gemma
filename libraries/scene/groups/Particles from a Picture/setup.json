@@ -18,7 +18,7 @@
       "name": "Particles from a Picture",
       "inputs": { "Image": null },
       "outputs": { "Places": "particles.places" },
-      "ends": [[-480, 120], [3240, 300]],
+      "ends": [[-480, 120], [3910, 300]],
       "nodes": {
         "resize": {
           "kind": "@gemma/graphics#resize",
@@ -36,20 +36,11 @@
           "at": [960, 200],
           "inputs": { "image": "resize.image", "places": "grid.places" }
         },
-        "bright": {
-          "kind": "@gemma/math#compare",
-          "at": [1520, 520],
-          "values": { "op": ">", "b": 0.5 },
-          "inputs": { "a": "sample.brightness" }
-        },
-        "keep": {
-          "kind": "@gemma/basics#filter",
-          "at": [2000, 200],
-          "inputs": { "list": "sample.places", "keep": "bright.result" }
-        },
+        "bright": { "kind": "@gemma/math#compare", "values": {"op": ">", "b": 0.5} },
+        "keep": { "kind": "@gemma/basics#filter", "at": [2600, 200], "inputs": {"list": "sample.places", "keep": "mask.list"} },
         "force": {
           "kind": "force",
-          "at": [2000, 620],
+          "at": [2600, 680],
           "values": {
             "source": "name Turbulence;\ninput strength: f32 = 200, 0 to 2000, \"How strongly they are pushed about.\";\ninput scale: f32 = 100, 10 to 1000, \"How large the eddies are.\";\ninput time: f32, \"The seconds that have passed; connect Clock to make it move.\";\n\nfn slant(cell: vec3i, seed: u32) -> vec3f {\n  let n = vec3u(cell) * vec3u(0x9e3779b1u, 0x85ebca6bu, 0xc2b2ae35u);\n  var mixed = n.x ^ n.y ^ n.z ^ seed;\n  mixed = (mixed ^ (mixed >> 15u)) * 0x2c1b3c6du;\n  mixed = (mixed ^ (mixed >> 12u)) * 0x297a2d39u;\n  return vec3f((vec3u(mixed) >> vec3u(2u, 12u, 22u)) & vec3u(1023u)) / 511.5 - 1;\n}\nfn slope(at: vec3f, seed: u32) -> vec3f {\n  let f = fract(at);\n  let u = f * f * f * (f * (f * 6 - 15) + 10);\n  let rise = 30 * f * f * (f * (f - 2) + 1);\n  var sum = vec3f();\n  for (var k = 0u; k < 8; k++) {\n    let corner = (vec3u(k) >> vec3u(0u, 1u, 2u)) & vec3u(1u);\n    let share = select(1 - u, u, corner == vec3u(1u));\n    let way = slant(vec3i(floor(at)) + vec3i(corner), seed);\n    sum += way * share.x * share.y * share.z;\n    sum += dot(way, f - vec3f(corner)) * select(-rise, rise, corner == vec3u(1u)) * share.yzx * share.zxy;\n  }\n  return sum;\n}\n\nfn push(p: Particle) -> vec3f {\n  let at = p.position / max(scale, 0.001) + vec3f(0, 0, time);\n  return strength * 2 * cross(slope(at, 11u), slope(at, 47u));\n}",
             "strength": 150
@@ -57,7 +48,7 @@
         },
         "particles": {
           "kind": "particles",
-          "at": [2560, 200],
+          "at": [3250, 200],
           "values": {
             "rate": 1500,
             "life": 2,
@@ -66,6 +57,13 @@
             "variation": 0.6
           },
           "inputs": { "places": "keep.kept", "force0": "force.force" }
+        },
+        "levels": { "kind": "@gemma/basics#filter", "at": [1500, 520], "inputs": {"list": "sample.brightness"} },
+        "mask": {
+          "kind": "@gemma/basics#map",
+          "at": [1990, 520],
+          "inputs": { "list": "levels.kept" },
+          "slots": { "step": {"node": "bright", "inputs": {"item": "a"}, "outputs": {"result": "result"}} }
         }
       }
     }

@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Numbers, Vector2 } from "@gemma/core";
 import { fileFault, fileName, stampOf } from "@gemma/core/internal.ts";
+import { discrete } from "./past.ts";
 
 const idle = 10_000, columns = 190, lanes = 4;
 type Lanes = readonly Vector2[];
@@ -26,13 +27,24 @@ const merged = (a: Lanes, b: Lanes) => {
 };
 
 const short = (n: number) => Number.isInteger(n) ? n : Number(Math.abs(n) < 1 ? n.toPrecision(7) : n.toFixed(6));
+function packed(part: unknown) {
+  if (part === undefined) return "\0";
+  if (typeof part === "string" && part.startsWith("\0")) return "\0" + part;
+  return part;
+}
+
 function parted(value: unknown) {
   const numbers: number[] = [];
-  return { frame: JSON.stringify(value, (_, part) => Number.isFinite(part) ? numbers.push(short(part)) && 0 : part), numbers };
+  const frame = JSON.stringify(value, function (key, part) {
+    if (discrete(this[key])) throw "Tape cannot record maps, sets, dates or typed arrays";
+    return Number.isFinite(part) ? numbers.push(short(part)) && 0 : packed(part);
+  });
+  return { frame, numbers };
 }
 function whole(frame: unknown, numbers: ArrayLike<number>) {
   let at = 0;
   const filled = (part: unknown): unknown => typeof part === "number" ? numbers[at++]
+    : typeof part === "string" && part.startsWith("\0") ? part.slice(1) || undefined
     : Array.isArray(part) ? part.map(filled)
     : part !== null && typeof part === "object" ? Object.fromEntries(Object.entries(part).map(([key, item]) => [key, filled(item)])) : part;
   return filled(frame);
@@ -40,7 +52,7 @@ function whole(frame: unknown, numbers: ArrayLike<number>) {
 
 export function step(old: Kept | undefined, value: unknown): [Kept, string] {
   const { frame, numbers } = parted(value);
-  if (frame !== old?.frame) return [{ frame, numbers }, `{"value":${JSON.stringify(value, (_, part) => Number.isFinite(part) ? short(part) : part)}}`];
+  if (frame !== old?.frame) return [{ frame, numbers }, `{"value":${JSON.stringify(value, (_, part) => Number.isFinite(part) ? short(part) : packed(part))}}`];
   const parts: (number | number[])[] = [];
   let run: number[] = [], end = -Infinity;
   numbers.forEach((n, i) => {

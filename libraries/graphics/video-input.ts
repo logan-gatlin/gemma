@@ -1,10 +1,10 @@
-import { all, type Picture, read, type Address } from "@gemma/core";
+import { type Picture, read, type Address } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { videoPanel } from "./video-panel.ts";
 
 type Result = {
   /** The live picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class VideoInput {
@@ -20,12 +20,13 @@ export default class VideoInput {
 
   constructor(public device: Address<"camera:"> | Address<"screen:"> | Address<"window:"> = "") {}
 
-  execute(): Result[] {
-    return [{ image: this.device ? read<Picture>(this.device) : null }];
+  execute(): Result | undefined {
+    const image = this.device && read<Picture>(this.device);
+    if (image) return { image };
   }
 
-  display() {
-    const { outputs, index } = all<VideoInput>(), { image } = outputs[index] ?? {};
+  display(_row: unknown, result?: Result) {
+    const { image } = result ?? {};
     return plate(videoPanel(image, !!this.device).ports({ output: "image" }), field("device", { label: "" }));
   }
 }

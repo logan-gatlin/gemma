@@ -1,5 +1,5 @@
 import type { Vector2, Vector3 } from "../../libraries/core/index.ts";
-import { type Row, face } from "../../libraries/graphics/track-face.ts";
+import { type Row, type Result, face } from "../../libraries/graphics/track-face.ts";
 import { layout } from "../../libraries/graphics/tracked-skin.ts";
 import type { Model } from "../../libraries/graphics/tracked.ts";
 import type { Steps } from "../../libraries/graphics/tracked-follow.ts";
@@ -25,15 +25,15 @@ const steps: Steps = {
 const here: Model = { name: "Track Face", what: "MediaPipe", by: "By Google", licence: "Apache 2.0 licence", missing: () => [], parts: () => [], open: async () => steps };
 const away: Model = { ...here, missing: () => [{ file: "face", size: 119149907 }] };
 
-const lost = (count: number | null) => count === 5;
+const lost = (count?: number) => count === 5;
 
 export default class Shot extends face(here) {
-  async execute(given: readonly Row[]) {
-    if (given.some(row => lost(row.count))) throw "The connection failed. The models have to be downloaded once. Check the network and try again.";
+  async execute(given: Row) {
+    if (lost(given.count)) throw "The connection failed. The models have to be downloaded once. Check the network and try again.";
     return super.execute(given);
   }
 
-  display(given: Row) {
-    return this.card(given, given.image && !lost(given.count) ? here : away);
+  display(given: Partial<Row>, made?: Result) {
+    return this.card(given, given.image && !lost(given.count) ? here : away, made);
   }
 }

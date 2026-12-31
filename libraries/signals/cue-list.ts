@@ -1,10 +1,10 @@
-import { all, type Step, type Range } from "@gemma/core";
+import { type Step, type Range } from "@gemma/core";
 import { clamp, rises, soon } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 
 const width = 256, head = 40, rows = 5, pitch = 32, foot = head + rows * pitch + 6, height = foot + 58;
 const red = "#ff7664", amber = "#ffd37a";
-type Names = readonly (string | null)[];
+type Names = readonly string[];
 interface Cue { key: string; name: string }
 
 function locate(keys: Names, key?: string) {
@@ -20,10 +20,10 @@ function cue(names: Names, keys: Names, index: number | null): Cue | null {
 }
 
 interface Stage {
-  names?: Names | null;
-  keys?: Names | null;
-  select?: number | null;
-  go?: boolean | null;
+  names?: Names;
+  keys?: Names;
+  select?: number;
+  go?: boolean;
   live?: number | null;
   next?: number | null;
   taken?: boolean;
@@ -34,24 +34,24 @@ interface Stage {
 
 type Row = {
   /** The names of the cues in show order. */
-  names: readonly (string | null)[] | null;
+  names: readonly string[];
   /** A stable, unique key for each row, required if names repeat or change. */
-  keys?: readonly (string | null)[] | null;
+  keys?: readonly string[];
   /** Arms a row counted from 0, after the current take if changed at the same time as Go. */
-  select?: Step<1> | null;
+  select?: Step<1>;
   /** While off, Go is disabled and a press is discarded. */
-  ready: boolean | null;
+  ready: boolean;
   /** Takes the armed row live each time this turns on. */
-  go?: boolean | null;
+  go?: boolean;
 };
 
 type Result = {
   /** The live row, counted from 0, or empty if it is missing or nothing has been taken. */
-  live: number | null;
+  live: number | undefined;
   /** The row that Go will take, counted from 0. */
-  next: number | null;
+  next: number | undefined;
   /** On for one tick when a row goes live, even if it was already live. */
-  taken: boolean | null;
+  taken: boolean;
 };
 
 export default class CueList {
@@ -71,49 +71,45 @@ export default class CueList {
   row: Step<1> | null = null;
   pressed = false;
   pending = false;
-  private stages: Stage[] = [];
+  private stage: Stage = {};
 
-  execute(given: readonly Row[]): Result[] {
-    const { pending, row } = this;
+  execute(input: Row): Result {
+    const { pending, row, stage } = this;
     this.pending = false;
     this.row = null;
-    this.stages.length = given.length;
-    return given.map((input, i) => {
-      const stage = this.stages[i] ??= {};
-      const { names, keys, select, ready, go } = input, list = names ?? [], ids = keys === undefined ? list : keys ?? [];
-      const changed = stage.names !== names || stage.keys !== keys;
-      let playing = stage.playing ?? null;
-      let live = changed ? locate(ids, playing?.key) : stage.live ?? null;
-      if (live !== null && list[live] == null) live = null;
-      if (changed && live !== null) playing = cue(list, ids, live);
-      const prior = changed ? locate(ids, stage.armed?.key) : stage.next ?? null;
-      let next = row ?? (!stage.started && list.length ? 0 : prior);
-      if (select != null && select !== stage.select) next = select;
-      const press = pending || rises(input, { go: stage.go }, "go");
-      const take = ready && press && stage.next != null && cue(list, ids, prior);
-      if (take && prior !== null) {
-        live = prior;
-        playing = take;
-        if (next === prior) next = Math.min(prior + 1, list.length - 1);
-        soon();
-      }
-      const found = next === null ? null : !changed && next === stage.next ? stage.armed : cue(list, ids, next);
-      stage.armed = found ?? (next === prior ? stage.armed : null);
-      stage.started ||= !!list.length;
-      stage.names = names;
-      stage.keys = keys;
-      stage.select = select;
-      stage.go = go;
-      stage.playing = playing;
-      stage.live = live;
-      stage.next = found ? next : null;
-      stage.taken = !!take;
-      return { live, next: stage.next, taken: stage.taken };
-    });
+    const { names: list, keys, select, ready, go } = input, ids = keys ?? list;
+    const changed = stage.names !== list || stage.keys !== keys;
+    let playing = stage.playing ?? null;
+    let live = changed ? locate(ids, playing?.key) : stage.live ?? null;
+    if (live !== null && list[live] == null) live = null;
+    if (changed && live !== null) playing = cue(list, ids, live);
+    const prior = changed ? locate(ids, stage.armed?.key) : stage.next ?? null;
+    let next = row ?? (!stage.started && list.length ? 0 : prior);
+    if (select != null && select !== stage.select) next = select;
+    const press = pending || rises(input, { go: stage.go }, "go");
+    const take = ready && press && stage.next != null && cue(list, ids, prior);
+    if (take && prior !== null) {
+      live = prior;
+      playing = take;
+      if (next === prior) next = Math.min(prior + 1, list.length - 1);
+      soon();
+    }
+    const found = next === null ? null : !changed && next === stage.next ? stage.armed : cue(list, ids, next);
+    stage.armed = found ?? (next === prior ? stage.armed : null);
+    stage.started ||= !!list.length;
+    stage.names = list;
+    stage.keys = keys;
+    stage.select = select;
+    stage.go = go;
+    stage.playing = playing;
+    stage.live = live;
+    stage.next = found ? next : null;
+    stage.taken = !!take;
+    return { live: live ?? undefined, next: stage.next ?? undefined, taken: stage.taken };
   }
 
-  display({ names, ready }: Row) {
-    const { top, pressed } = this, { live, next, playing, taken } = this.stages[all().index] ?? {};
+  display({ names, ready }: Partial<Row>) {
+    const { top, pressed } = this, { live, next, playing, taken } = this.stage;
     const list = names ?? [], most = Math.max(0, list.length - rows), first = Math.min(most, Math.floor(top)), right = width - (most ? 28 : 4);
     const down = !!(taken || pressed), lift = travel("key", down ? 1 : 5, down ? 80 : 180), enabled = ready && next != null;
     const panel = canvas(width, height, p => {

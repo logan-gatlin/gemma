@@ -1,11 +1,11 @@
-import { all, gp, type Kind, type Several, type Range, type Step } from "@gemma/core";
+import { gp, type Kind, type Several, type Range, type Step } from "@gemma/core";
 import { canvas, plate, words, type Pen } from "@gemma/ui";
 import { column, clamp, diagram, equalValues, forward, isColor, isRecord, recordPage, scrollPicture, typeOf, type RecordFields } from "@gemma/core/internal.ts";
 import { gather, given, look, measure, pickFrom, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
 
 type Row<T> = {
   /** The record, or list of records, to take values from. */
-  data: T | null;
+  data: T;
 };
 
 type Result = {
@@ -95,7 +95,7 @@ function fromPage(page: NonNullable<ReturnType<typeof recordPage>>, pick: Picked
     if (type === "any" && lists <= (path.length ? 0 : 1)) return forward("data");
     return pickFrom(Array(page.length).fill({}), pick);
   }
-  if (typeof row === "string" || typeof row === "number" && row >= page.length) return null;
+  if (typeof row === "string" || typeof row === "number" && row >= page.length) return;
   const field = path.slice(1).find(step => step !== true);
   const width = page.fields.find(([key]) => key === field)?.[1];
   if (field !== undefined && (typeof field !== "string" || width === undefined)) return pickFrom(Array(page.length).fill({}), pick);
@@ -115,7 +115,7 @@ function fromPage(page: NonNullable<ReturnType<typeof recordPage>>, pick: Picked
   const value = width === -1 ? "" : width === -2 ? false : width ? Array(width).fill(0) : 0;
   const record = field === undefined ? {} : { [field]: value };
   const example = pickFrom(record, { ...pick, path: path.slice(1) });
-  const empty = (item: unknown): boolean => item === null || Array.isArray(item) && item.every(empty);
+  const empty = (item: unknown): boolean => item == null || Array.isArray(item) && item.every(empty);
   if (empty(example)) return row === true ? Array(page.length).fill(example) : example;
   if (typeof row === "number") return pickFrom(page.items(field, row), { ...pick, path: [0, ...path.slice(1)] });
   return pickFrom(page.items(field), pick);
@@ -150,28 +150,28 @@ export default class Pick<T> {
   left: Range<0> & Step<1> = 0;
   top: Range<0> = 0;
 
-  execute(rows: readonly Row<T>[]): Result[] {
+  execute(row: Row<T>): Result {
     const { picks: chosen } = this;
     if (chosen.some(({ port, lists, path }) => !port || port.includes(".") || !Number.isInteger(lists) || path.some(step => typeof step === "number" && !Number.isInteger(step))) ||
       new Set(chosen.map(({ port }) => port)).size < chosen.length) throw "Every value that is picked needs a path, a type and a name of its own";
-    const page = rows.length === 1 && recordPage("data");
+    const page = recordPage("data");
     if (page) {
       pages.set(this, page);
       diagram({ fields: page.fields, length: page.length });
     } else pages.delete(this);
     const shape = typeOf<Kind>("data"), picks = chosen.map(pick => given(shape, pick));
-    return rows.map(row => ({ value: picks.map(pick => {
+    return { value: picks.map(pick => {
       const { path: [every, name, ...rest], type, lists } = pick;
       if (page) return fromPage(page, pick);
-      const whole = rows.length === 1 && every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type as "any") : null;
+      const whole = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type as "any") : null;
       return whole ?? pickFrom(row.data, pick);
-    }) }));
+    }) };
   }
 
-  display(row: Row<T>) {
-    const view = all<Pick<T>>(), output = view.outputs[view.index]?.value;
+  display(row: Partial<Row<T>>, result?: Result) {
+    const output = result?.value;
     const { picks: chosen, tree, left, top: wanted } = this;
-    const shape = typeOf<Kind>("data"), sample = !shape && !chosen.length, page = pages.get(this);
+    const shape = typeOf<Kind>("data"), sample = !shape && !chosen.length, page = result && pages.get(this);
     const picks = sample ? selection : chosen, place = sample ? [] : this.place;
     let data: unknown = sample ? example : row.data;
     if (page) {

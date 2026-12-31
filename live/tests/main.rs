@@ -20,9 +20,9 @@ export default class {
     constructor(device = '') { this.device = device; }
     execute() {
         const picture = read('camera:' + this.device);
-        if (!picture) return [{ number: null }];
+        if (!picture) return { number: undefined };
         const light = picture.data, row = 8 * picture.width;
-        return [{ number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 4 * i + 2)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) }];
+        return { number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 4 * i + 2)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) };
     }
 };";
 
@@ -32,11 +32,11 @@ export default class {
     number = 0;
     on = false;
     static test = 'fields number:number on:boolean; in number on; out image:texture';
-    execute([{ number, on }]) {
+    execute({ number, on }) {
         const result = pass(`input number: f32;
             fn draw(at: vec2f) -> vec4f { return vec4f(vec3f(f32((u32(number) >> (u32(at.x) / 4)) & 1)), 1); }`, { size: [64, 16], number });
         write('camera:Beam', on ? result.image : null);
-        return [result];
+        return result;
     }
 };";
 
@@ -55,7 +55,9 @@ impl Show {
         self.live.refresh_at(&ids, self.time).unwrap();
         match self.live.errors().get("teller") {
             Some(error) => Err(error.clone()),
-            None => Ok(self.live.results()["teller"]["number"][0].as_u64()),
+            None => Ok(self.live.results()["teller"]
+                .get("number")
+                .and_then(|value| value.as_u64())),
         }
     }
 

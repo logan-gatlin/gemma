@@ -1,5 +1,5 @@
 import type { Picture } from "@gemma/core";
-import { busy, clamp, typeOf } from "@gemma/core/internal.ts";
+import { busy, clamp, plugged, typeOf } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, screen } from "@gemma/ui";
 import { handle } from "./board.ts";
 import { widest } from "./matte.ts";
@@ -9,10 +9,10 @@ import type { Models } from "./matte-sources.ts";
 const about = { what: "BiRefNet + ViTMatte", by: "ZhengPeng7 and HUST-VL", licence: "MIT and Apache 2.0" };
 const small = { width: 92, height: 68 }, large = { width: 222, height: 150 };
 
-const band = (edge: number | null) => canvas(138, 58, p => {
+const band = (edge: number | undefined) => canvas(138, 58, p => {
   p.rect(0, 0, 138, 58, "glass");
   p.rect(6, 6, 63, 46, "quiet");
-  if (edge === null) return;
+  if (edge === undefined) return;
   const radius = 54 * clamp(edge / widest), color = typeOf("edgeWidth") ? "cable" : "hand";
   if (radius) {
     p.rect(69 - radius, 6, 2 * radius, 46, { fill: color, opacity: 0.28 });
@@ -26,8 +26,8 @@ const band = (edge: number | null) => canvas(138, 58, p => {
     onDrag: ({ dx }) => ({ edgeWidth: moved(edge, dx, widest / 54, { min: 0, max: widest }) }) });
 });
 
-export function face({ image, mask, edgeWidth }: { image: Picture | null; mask?: Picture | null; edgeWidth: number | null }, last: Working & { image?: Picture | null; mask?: Picture | null }, models: Models) {
-  const ready = image && mask !== null && edgeWidth !== null;
+export function face({ image, mask, edgeWidth }: { image?: Picture; mask?: Picture; edgeWidth?: number }, last: Working & { image?: Picture | null; mask?: Picture | null }, models: Models) {
+  const ready = image && edgeWidth !== undefined && (mask || !plugged("mask"));
   const result = ready && (!last.image || busy()) ? work(large.width, large.height, about, models.needed(!!mask, edgeWidth).missing(), last) : screen(last.image, large);
   return plate(
     row(column(screen(image, small).ports({ input: "image" }), screen(mask, small).ports({ input: "mask" })), result.ports({ output: "image" })),

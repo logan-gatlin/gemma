@@ -1,4 +1,4 @@
-import { all, read } from "@gemma/core";
+import { read } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
@@ -23,13 +23,13 @@ function drawn(page: number): Place {
 
 type Result = {
   /** How far the scene has come through its section of the page, from 0 to 1. */
-  section: number | null;
+  section: number;
   /** How far the scene has moved up through the window, from 0 below it to 1 above it. */
-  window: number | null;
+  window: number;
   /** How far down the page is, from 0 to 1. */
-  page: number | null;
+  page: number;
   /** How far down the page is, in pixels. */
-  position: number | null;
+  position: number;
 };
 
 export default class Scroll {
@@ -44,14 +44,13 @@ export default class Scroll {
   };
   page = 0;
 
-  execute(): Result[] {
+  execute(): Result {
     const at = read("page:Scroll");
-    return [scrolled(at ? [at.at, at.end, at.windowHeight, at.sectionTop, at.sectionHeight, at.top, at.height, at.stick, at.stickHeight] : drawn(this.page))];
+    return scrolled(at ? [at.at, at.end, at.windowHeight, at.sectionTop, at.sectionHeight, at.top, at.height, at.stick, at.stickHeight] : drawn(this.page));
   }
 
-  display() {
-    const view = all<Scroll>(), outputs = view.outputs[view.index] ?? {};
-    const page = outputs.page ?? this.page, frame = top + clamp(page) * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
+  display(_: unknown, result?: Result) {
+    const page = result?.page ?? this.page, frame = top + clamp(page) * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
     const rows = ["section", "window", "page", "position"] as const, line = height / rows.length;
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
@@ -64,7 +63,7 @@ export default class Scroll {
       p.path(`M${left + 10} ${scene + step - 8}l19 -14l15 11l8 -6l14 9Z`, { fill: "cable" });
       p.rect(left - 5, frame, wide + 10, step, { radius: 4, stroke: "hand", width: 2 });
       p.rect(left + wide + 1, frame + step / 2 - 12, 10, 24, { fill: "handle", color: "hand", radius: 4 });
-      rows.forEach((name, i) => p.show(outputs[name], 122, i * line + 6, width - 134, line - 12, {
+      rows.forEach((name, i) => p.show(result?.[name], 122, i * line + 6, width - 134, line - 12, {
         align: "end", size: 19, unit: name === "position" ? "px" : "%",
         ...name === "page" && page === this.page && { type: "page", min: 0, max: 1, step: 0.001 },
       }));

@@ -2,7 +2,7 @@ import { field, knob, plate, row } from "@gemma/ui";
 
 type Result = {
   /** The number on the node. */
-  value: number | null;
+  value: number;
 };
 
 export default class NumberValue {
@@ -15,8 +15,8 @@ export default class NumberValue {
   };
   value = 0;
 
-  execute(): Result[] {
-    return [{ value: this.value }];
+  execute(): Result {
+    return { value: this.value };
   }
 
   display() {

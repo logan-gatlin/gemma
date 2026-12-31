@@ -67,7 +67,7 @@ impl Editor {
             return None;
         }
         match &self.drag {
-            Some(Drag::Control(_) | Drag::Item { .. }) => aim(),
+            Some(Drag::Control(_)) => aim(),
             Some(Drag::Move(carry)) => aim().filter(|id| !carry.moved && carry.holds(id)),
             Some(Drag::Pan { .. }) | None if self.wire_source.is_none() => {
                 self.node_at(self.pointer).map(|(id, _)| id.to_owned())

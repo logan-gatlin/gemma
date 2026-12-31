@@ -22,7 +22,7 @@
       "name": "Slideshow",
       "inputs": { "Folder": null, "Seconds": null, "Fade": null, "Size": null },
       "outputs": { "Image": "blend.image" },
-      "ends": [[-480, 360], [5000, 120]],
+      "ends": [[-480, 360], [4070, 320]],
       "independent": true,
       "nodes": {
         "folder": {
@@ -59,7 +59,7 @@
         },
         "fits": {
           "kind": "@gemma/math#math",
-          "at": [2880, 1240],
+          "at": [1550, 1630],
           "values": { "op": "Min", "b": 1.5 },
           "inputs": { "a": "longest.result", "b": "in.Fade" }
         },
@@ -81,115 +81,62 @@
           "values": { "op": "Floor" },
           "inputs": { "a": "early.result" }
         },
-        "slots": {
-          "kind": "@gemma/basics#list",
-          "at": [1440, 1080],
-          "values": { "in0": 0, "in1": 1 }
-        },
-        "off": {
-          "kind": "@gemma/math#math",
-          "at": [1920, 760],
-          "values": { "op": "Subtract" },
-          "inputs": { "a": "next.result", "b": "slots.value" }
-        },
-        "back": {
-          "kind": "@gemma/math#math",
-          "at": [2400, 760],
-          "values": { "op": "Mod", "b": 2 },
-          "inputs": { "a": "off.result" }
-        },
-        "wanted": {
-          "kind": "@gemma/math#math",
-          "at": [2400, 280],
-          "values": { "op": "Subtract" },
-          "inputs": { "a": "next.result", "b": "back.result" }
-        },
-        "round": {
-          "kind": "@gemma/math#math",
-          "at": [2880, 0],
-          "values": { "op": "Mod" },
-          "inputs": { "a": "wanted.result", "b": "some.result" }
-        },
-        "pick": {
-          "kind": "@gemma/basics#item",
-          "at": [3360, 0],
-          "inputs": { "list": "folder.files", "index": "round.result" }
-        },
-        "photo": { "kind": "image", "at": [3360, 440], "inputs": {"file": "pick.item"} },
-        "fit": {
-          "kind": "resize",
-          "at": [3840, 0],
-          "values": { "fit": "Fill", "size": [1920, 1080] },
-          "inputs": { "image": "photo.image", "size": "in.Size" }
-        },
-        "even": {
-          "kind": "@gemma/math#math",
-          "at": [2880, 760],
-          "values": { "op": "Mod", "b": 2 },
-          "inputs": { "a": "turn.result" }
-        },
-        "crossfade": {
-          "name": "Crossfade",
-          "inputs": { "Index": "even.result", "Count": null, "Fade": "fits.result" },
-          "outputs": { "Weights": "fade.result" },
-          "ends": [[-480, 240], [3840, 120]],
-          "nodes": {
-            "each": {
-              "kind": "@gemma/basics#number-series",
-              "at": [0, 480],
-              "values": { "count": 2 },
-              "inputs": { "count": "in.Count" }
-            },
-            "nth": {
-              "kind": "@gemma/basics#total",
-              "at": [480, 480],
-              "values": { "way": "Count" },
-              "inputs": { "list": "each.numbers" }
-            },
-            "places": {
-              "kind": "@gemma/math#math",
-              "at": [960, 480],
-              "values": { "op": "Subtract", "b": 1 },
-              "inputs": { "a": "nth.soFar" }
-            },
-            "gap": {
-              "kind": "@gemma/math#math",
-              "at": [1440, 0],
-              "values": { "op": "Subtract", "b": 0 },
-              "inputs": { "a": "places.result", "b": "in.Index" }
-            },
-            "whole": {
-              "kind": "@gemma/math#math",
-              "at": [1920, 0],
-              "values": { "op": "Ceil" },
-              "inputs": { "a": "gap.result" }
-            },
-            "away": {
-              "kind": "@gemma/math#math",
-              "at": [2400, 0],
-              "values": { "op": "Abs" },
-              "inputs": { "a": "whole.result" }
-            },
-            "chosen": {
-              "kind": "@gemma/math#compare",
-              "at": [2880, 0],
-              "values": { "op": "<", "b": 1 },
-              "inputs": { "a": "away.result" }
-            },
-            "fade": {
-              "kind": "@gemma/motion#spring",
-              "at": [3360, 0],
-              "values": { "settle": 2, "bounce": 0 },
-              "inputs": { "value": "chosen.result", "settle": "in.Fade" }
-            }
-          },
-          "at": [3840, 760]
-        },
+        "even": { "kind": "@gemma/math#math", "at": [1440, 1100], "values": {"op": "Mod", "b": 2}, "inputs": {"a": "turn.result"} },
         "blend": {
           "kind": "composite",
-          "at": [4320, 0],
-          "values": { "modes": { "layer0": "Add" } },
-          "inputs": { "layer0": "fit.image", "opacity0": "crossfade.Weights" }
+          "at": [3500, 300],
+          "values": { "modes": {"layer0": "Add", "layer1": "Add"} },
+          "inputs": { "layer0": "slide-a.Image", "layer1": "slide-b.Image", "opacity0": "fade.result", "opacity1": "other.result" }
+        },
+        "first": { "kind": "@gemma/math#compare", "at": [1910, 1100], "values": {"op": "<", "b": 1}, "inputs": {"a": "even.result"} },
+        "fade": {
+          "kind": "@gemma/motion#spring",
+          "at": [2390, 1110],
+          "values": { "settle": 2, "bounce": 0 },
+          "inputs": { "value": "first.result", "settle": "fits.result" }
+        },
+        "one": { "kind": "@gemma/basics#number", "at": [2400, 1660], "values": {"value": 1} },
+        "other": { "kind": "@gemma/math#math", "at": [2900, 1230], "values": {"op": "Subtract"}, "inputs": {"a": "one.value", "b": "fade.result"} },
+        "slide-a": {
+          "name": "Slide A",
+          "at": [2450, 0],
+          "inputs": { "Next": "next.result", "Count": "some.result", "Files": "folder.files", "Size": "in.Size" },
+          "outputs": { "Image": "fit-a.image" },
+          "ends": [[-480, 200], [3400, 200]],
+          "nodes": {
+            "back-a": { "kind": "@gemma/math#math", "at": [460, 0], "values": {"op": "Mod", "b": 2}, "inputs": {"a": "in.Next"} },
+            "wanted-a": { "kind": "@gemma/math#math", "at": [920, 0], "values": {"op": "Subtract"}, "inputs": {"a": "in.Next", "b": "back-a.result"} },
+            "round-a": { "kind": "@gemma/math#math", "at": [1380, 0], "values": {"op": "Mod"}, "inputs": {"a": "wanted-a.result", "b": "in.Count"} },
+            "pick-a": { "kind": "@gemma/basics#item", "at": [1840, 0], "inputs": {"list": "in.Files", "index": "round-a.result"} },
+            "photo-a": { "kind": "image", "at": [2300, 0], "inputs": {"file": "pick-a.item"} },
+            "fit-a": {
+              "kind": "resize",
+              "at": [2830, 0],
+              "values": { "fit": "Fill", "size": [1920, 1080] },
+              "inputs": { "image": "photo-a.image", "size": "in.Size" }
+            }
+          }
+        },
+        "slide-b": {
+          "name": "Slide B",
+          "at": [2450, 520],
+          "inputs": { "Next": "next.result", "Count": "some.result", "Files": "folder.files", "Size": "in.Size" },
+          "outputs": { "Image": "fit-b.image" },
+          "ends": [[-480, 200], [3400, 200]],
+          "nodes": {
+            "off-b": { "kind": "@gemma/math#math", "at": [0, 0], "values": {"op": "Subtract", "b": 1}, "inputs": {"a": "in.Next"} },
+            "back-b": { "kind": "@gemma/math#math", "at": [460, 0], "values": {"op": "Mod", "b": 2}, "inputs": {"a": "off-b.result"} },
+            "wanted-b": { "kind": "@gemma/math#math", "at": [920, 0], "values": {"op": "Subtract"}, "inputs": {"a": "in.Next", "b": "back-b.result"} },
+            "round-b": { "kind": "@gemma/math#math", "at": [1380, 0], "values": {"op": "Mod"}, "inputs": {"a": "wanted-b.result", "b": "in.Count"} },
+            "pick-b": { "kind": "@gemma/basics#item", "at": [1840, 0], "inputs": {"list": "in.Files", "index": "round-b.result"} },
+            "photo-b": { "kind": "image", "at": [2300, 0], "inputs": {"file": "pick-b.item"} },
+            "fit-b": {
+              "kind": "resize",
+              "at": [2830, 0],
+              "values": { "fit": "Fill", "size": [1920, 1080] },
+              "inputs": { "image": "photo-b.image", "size": "in.Size" }
+            }
+          }
         }
       },
       "at": [0, 0]

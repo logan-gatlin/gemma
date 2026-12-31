@@ -1,3 +1,4 @@
+import { contents, isCollection, type Branch } from "./native.ts";
 import { light } from "../libraries/core/internal.ts";
 import type { Format, Kind, Mesh, Picture, Samples, Size, Table, Vector2 } from "../libraries/core/index.ts";
 import type { Slot } from "../libraries/graphics/pass-worker.ts";
@@ -178,9 +179,9 @@ export default (memory: number) => (api: Surroundings) => {
       visit?.(value);
       return NaN;
     }
-    if (lists.isTyped(value)) return lists.isColumn(value) ? 1024 + (value.byteLength >> 3) : NaN;
-    let weight = extra ? NaN : 1, most = 0;
-    for (const item of Array.isArray(value) ? value : value instanceof Map ? value.values() : Object.values(value)) {
+    if (lists.isTyped(value)) return lists.isColumn(value) && !(value.buffer instanceof SharedArrayBuffer) ? 1024 + (value.byteLength >> 3) : NaN;
+    let weight = extra || isCollection(value) ? NaN : 1, most = 0;
+    for (const item of contents(value)) {
       const own = typeof item === "number" ? 1 : weigh(item, visit);
       weight += own;
       if (typeof item === "object" && own > most) most = own;
@@ -199,9 +200,9 @@ export default (memory: number) => (api: Surroundings) => {
   const isLight = (value: unknown) => weigh(value) < HEAVY;
   const isHeavy = (value: unknown) => weigh(value) >= HEAVY && (typeof value === "string" || lists.isTyped(value) || weights.has(value as object));
 
-  function carries(spec: Kind, listed: boolean): boolean {
+  function carries(spec: Branch, listed: boolean): boolean {
     const any = (specs?: Table<Kind> | readonly Kind[]) => !!specs && Object.values(specs).some(spec => carries(spec, listed));
-    return ["any", "texture", "mesh"].includes(spec.type) || !!(spec.items && (listed && spec.items.fields || carries(spec.items, listed)) || any(spec.union) || any(spec.fields));
+    return ["any", "texture", "mesh"].includes(spec.type) || !!(spec.items && (listed && spec.items.fields || carries(spec.items, listed)) || any(spec.union) || any(spec.fields) || any(spec.parts) || spec.body && carries(spec.body, listed) || spec.index && carries(spec.index, listed) || spec.optional && carries(spec.optional, listed));
   }
   const carriesAny = (ports: Table<Kind>, listed: boolean) => Object.values(ports).some(spec => carries(spec, listed));
   const isCarrier = ({ shapes, outputs }: Pick<Step, "shapes" | "outputs">, listed = false) => carriesAny(shapes, listed) || carriesAny(outputs, listed);
@@ -266,7 +267,7 @@ export default (memory: number) => (api: Surroundings) => {
       const far = lists.far(value);
       for (const column of far) keep(column);
       bytes += lists.sizeOf(value, hold) * (far.length ? 1 : OPENED);
-    } else for (const item of Array.isArray(value) ? value : Object.values(value)) bytes += (Array.isArray(value) ? FROZEN : 16) + (typeof item === "number" ? 0 : hold(item));
+    } else for (const item of contents(value)) bytes += (Array.isArray(value) ? FROZEN : 16) + (typeof item === "number" ? 0 : hold(item));
     if (bytes >= HEAVY && Object.isFrozen(value)) held.set(value, bytes);
     return bytes;
   }
@@ -312,7 +313,7 @@ export default (memory: number) => (api: Surroundings) => {
       if (lists.isPacked(value) || lists.isTable(value)) return lists.far(value).forEach(add);
       if (ArrayBuffer.isView(value) || weights.has(value)) return;
       if (value instanceof Map || value instanceof Set || Array.isArray(value)) {
-        for (const child of value.values()) visit(child);
+        for (const child of contents(value)) visit(child);
       } else {
         for (const key of Object.keys(value)) visit(Object.getOwnPropertyDescriptor(value, key)?.value);
       }

@@ -5,12 +5,12 @@ const width = 232, height = 150, rule = { stroke: "quiet", width: 1.2 }, digits 
 
 type Row = {
   /** The picture to measure. */
-  image: Picture | null;
+  image: Picture;
 };
 
 type Result = {
   /** The width and height of the picture, in pixels. */
-  size: Vector2 | null;
+  size: Vector2;
 };
 
 export default class ImageSize {
@@ -24,11 +24,11 @@ export default class ImageSize {
     </svg>`,
   };
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ image }) => ({ size: image && [image.width, image.height] }));
+  execute({ image }: Row): Result {
+    return { size: [image.width, image.height] };
   }
 
-  display({ image }: Row) {
+  display({ image }: Partial<Row>) {
     return plate(canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       if (!image) return p.show(null, 0, 0, width, height);

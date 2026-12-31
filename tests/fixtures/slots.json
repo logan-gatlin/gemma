@@ -1,0 +1,85 @@
+{
+  "sheet": {
+    "nodes": {
+      "empty": { "kind": "map" },
+      "number": { "kind": "@gemma/basics#number", "values": { "value": 8 } },
+      "map": { "kind": "map", "slots": { "step": { "node": "blur", "inputs": { "item": "image" }, "outputs": { "result": "image" } } } },
+      "blur": { "kind": "@gemma/graphics#blur", "values": { "radius": 6 }, "inputs": { "radius": "number.value" } },
+      "slow": { "kind": "half-speed", "slots": { "node": { "node": "inner", "inputs": { "image": "image", "radius": "radius" }, "outputs": { "image": "image" } } } },
+      "inner": { "kind": "@gemma/graphics#blur", "values": { "radius": 3 } },
+      "effects": { "kind": "effects", "slots": { "steps": [{ "node": "soft" }, { "node": "softer" }] } },
+      "soft": { "kind": "@gemma/graphics#blur", "values": { "radius": 1 } },
+      "softer": { "kind": "@gemma/graphics#blur", "values": { "radius": 4 } }
+    }
+  },
+  "signatures": {
+    "map": {
+      "args": {}, "fields": {}, "execute": "sync", "variables": [{ "name": "T" }, { "name": "U" }],
+      "inputs": { "list": { "kind": { "type": "array", "items": { "type": "variable", "id": 0 } } } },
+      "outputs": { "list": { "kind": { "type": "array", "items": { "type": "variable", "id": 1 } } } },
+      "slots": {
+        "step": {
+          "rack": false,
+          "inputs": { "ports": { "item": { "kind": { "type": "variable", "id": 0 } } } },
+          "outputs": { "ports": { "result": { "kind": { "type": "variable", "id": 1 } } } }
+        }
+      }
+    },
+    "half-speed": {
+      "args": {}, "fields": {}, "execute": "sync", "variables": [{ "name": "In" }, { "name": "Out" }],
+      "inputs": {}, "inputRow": 0, "outputs": {}, "outputRow": 1,
+      "slots": { "node": { "rack": false, "inputs": { "row": 0 }, "outputs": { "row": 1 } } }
+    },
+    "effects": {
+      "args": {}, "fields": {}, "execute": "sync", "variables": [],
+      "inputs": { "image": { "kind": { "type": "texture" } } },
+      "outputs": { "image": { "kind": { "type": "texture" } } },
+      "slots": {
+        "steps": {
+          "rack": true,
+          "inputs": { "ports": { "image": { "kind": { "type": "texture" } } } },
+          "outputs": { "ports": { "image": { "kind": { "type": "texture" } } } }
+        }
+      }
+    }
+  },
+  "interfaces": {
+    "empty": {
+      "config": {}, "inputs": { "list": { "type": "array", "items": { "type": "any" } } },
+      "outputs": { "list": { "type": "array", "items": { "type": "any" } } },
+      "slots": { "step": { "rack": false, "offers": { "item": { "type": "any" } }, "wants": { "result": { "type": "any" } }, "items": [], "errors": {} } }
+    },
+    "map": {
+      "config": {}, "inputs": { "list": { "type": "array", "items": { "type": "texture" } } },
+      "outputs": { "list": { "type": "array", "items": { "type": "texture" } } },
+      "slots": { "step": {
+        "rack": false, "offers": { "item": { "type": "texture" } }, "wants": { "result": { "type": "texture" } },
+        "items": [{ "node": "blur", "inputs": { "item": "image" }, "outputs": { "result": "image" } }], "errors": {}
+      } }
+    },
+    "slow": {
+      "config": {}, "inputs": { "image": { "type": "texture" }, "radius": { "type": "number" } }, "outputs": { "image": { "type": "texture" } },
+      "slots": { "node": {
+        "rack": false, "offers": { "image": { "type": "texture" }, "radius": { "type": "number" } }, "wants": { "image": { "type": "texture" } },
+        "items": [{ "node": "inner", "inputs": { "image": "image", "radius": "radius" }, "outputs": { "image": "image" } }], "errors": {}
+      } }
+    },
+    "effects": {
+      "config": {}, "inputs": { "image": { "type": "texture" } }, "outputs": { "image": { "type": "texture" } },
+      "slots": { "steps": {
+        "rack": true, "offers": { "image": { "type": "texture" } }, "wants": { "image": { "type": "texture" } },
+        "items": [{ "node": "soft" }, { "node": "softer" }], "errors": {}
+      } }
+    }
+  },
+  "bodies": {
+    "empty": { "mount": { "mode": "slot", "field": "step" } },
+    "map": { "mount": { "mode": "slot", "field": "step", "child": "blur" } },
+    "slow": { "mount": { "mode": "grip", "field": "node", "child": "inner" } },
+    "effects": { "children": [
+      { "mount": { "mode": "slot", "field": "steps", "child": "soft" } },
+      { "mount": { "mode": "slot", "field": "steps", "child": "softer" } },
+      { "mount": { "mode": "slot", "field": "steps" } }
+    ] }
+  }
+}

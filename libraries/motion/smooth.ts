@@ -1,4 +1,4 @@
-import { delta, all, type Seconds } from "@gemma/core";
+import { delta, type Seconds } from "@gemma/core";
 import { plate } from "@gemma/ui";
 import { bent, Follower, type Followed, type Target } from "./follow.ts";
 
@@ -7,16 +7,16 @@ const left = (elapsed: number, time: number) => time > 0 ? Math.exp(-settle * el
 
 type Row<T> = {
   /** The value to follow. */
-  value: T | null;
+  value: T;
   /** How long it takes to climb to a higher value, in seconds. */
-  rise: Seconds<0> | null;
+  rise: Seconds<0>;
   /** How long it takes to drop to a lower value, in seconds. */
-  fall: Seconds<0> | null;
+  fall: Seconds<0>;
 };
 
 type Result<T> = {
   /** The value on its way to the one it follows. */
-  result: Followed<T> | null;
+  result: Followed<T>;
 };
 
 export default class Smooth<T extends Target> {
@@ -32,17 +32,16 @@ export default class Smooth<T extends Target> {
   rise: Seconds<0> = 0.3;
   fall: Seconds<0> = 0.3;
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    this.follower.items.length = given.length;
-    return given.map((row, i) => this.follower.advance(i, row, ({ gap }, shift) => {
-      const time = (gap: number) => (gap < 0 ? row.rise : row.fall) ?? 0, rest = gap * left(delta(), time(gap)) + shift;
+  execute({ value, rise, fall }: Row<T>): Result<T> {
+    return this.follower.advance(value, ({ gap }, shift) => {
+      const time = (gap: number) => gap < 0 ? rise : fall, rest = gap * left(delta(), time(gap)) + shift;
       return { gap: time(rest) > 0 ? rest : 0 };
-    }));
+    });
   }
 
-  display({ value, rise, fall }: Row<T>) {
+  display({ value, rise, fall }: Partial<Row<T>>) {
     return plate(
-      this.follower.display(value, all<Smooth<T>>().index),
+      this.follower.display(value),
       bent("rise", rise, (t, reach) => 1 - left(t, reach)),
       bent("fall", fall, left),
     );

@@ -28,15 +28,15 @@ function rays(size: number, decay: number, side: number, left: number, top: numb
   return paths;
 }
 
-function hall(size: number | null, decay: number | null, sounding: boolean) {
+function hall(size: number | undefined, decay: number | undefined, sounding: boolean) {
   const color = sounding ? "cable" : "quiet", range = plan.most - plan.least;
   return canvas(plan.width, height, p => {
     const from = part(size ?? smallest), grip = { cursor: "ew-resize", onDrag: controlDrag("size", ({ dx }) => ({ size: dx ? Number(sizeAt(moved(from, dx, 2 / range)).toPrecision(4)) : size })) } satisfies Look;
     p.rect(0, 0, plan.width, height, { fill: "glass", ...grip });
-    if (size === null) return void p.show(null, 0, 0, plan.width, height);
+    if (size === undefined) return void p.show(null, 0, 0, plan.width, height);
     const side = plan.least + range * from, x = (plan.width - side) / 2, y = plan.middle - side / 2;
     p.rect(x, y, side, side, { stroke: "quiet", width: 1.6 });
-    if (decay !== null) rays(size, decay, side, x, y).forEach((d, i) => {
+    if (decay !== undefined) rays(size, decay, side, x, y).forEach((d, i) => {
       if (d) p.path(d, { stroke: color, opacity: 0.9 * (1 - i / shades) ** 2, width: 1.1 });
     });
     p.circle(x + source[0] * side, y + source[1] * side, 2.6, color);
@@ -44,13 +44,13 @@ function hall(size: number | null, decay: number | null, sounding: boolean) {
   });
 }
 
-function tail(decay: number | null, sounding: boolean) {
+function tail(decay: number | undefined, sounding: boolean) {
   const { width, rim, top, foot } = fade, view = steady(viewOf(decay ?? 0, 4));
-  const grip = { cursor: "ew-resize", onDrag: controlDrag("decay", ({ dx }) => ({ decay: decay === null ? undefined : moved(decay, dx, view / span, { min: briefest, max: min(longest, view) }) })) } satisfies Look;
+  const grip = { cursor: "ew-resize", onDrag: controlDrag("decay", ({ dx }) => ({ decay: decay === undefined ? undefined : moved(decay, dx, view / span, { min: briefest, max: min(longest, view) }) })) } satisfies Look;
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, { fill: "glass", ...grip });
     seconds(p, rim, foot, span, view);
-    if (decay === null) return;
+    if (decay === undefined) return;
     const end = span * decay / view;
     let bars = `M${rim} ${foot - 1}V${top}`;
     for (let i = 1; 3 * i < end; i++) bars += `M${rim + 3 * i} ${foot - 1}v${(-max(1, tall * (1 - 3 * i / end) * (0.45 + 0.55 * rough(i)))).toFixed(1)}`;
@@ -192,16 +192,16 @@ function reflect(hall: Hall, rate: number, dry: Float32Array) {
 
 type Row = {
   /** The sound to put in the room. */
-  sound: Sound | null;
+  sound: Sound | undefined;
   /** How large the room is, in meters. */
-  size: Range<1, 80> & Unit<"m"> | null;
+  size: Range<1, 80> & Unit<"m">;
   /** How long the sound lingers, in seconds. */
-  decay: Seconds<0.05, 60> | null;
+  decay: Seconds<0.05, 60>;
 };
 
 type Result = {
   /** Only the reflections, ready to mix with the original sound. */
-  wet: Sound | null;
+  wet: Sound;
 };
 
 export default class Room {
@@ -213,31 +213,28 @@ export default class Room {
       <path d="M2 2h14v14H2ZM5 12l5.5-10L16 9l-6 7L2 8"/>
     </svg>`,
   };
-  private halls: (Hall | undefined)[] = [];
+  private hall?: Hall;
   size: Range<1, 80> & Unit<"m"> = 12;
   decay: Seconds<0.05, 60> = 1.5;
 
-  execute(given: readonly Row[]): Result[] {
-    this.halls.length = given.length;
-    return given.map(({ sound, size, decay }, index) => {
-      const hall = this.halls[index];
-      const input = incoming(sound, hall);
-      if (!input || size === null || decay === null) {
-        this.halls[index] = undefined;
-        return { wet: null };
-      }
-      const { rate, samples: dry } = input.sound;
-      if (!sound && !hall) return { wet: input.sound };
-      const state = room(rate, size, decay, dry.length / 2, hall?.rate === rate ? hall : undefined), samples = reflect(state, rate, dry);
-      const done = input.ended && state.quiet >= state.lap;
-      this.halls[index] = done ? undefined : { ...state, ...input.source };
-      return { wet: { ...input.sound, samples } };
-    });
+  execute({ sound, size, decay }: Row): Result | undefined {
+    const hall = this.hall;
+    const input = incoming(sound, hall);
+    if (!input) {
+      this.hall = undefined;
+      return;
+    }
+    const { rate, samples: dry } = input.sound;
+    if (!sound && !hall) return { wet: input.sound };
+    const state = room(rate, size, decay, dry.length / 2, hall?.rate === rate ? hall : undefined), samples = reflect(state, rate, dry);
+    const done = input.ended && state.quiet >= state.lap;
+    this.hall = done ? undefined : { ...state, ...input.source };
+    return { wet: { ...input.sound, samples } };
   }
 
-  display({ sound, size, decay }: Row) {
+  display({ sound, size, decay }: Partial<Row>) {
     return plate(
-      row(hall(size, decay, sound !== null), tail(decay, sound !== null)).ports({ input: "sound", output: "wet" }),
+      row(hall(size, decay, sound !== undefined), tail(decay, sound !== undefined)).ports({ input: "sound", output: "wet" }),
       field("size", { step: 1 }), field("decay"),
     );
   }

@@ -161,11 +161,11 @@ fn sender(folder: &Path) -> Engine {
             values = [1];
             stop = 1e9;
             static test = 'fields to:string rate:number more:number values:number[] stop:number; in to rate more values stop; out took:boolean';
-            execute([{to, rate, more, values, stop}]) {
-                if (performance.now() >= stop) return [{took: false}];
+            execute({to, rate, more, values, stop}) {
+                if (performance.now() >= stop) return {took: false};
                 const n = delta() && Math.round(delta()*rate/values.length) + more;
                 const send = x => write(`sound:${to}?append`, {rate, samples:new Float32Array(2*n).fill(x)});
-                return [{took: values.map(send).every(Boolean)}];
+                return {took: values.map(send).every(Boolean)};
             }
         }"#).unwrap();
     engine
@@ -235,7 +235,7 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
             execute() {
                 const kept = levels(heard, [20, 500, 20000]);
                 const quiet = levels({ rate: 48000, samples: new Float32Array(8192) }, [20, 20000]);
-                return [{ bass: kept[0], treble: kept[1], rest: between(300, 1000), all: between(20, 20000), silence: quiet[0] }];
+                return { bass: kept[0], treble: kept[1], rest: between(300, 1000), all: between(20, 20000), silence: quiet[0] };
             }
         };"#;
     let folder = tempfile::tempdir_in("target").unwrap();
@@ -260,7 +260,7 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
         ("silence", 0.),
         ("all", shown(f64::hypot(0.5, 0.25))),
     ] {
-        let level = live.results()["levels"][port][0].as_f64().unwrap();
+        let level = live.results()["levels"][port].as_f64().unwrap();
         assert!((level - expected).abs() < 0.002, "{port}: {level}");
     }
 }
@@ -294,10 +294,10 @@ fn a_beat_is_found_held_through_a_break_and_not_heard_in_noise() {
             execute() {
                 const heard = follow(15, drums).filter(([time]) => time > 5);
                 const off = heard.map(([time, , beats]) => beats - time * bpm / 60);
-                return [{
+                return {
                     tempo: heard.map(([, tempo]) => tempo), away: Math.max(...off.map(n => Math.abs(n - Math.round(n)))) * 60 / bpm,
                     noise: follow(8, () => 0.4 * noise()).filter(([, tempo]) => tempo !== null).length,
-                }];
+                };
             }
         };"#;
     let folder = tempfile::tempdir_in("target").unwrap();
@@ -333,8 +333,8 @@ fn sound_mix_adds_all_128_sounds_from_a_list() {
             mix = new Mix();
             execute() {
                 delta();
-                const [{mixed}] = this.mix.execute([{sound:[this.blocks]}]);
-                return [{level:mixed?.samples[959] ?? null}];
+                const {mixed} = this.mix.execute({sound:[this.blocks]});
+                return {level:mixed.samples[959]};
             }
         }"#
     .replace("MIX", &node_path("sound-mix"));
@@ -345,7 +345,7 @@ fn sound_mix_adds_all_128_sounds_from_a_list() {
     live.play_to(at).unwrap();
     live.refresh_at(&["mix".into()], at).unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
-    assert_eq!(live.results()["mix"]["level"][0], 8256. / 16384.);
+    assert_eq!(live.results()["mix"]["level"], 8256. / 16384.);
 }
 
 #[test]
@@ -365,7 +365,7 @@ fn speaker_preserves_sparse_pairs_and_reports_a_smaller_interface() {
                     const samples = new Float32Array(frames * 2);
                     if (frames) samples.set([first / 64, (first + 1) / 64]);
                     speaker("sound:Rack%3F?" + first + "?desk", {samples, rate:48000});
-                } return [{}]; }
+                } return {}; }
         }"#,
         )
         .unwrap();
@@ -424,7 +424,7 @@ fn each_writer_appends_in_order_and_their_samples_add_on_the_same_clock() {
     let send = |values| json!({"kind":"send","values":{"to":"desk%3Ftwo","values":values}});
     let project = graph(json!({"a":send([1., -1.]),"b":send([0.5, -0.5])}));
     let answer = engine.compile(&project).unwrap().run().unwrap();
-    assert_eq!(answer["a"]["took"][0], false);
+    assert_eq!(answer["a"]["took"], false);
     let mut live = engine.live(&project).unwrap();
     live.perform(true).unwrap();
     assert!(!live.listens().unwrap());
@@ -552,8 +552,8 @@ fn a_writer_that_cannot_fit_its_samples_fails_on_its_own_card() {
         export default class {
             rate = 48000;
             static test = 'fields rate:number; in rate';
-            execute([{rate}]) {
-                write('sound:?append', {rate, samples: new Float32Array(32).fill(delta() ? 0.5 : 0.25)}); return [{}]; }
+            execute({rate}) {
+                write('sound:?append', {rate, samples: new Float32Array(32).fill(delta() ? 0.5 : 0.25)}); return {}; }
         }"#)
         .unwrap();
     let project = graph(json!({
@@ -592,15 +592,15 @@ fn concurrent_writers_keep_every_frame_when_their_cuts_differ() {
         even = false;
         static test = 'fields even:boolean; in even';
         next = 0;
-        execute([{even}]) {
+        execute({even}) {
             const next = this.next;
-            if (!delta()) return [{}];
+            if (!delta()) return {};
             const n = even ? 480 : next%960 ? 481 : 479;
             const samples = Float32Array.from({length:n*2}, (_,i) => next+(i>>1)+1);
             if (even) samples[0] = NaN;
             write("sound:?append",{rate:48000,samples});
             this.next += n;
-            return [{}];
+            return {};
         }
     }"#,
         )
@@ -647,13 +647,13 @@ fn a_standing_sound_plays_only_the_winning_value_once() {
         export default class {
             level = 1;
             static test = 'fields level:number; in level';
-            execute([{level}]) {
+            execute({level}) {
                 if (delta()) {
                     const play = x => write("sound:plain", {rate:48000, samples:new Float32Array(960).fill(x)});
                     play(level);
                     if (level === 1) write("sound:short?append", {rate:96000, samples:new Float32Array([1,-1,0,0])});
                 }
-                return [{}];
+                return {};
             }
         }"#).unwrap();
     let mut live = engine
@@ -718,7 +718,7 @@ fn a_script_continues_from_its_own_cursor_after_a_silent_rehearsal() {
                 this.frame += count;
                 this.carry = exact - count;
                 this.total = this.total == null ? 0 : this.total + delta();
-                return [{ total: this.total }];
+                return { total: this.total };
             }
         }"#,
         )
@@ -738,7 +738,7 @@ fn a_script_continues_from_its_own_cursor_after_a_silent_rehearsal() {
         live.refresh_at(&["a".into(), "b".into()], at).unwrap();
         let total = if us == 0 { 0. } else { 3.4 };
         for id in ["a", "b"] {
-            assert!((live.results()[id]["total"][0].as_f64().unwrap() - total).abs() < 1e-12);
+            assert!((live.results()[id]["total"].as_f64().unwrap() - total).abs() < 1e-12);
         }
         assert!(!live.perform(true).unwrap());
         let first = live.play_to(at).unwrap();
@@ -779,7 +779,7 @@ fn steps_and_live_ticks_share_one_sample_cursor() {
                 const {first,count}=soundSpan(48000), other=soundSpan(44100);
                 if (this.end !== undefined && this.end !== other.first) throw "Skipped or repeated a frame";
                 this.end = other.first + other.count;
-                return [{ first, count }];
+                return { first, count };
             }
         }"#)
         .unwrap();
@@ -871,7 +871,7 @@ fn the_same_input_frames_reach_each_reader_once() {
             execute() {
                 const s = read('sound:');
                 if (s) write('sound:?append',s);
-                return [{}];
+                return {};
             }
         }"#,
         )
@@ -931,22 +931,25 @@ fn independent_readers_split_and_join_finished_blocks_on_cables_and_channels() {
             execute() {
                 const i = this.i;
                 delta();
-                if (i === 5) return [{ s: null, tagged: null }];
+                if (i === 5) {
+                    write('channel:music', null);
+                    return;
+                }
                 this.i++;
                 const s = {rate:1000, samples:Float32Array.from({length:30}, (_,j)=>15*(i-1)+1+(j>>1))};
                 write('channel:music',s);
-                return [{ s, tagged: { ...s, number: i + 1 } }];
+                return { s, tagged: { ...s, number: i + 1 } };
             }
         }"#)
         .unwrap();
     engine.fixture("hear",r#"
         import { read } from '@gemma/core';
         export default class {
-            static test = 'in s:sound tagged:sound; out heard:unknown';
-            execute([{s,tagged}]) {
+            static test = 'in s?:sound tagged?:sound; out heard:unknown';
+            execute({s,tagged}) {
                 delta();
-                const data = block => block && Array.from(block.samples.filter((_,j)=>!(j%2)));
-                return [{heard:[data(s),data(read('channel:music')),tagged?.number ?? null,tagged?.samples.length ?? null]}];
+                const data = block => block ? Array.from(block.samples.filter((_,j)=>!(j%2))) : null;
+                return {heard:[data(s),data(read('channel:music')),tagged?.number ?? null,tagged?.samples.length ?? null]};
             }
         }"#).unwrap();
     let listener = json!({"kind":"hear","inputs":{"s":"in.s","tagged":"in.tagged"}});
@@ -973,8 +976,8 @@ fn independent_readers_split_and_join_finished_blocks_on_cables_and_channels() {
         live.refresh_at(&["a".into(), "b".into()], time).unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
         for id in ["a", "b"] {
-            let heard = &live.results()[id]["heard"][0];
-            let expected = if ms == 0 {
+            let heard = &live.results()[id]["heard"];
+            let expected = if ms == 0 || ms == 90 {
                 Value::Null
             } else {
                 let mut sent = (start..start + count).collect::<Vec<_>>();
@@ -1006,7 +1009,7 @@ fn a_waiting_group_publishes_its_samples_only_once_and_keeps_the_next_ones() {
             delta();
             const s={rate:1000,samples:Float32Array.from({length:20},(_,j)=>10*i+1+(j>>1))};
             write('channel:music',s);
-            return [{ s }];
+            return { s };
         }
         }
     "#,
@@ -1016,8 +1019,8 @@ fn a_waiting_group_publishes_its_samples_only_once_and_keeps_the_next_ones() {
         import { existsSync, writeFileSync } from 'node:fs';
         import { read, write } from '@gemma/core';
         export default class {
-            static test = 'in s:sound; out got:unknown';
-            async *execute([{s}]) {
+            static test = 'in s?:sound; out got:unknown';
+            async *execute({s}) {
                 for(let i=0;;i++){
                     const part = read('channel:music'), input = read('sound:source');
                     if (i === 1) {
@@ -1026,8 +1029,8 @@ fn a_waiting_group_publishes_its_samples_only_once_and_keeps_the_next_ones() {
                         if (input?.samples[0] !== read('sound:source')?.samples[0]) throw 'Different readings during one tick';
                     }
                     if (s && part) write('sound:?append', {rate:48000,samples:new Float32Array(2*Math.round(48000*delta())).fill(i)});
-                    const data = block => block && Array.from(block.samples.filter((_,j)=>!(j%2)));
-                    ([{s}] = yield [{got:[data(s),data(part),input?.samples[0] ?? null]}]);
+                    const data = block => block ? Array.from(block.samples.filter((_,j)=>!(j%2))) : null;
+                    ({s} = yield {got:[data(s),data(part),input?.samples[0] ?? null]});
                 }
             }
         }
@@ -1044,7 +1047,7 @@ fn a_waiting_group_publishes_its_samples_only_once_and_keeps_the_next_ones() {
         live.refresh_at(&["later".into()], Duration::from_millis(ms))
             .unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        live.results()["later"]["got"][0].clone()
+        live.results()["later"]["got"].clone()
     };
     assert!(play(&mut live, 0).pending);
     assert_eq!(end(&mut live, 0), json!([null, null, null]));
@@ -1091,10 +1094,9 @@ fn standby_checks_the_whole_block_and_starts_on_its_first_sample() {
         export default class extends Player {
             execute(given) {
                 const play = performance.now() > 0;
-                return super.execute(given.map(row => ({ ...row, play, time: 1/3 }))).map(result => {
-                    const samples = result.sound?.samples;
-                    return { ...result, first: samples?.[0], end: samples?.at(-1) };
-                });
+                const result = super.execute({ ...given, play, time: 1/3 });
+                const samples = result.sound?.samples;
+                return { ...result, first: samples?.[0], end: samples?.at(-1) };
             }
         }"#;
     let mut spec = crate::common::signature("sound").clone();
@@ -1113,11 +1115,11 @@ fn standby_checks_the_whole_block_and_starts_on_its_first_sample() {
     let g = graph(json!({"cue":{"kind":"player","values":{"file":"cue.wav"}}}));
     let mut plan = engine.compile(&g).unwrap();
     let silent = plan.run_frame(0, g.ticks).unwrap();
-    assert_eq!(silent["cue"]["ready"][0], true);
-    assert_eq!(silent["cue"]["first"][0], 0);
+    assert_eq!(silent["cue"]["ready"], true);
+    assert_eq!(silent["cue"]["first"], 0);
     let play = plan.run_frame(1, g.ticks).unwrap();
     let heard = &play["cue"];
-    assert_eq!(heard["ready"][0], true);
-    assert_eq!(heard["first"][0], count(16_000));
-    assert_eq!(heard["end"][0], count(16_000 + 48_000 / g.ticks - 1));
+    assert_eq!(heard["ready"], true);
+    assert_eq!(heard["first"], count(16_000));
+    assert_eq!(heard["end"], count(16_000 + 48_000 / g.ticks - 1));
 }

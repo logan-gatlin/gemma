@@ -1,5 +1,5 @@
 import { internal } from "@gemma/core/internal.ts";
-import { type Several, type Text } from "@gemma/core";
+import type { Several, Text } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { ownTextures } from "@gemma/graphics/pass.ts";
@@ -14,7 +14,7 @@ type Row = {
 };
 type Result = {
   /** The code, for Material or Render. */
-  surfaceShader: Shader | null;
+  surfaceShader: Shader;
 };
 
 export default class SurfaceShader {
@@ -33,15 +33,13 @@ export default class SurfaceShader {
   };
   source: Text<"wgsl"> = standard.source;
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ parameters }: Row): Result | undefined {
     const { source } = this, made = running(source, shading);
     foresee(() => [shading(made)]);
     const { most, shared } = ownTextures(), count = made.textures.length + (shared ? made.arrays.length : 0);
     if (count > most) throw `This graphics card takes only ${most} textures${shared ? " and lists" : ""} in a Surface Shader, and this code has ${count}.`;
-    return rows.map(({ parameters }, index) => {
-      const fed = withParameters(made, parameters, index, values => feed(made, values));
-      return { surfaceShader: fed && { source, ...bindings(fed) } };
-    });
+    const fed = withParameters(made, parameters, values => feed(made, values));
+    if (fed) return { surfaceShader: { source, ...bindings(fed) } };
   }
 
   display() {

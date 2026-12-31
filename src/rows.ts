@@ -139,15 +139,13 @@ export default (api: { readonly weaver: Weaver; dictionary(): Record<string, unk
     const make = weaver.weave<(walk: Walk, known: typeof isRecord, create: typeof dictionary) => Access>(["walk", "isRecord", "dictionary"], `${code.join("\n")}
       return {
         read(c, i) { const a = c[0][i]; return a === null ? null : ${row.clone("a")}; },
-        same(c, i, d, j) { const a = c[0][i], b = d[0][j]; return a === null || b === null ? a === b : ${row.same("a", "b")}; },
-        move(c, i, d, j) { return (c[0][i] = d[0][j]) !== null; },
         write(c, i, x) { const v = ${row.take("x")}; if (v === undefined || v === null) return false; c[0][i] = v; return true; },
         open(c, length) { const rows = c[0], list = new Array(length); for (let i = 0; i < length; i++) { const a = rows[i]; list[i] = a === null ? null : ${row.clone("a")}; } return list; },
         fill(c, list, skip) {
           const rows = c[0];
           for (let i = 0; i < list.length; i++) {
             const x = list[i];
-            if (x === null && skip(i)) continue;
+            if (x == null && skip(i, x)) continue;
             const v = ${row.take("x")};
             if (v === undefined || v === null) return false;
             rows[i] = v;
@@ -181,7 +179,7 @@ export default (api: { readonly weaver: Weaver; dictionary(): Record<string, unk
     else if (kinds.size === 1 && kind === "list" && depth < DEEP) {
       const items = guess(there.flatMap(x => (x as readonly unknown[]).slice(0, SAMPLES)), DEEP);
       if (scalars.includes(items.type)) spec = array(items);
-    } else if (kinds.size === 1 && kind === "object" && depth < DEEP && !there.some(whole)) {
+    } else if (kinds.size === 1 && kind === "object" && depth < DEEP && there.every(x => isRecord(x as object) && !whole(x))) {
       const names = [...new Set(there.flatMap(x => Object.keys(Object(x))))];
       if (names.length <= WIDE) spec = struct(Object.fromEntries(names.map(name => [name, guess(there.map(x => Object.hasOwn(x, name) ? (x as Table<unknown>)[name] : undefined), depth + 1)])));
     }

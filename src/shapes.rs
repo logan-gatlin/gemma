@@ -1,3 +1,7 @@
+#[path = "shapes/native.rs"]
+mod native;
+pub(crate) use native::{captures, tuple_index};
+
 use crate::graph::Misfits;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -20,13 +24,50 @@ pub type Length = Option<u32>;
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Shape {
     Any,
-    One,
+    Undefined,
     Number,
     Boolean,
     String,
     Address,
     Sound,
     Texture,
+    Date,
+    Bigint,
+    Buffer {
+        shared: bool,
+    },
+    Typed {
+        array: String,
+        parts: Vec<Shape>,
+    },
+    Map {
+        parts: Vec<Shape>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        readonly: bool,
+    },
+    Set {
+        parts: Vec<Shape>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        readonly: bool,
+    },
+    Tuple {
+        parts: Vec<Shape>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rest: Option<usize>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        readonly: bool,
+    },
+    Template {
+        texts: Vec<String>,
+        parts: Vec<Shape>,
+    },
+    Recursive {
+        id: usize,
+        body: Box<Shape>,
+    },
+    Reference {
+        id: usize,
+    },
     Mesh {
         mesh: Ports,
     },
@@ -50,13 +91,8 @@ pub enum Shape {
     },
     #[serde(rename = "struct")]
     Record {
-        #[serde(deserialize_with = "record_fields")]
         fields: Ports,
-        #[serde(
-            default,
-            deserialize_with = "record_index",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         index: Option<Box<Shape>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
@@ -64,7 +100,6 @@ pub enum Shape {
         word: Option<String>,
     },
     Optional {
-        #[serde(deserialize_with = "optional_field")]
         optional: Box<Shape>,
     },
     Literal {
@@ -74,67 +109,6 @@ pub enum Shape {
     Union {
         union: Vec<Shape>,
     },
-}
-
-#[derive(Deserialize)]
-struct Member {
-    #[serde(flatten)]
-    kind: Field,
-    #[serde(default)]
-    nullable: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-enum Field {
-    Array {
-        items: Box<Member>,
-        length: Length,
-    },
-    #[serde(alias = "choice")]
-    Union {
-        union: Vec<Member>,
-    },
-    #[serde(untagged)]
-    Other(Shape),
-}
-
-impl Member {
-    fn shape(self) -> Shape {
-        let kind = match self.kind {
-            Field::Array { items, length } => Shape::array(items.shape(), length),
-            Field::Union { union } => Shape::Union {
-                union: union.into_iter().map(Member::shape).collect(),
-            },
-            Field::Other(kind) => kind,
-        };
-        if !self.nullable {
-            return kind;
-        }
-        let mut union = match kind {
-            Shape::Union { union } => union,
-            kind => vec![kind],
-        };
-        if !union.contains(&Shape::NULL) {
-            union.push(Shape::NULL);
-        }
-        Shape::Union { union }
-    }
-}
-
-fn record_fields<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Ports, D::Error> {
-    Ok(IndexMap::<String, Member>::deserialize(data)?
-        .into_iter()
-        .map(|(key, field)| (key, field.shape()))
-        .collect())
-}
-
-fn record_index<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Option<Box<Shape>>, D::Error> {
-    Ok(Option::<Member>::deserialize(data)?.map(|field| Box::new(field.shape())))
-}
-
-fn optional_field<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Box<Shape>, D::Error> {
-    Ok(Box::new(Member::deserialize(data)?.shape()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,7 +125,9 @@ enum Match {
     Suggested,
     Wired,
     Guaranteed,
+    Pattern,
     Assignable,
+    Possible,
 }
 
 impl Shape {
@@ -160,20 +136,27 @@ impl Shape {
     };
 
     pub fn is_open(&self) -> bool {
-        [Self::Any, Self::One, Self::NULL].contains(self)
+        matches!(self, Self::Any | Self::Undefined)
+    }
+
+    pub fn nullish(&self) -> bool {
+        matches!(self, Self::Undefined | &Self::NULL)
     }
 
     pub fn is_picture(&self) -> bool {
         match self {
             Self::Texture { .. } => true,
-            Self::Union { union } => union.iter().all(Self::is_picture),
+            Self::Union { union } => {
+                union.iter().any(Self::is_picture)
+                    && union.iter().all(|s| s.nullish() || s.is_picture())
+            }
             _ => false,
         }
     }
 
     pub fn may_be_picture(&self) -> bool {
         match self {
-            Self::Any | Self::One | Self::Texture { .. } => true,
+            Self::Any | Self::Texture { .. } => true,
             Self::Union { union } => union.iter().any(Self::may_be_picture),
             _ => false,
         }
@@ -224,6 +207,14 @@ impl Shape {
 
     pub(crate) fn extends(&self, target: &Self) -> bool {
         target.matches(self, false, Match::Assignable)
+    }
+
+    pub(crate) fn fits_pattern(&self, pattern: &Self) -> bool {
+        pattern.matches(self, false, Match::Pattern)
+    }
+
+    pub(crate) fn may_extend(&self, target: &Self) -> bool {
+        target.matches(self, false, Match::Possible)
     }
 
     pub(crate) fn fill_colors(&self, given: &mut Shape) {
@@ -277,24 +268,69 @@ impl Shape {
     }
 
     fn matches(&self, output: &Shape, port: bool, rule: Match) -> bool {
+        self.matches_in(output, port, rule, &[])
+    }
+
+    fn matches_in(
+        &self,
+        output: &Shape,
+        port: bool,
+        rule: Match,
+        trail: &[(&Shape, &Shape)],
+    ) -> bool {
         use Shape::*;
         match (self, output) {
             (Any, _) => true,
-            (_, Any | One) => matches!(rule, Match::Suggested | Match::Wired),
-            (One, _) => !output.is_list() || output.items().is_none(),
-            (_, Union { union }) => union.iter().all(|member| self.matches(member, port, rule)),
+            (_, Any) => matches!(rule, Match::Suggested | Match::Wired | Match::Possible),
+            (Recursive { .. } | Reference { .. }, _) | (_, Recursive { .. } | Reference { .. }) => {
+                self.recursive_match(output, port, rule, trail)
+            }
+            (_, Union { union }) => union
+                .iter()
+                .all(|member| self.matches_in(member, port, rule, trail)),
             (Union { union }, _) => union
                 .iter()
-                .any(|member| member.matches(output, port, rule)),
+                .any(|member| member.matches_in(output, port, rule, trail)),
+            (_, Undefined) if port => true,
+            (String | Address, Template { .. }) => true,
+            (Template { texts, parts }, _) => native::template(texts, parts, output, rule),
+            (Tuple { .. }, _) | (_, Tuple { .. }) => native::tuple(self, output, rule, trail),
             (
-                _,
-                Literal {
-                    literal: crate::Literal::Null,
+                Map { parts, readonly },
+                Map {
+                    parts: given,
+                    readonly: frozen,
                 },
-            ) if port => true,
+            )
+            | (
+                Set { parts, readonly },
+                Set {
+                    parts: given,
+                    readonly: frozen,
+                },
+            ) => {
+                (*readonly || !frozen)
+                    && parts
+                        .iter()
+                        .zip(given)
+                        .all(|(a, b)| a.matches_in(b, false, rule, trail))
+            }
+            (
+                Typed { array, parts },
+                Typed {
+                    array: other,
+                    parts: given,
+                },
+            ) => {
+                array == other
+                    && parts
+                        .iter()
+                        .zip(given)
+                        .all(|(a, b)| a.matches_in(b, false, rule, trail))
+            }
             (Mesh { mesh: a }, Mesh { mesh: b }) => a.iter().all(|(k, v)| {
                 b.get(k).map_or(rule == Match::Wired, |actual| {
-                    v.matches(actual, false, rule)
+                    v.matches_in(actual, false, rule, trail)
                 })
             }),
 
@@ -329,29 +365,32 @@ impl Shape {
                 index.as_ref().is_none_or(|item| {
                     other
                         .as_ref()
-                        .is_none_or(|part| item.matches(part, false, rule))
+                        .is_none_or(|part| item.matches_in(part, false, rule, trail))
                         && produced.iter().all(|(name, part)| {
-                            fields.contains_key(name) || item.matches(part, false, rule)
+                            fields.contains_key(name) || item.matches_in(part, false, rule, trail)
                         })
                 }) && fields
                     .iter()
                     .all(|(name, input)| match (input, produced.get(name)) {
                         (Optional { .. }, None) => true,
                         (Optional { optional }, Some(Optional { optional: actual })) => {
-                            optional.matches(actual, false, rule)
+                            optional.matches_in(actual, true, rule, trail)
                         }
                         (Optional { optional }, Some(actual)) => {
-                            optional.matches(actual, false, rule)
+                            optional.matches_in(actual, true, rule, trail)
                         }
                         (_, None | Some(Optional { .. })) => false,
-                        (input, Some(actual)) => input.matches(actual, false, rule),
+                        (input, Some(actual)) => input.matches_in(actual, false, rule, trail),
                     })
             }
             _ => match (self.list(), output.list()) {
                 (Some((length, items)), Some((produced, given))) => {
-                    if rule == Match::Assignable {
+                    let strict =
+                        matches!(rule, Match::Pattern | Match::Assignable | Match::Possible);
+                    if strict {
                         match (self, output) {
                             (Array { .. }, Array { .. }) | (Points { .. }, Points { .. }) => {}
+                            (Array { .. }, Vector { .. }) if rule != Match::Pattern => {}
                             (Vector { name: a, .. }, Vector { name: b, .. }) if a == b => {}
                             _ => return false,
                         }
@@ -359,17 +398,22 @@ impl Shape {
                     let rgb = matches!(rule, Match::Suggested | Match::Wired)
                         && produced == Some(3)
                         && matches!(self, Vector { name: Some(name), .. } if name == "color");
-                    let gaps = port
-                        || matches!(self, Points { .. }) && rule == Match::Guaranteed
-                        || self.item().is_some() && matches!(rule, Match::Suggested | Match::Wired);
-                    if !gaps
+                    let points = matches!(self, Points { .. }) && !strict;
+                    if !points
                         && rule == Match::Guaranteed
                         && matches!(output, Points { .. })
-                        && !items.matches(&Self::NULL, false, rule)
+                        && !items.matches_in(&Self::NULL, false, rule, trail)
                     {
                         return false;
                     }
-                    (rgb || holds(length, produced)) && items.matches(given, gaps, rule)
+                    let fits = |part: &Shape| {
+                        points && *part == Self::NULL || items.matches_in(part, false, rule, trail)
+                    };
+                    (rgb || holds(length, produced))
+                        && match given {
+                            Union { union } => union.iter().all(fits),
+                            _ => fits(given),
+                        }
                 }
                 _ => self == output,
             },
@@ -381,7 +425,7 @@ pub(crate) fn holds(wanted: Length, given: Length) -> bool {
     wanted.is_none() || wanted == given
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortGroup {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beside: Vec<String>,
@@ -457,9 +501,22 @@ impl FileSlot {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SlotView {
+    pub rack: bool,
+    pub offers: Ports,
+    pub wants: Ports,
+    pub items: Vec<crate::Binding>,
+    pub errors: IndexMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Interface {
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub slots: IndexMap<String, SlotView>,
     #[serde(skip)]
     pub signature: std::sync::Arc<crate::signatures::NodeSignature>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<Vec<Shape>>,
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub args: Values,
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
@@ -474,8 +531,6 @@ pub struct Interface {
     pub wgsl: Vec<(String, String)>,
     #[serde(default, skip_serializing)]
     pub written: Values,
-    #[serde(skip)]
-    pub components: Option<Shape>,
     #[serde(skip)]
     pub misfits: Misfits,
     #[serde(skip)]
@@ -493,8 +548,6 @@ pub struct Interface {
     pub vacant: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub refused: std::collections::BTreeMap<String, Refused>,
-    #[serde(default, skip_serializing)]
-    pub deciding: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub labels: Labels,
     #[serde(default)]
@@ -536,8 +589,7 @@ impl Interface {
     }
 
     pub fn holds(&self, input: &str) -> bool {
-        let own = self.locals.get(input);
-        own.is_some_and(|value| !value.is_null())
+        self.locals.contains_key(input)
     }
 
     pub fn covers(&self, input: bool, port: &str) -> bool {

@@ -70,25 +70,6 @@ pub(super) fn lifted(scale: f32, height: f32) -> [BoxShadow; 2] {
     ]
 }
 
-pub(super) fn pile(card: Div, corner: f32, scale: f32) -> Div {
-    let sheet = |depth: f32, grow: f32, blur: f32, color: u32| BoxShadow {
-        color: rgba(color).into(),
-        offset: pos(4.5 * depth * scale, 5. * depth * scale),
-        blur_radius: px(blur * scale),
-        spread_radius: px(grow * scale),
-        inset: false,
-    };
-    card.rounded(px(corner * scale)).shadow(vec![
-        sheet(2.8, 0., 14., 0x00000080),
-        sheet(2., 0., 0.5, 0x171b1eff),
-        sheet(2., -1., 0.5, 0x929a9cff),
-        sheet(1., 1.5, 4., 0x00000070),
-        sheet(1., 0., 0.5, 0x171b1eff),
-        sheet(1., -1., 0.5, 0xaeb5b6ff),
-        sheet(0.2, 1., 3., 0x00000090),
-    ])
-}
-
 pub(super) fn chassis(scale: f32) -> Div {
     shape(column(), 0., scale)
         .bg(rgb(CASE))
@@ -295,46 +276,6 @@ pub(super) fn readout(scale: f32) -> Div {
         .border_color(rgb(0x101718))
         .font_weight(FontWeight::SEMIBOLD)
         .shadow(vec![shadow(scale, 1., 0.7, 0xffffffb0)])
-}
-
-pub(super) fn counter(item: usize, count: usize, scale: f32) -> Div {
-    let u = |n| px(n * scale);
-    let digits = count.to_string().len();
-    readout(scale)
-        .h(u(17.))
-        .px(u(5.))
-        .flex_none()
-        .text_size(u(11.))
-        .child(format!("{item:>digits$}/{count}"))
-}
-
-pub(super) fn pager(forward: bool, able: bool, scale: f32) -> Div {
-    let u = |n| px(n * scale);
-    key(scale)
-        .size(u(17.))
-        .flex_none()
-        .pb(u(2.))
-        .text_size(u(15.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(rgba(if able { 0x20282cff } else { 0x20282c50 }))
-        .cursor(CursorStyle::PointingHand)
-        .child(if forward { "›" } else { "‹" })
-}
-
-fn key(scale: f32) -> Div {
-    let u = |n| px(n * scale);
-    let bottom = u32::from(rgb(IVORY).blend(rgba(0x14191e3b))) >> 8;
-    row()
-        .rounded(u(CONTROL_RADIUS))
-        .justify_center()
-        .bg(ramp(IVORY, bottom))
-        .border(u(1.))
-        .border_color(rgba(0xffffff72))
-        .shadow(vec![
-            shadow(scale, 1.7, 0.2, 0x82898aff),
-            shadow(scale, 2.4, 1.6, 0x00000092),
-        ])
-        .hover(move |s| s.bg(ramp(0xffffff, IVORY)))
 }
 
 #[cfg(test)]

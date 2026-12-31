@@ -1,4 +1,4 @@
-import { all, read } from "@gemma/core";
+import { read } from "@gemma/core";
 import { canvas, field, plate, travel } from "@gemma/ui";
 import { bar, browser } from "./spoken.ts";
 
@@ -7,9 +7,9 @@ const inks = [{ ground: "#f2efe4", line: "#a9a697", mark: "#3c6fd1" }, { ground:
 
 type Result = {
   /** On when the visitor or the page asks for dark colors. */
-  dark: boolean | null;
+  dark: boolean;
   /** On when the visitor asked for less motion on the screen. @label Reduced motion */
-  calm: boolean | null;
+  calm: boolean;
 };
 
 export default class VisitorPreferences {
@@ -25,13 +25,13 @@ export default class VisitorPreferences {
   colors: "Light" | "Dark" = "Light";
   motion: "Full" | "Reduced" = "Full";
 
-  execute(): Result[] {
+  execute(): Result {
     const page = read("page:Preferences");
-    return [page ? { dark: page.dark, calm: page.calm } : { dark: this.colors === "Dark", calm: this.motion === "Reduced" }];
+    return page ? { dark: page.dark, calm: page.calm } : { dark: this.colors === "Dark", calm: this.motion === "Reduced" };
   }
 
-  display() {
-    const view = all<VisitorPreferences>(), { dark = false, calm: still = false } = view.outputs[view.index] ?? {};
+  display(_: unknown, result?: Result) {
+    const { dark = false, calm: still = false } = result ?? {};
     const { ground, line, mark } = inks[Number(dark)], heightOfWave = 26 * travel("wave", still ? 0 : 1);
     return plate(canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");

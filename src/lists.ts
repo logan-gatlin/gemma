@@ -6,7 +6,7 @@ type Cell = readonly [x: string, place: string, kind: string];
 interface Column { readonly id: number; readonly width: number }
 interface Table { readonly length: number }
 interface Details { readonly points: Readonly<Record<string, Kind>>; readonly columns: Readonly<Record<string, Column>>; readonly length: number }
-interface Sent { readonly columns: readonly Strip[]; readonly fields: readonly Field[]; readonly cols: number; readonly loose: boolean; readonly length: number; readonly holed: boolean }
+interface Sent { readonly columns: readonly Strip[]; readonly fields: readonly Field[]; readonly cols: number; readonly loose: boolean; readonly length: number; readonly holed: boolean; readonly absent?: Uint8Array }
 
 export default (weaver: Weaver) => {
   "use strict";
@@ -52,7 +52,7 @@ export default (weaver: Weaver) => {
   function named(value: List, fields?: Fields): List {
     if (fields === extraOf(value)) return value;
     if (!isPacked(value)) return seal(include(value.slice(), fields));
-    const made = new Packed(value.held, value.layout, value.length, value.holed);
+    const made = new Packed(value.held, value.layout, value.length, value.holed, value.absent);
     if (fields) extras.set(made, fields);
     return made;
   }
@@ -123,17 +123,13 @@ export default (weaver: Weaver) => {
     const first = `c0[i * ${sizeOf(fields[0][1])}]`, text = fields[0][1] < 0;
     const there = loose ? `${first} !== ${text ? null : Infinity}` : text ? `${first} !== undefined` : `${first} === ${first}`;
     const store = `${fits} ${cells.map(([x, place, kind]) => `${place} = ${clean(x, kind, kind === "number" ? "NaN" : "undefined")};`).join(" ")}`, equal = check(([x, place, kind]) => `${x} === ${out(place, kind)}`);
-    const theirs = (place: string) => place.replace("c", "d").replace("[i", "[j");
-    const same = ([, place, kind]: Cell) => kind === "number" ? `Object.is(${place}, ${theirs(place)})` : `${place} === ${theirs(place)}`;
     const own = (name: string) => `const ${fields.map((_, f) => `${name}${f} = ${name}[${f}]`)};`;
     const load = (target: string) => bare ? `${target} ${read};` : `const row = dictionary(); ${read} ${target} row;`;
     const make = weaver.weave<(known: typeof isRecord, create: typeof dictionary) => Access>(["isRecord", "dictionary"], `return {
       read(c, i) { ${own("c")} if (!(${there})) return null; ${load("return")} },
-      same(c, i, d, j) { ${own("c")} ${own("d")} return ${cells.map(same).join(" && ")}; },
-      move(c, i, d, j) { ${own("c")} ${own("d")} ${cells.map(([, place]) => `${place} = ${theirs(place)};`).join(" ")} return ${there}; },
       write(c, i, x) { ${own("c")} ${store} return true; },
       open(c, length) { ${own("c")} const list = new Array(length); for (let i = 0; i < length; i++) { if (!(${there})) list[i] = null; else { ${load("list[i] =")} } } return list; },
-      fill(c, list, skip) { ${own("c")} for (let i = 0; i < list.length; i++) { const x = list[i]; if (x === null && skip(i)) continue; ${store} } return true; },
+      fill(c, list, skip) { ${own("c")} for (let i = 0; i < list.length; i++) { const x = list[i]; if (x == null && skip(i, x)) continue; ${store} } return true; },
       holds(c, list, from = 0, to = list.length) { ${own("c")} for (let i = from; i < to; i++) { const x = list[i]; if (x === null) { if (${there}) return false; continue; } ${equal} } return true; },
     }`);
     return (make ? make(isRecord, dictionary) : weaver.cells?.({ fields, cols, loose, isRecord, sizeOf, dictionary })) as Access;
@@ -175,7 +171,7 @@ export default (weaver: Weaver) => {
   }
 
   function looseFor(list: readonly unknown[], item: unknown) {
-    if (item === null || typeof item !== "object" || Array.isArray(item) || readables.has(item)) return;
+    if (item === null || typeof item !== "object" || !isRecord(item) || readables.has(item)) return;
     const rows = list as readonly (Record<string, unknown> | null)[];
     const fields = Object.keys(item).map((name): Field => [name, widthOf(rows.find(item => item && Object.hasOwn(item, name) && item[name] != null)?.[name] ?? "")]);
     return packs(fields) && fields.every(([, width]) => width <= 0) ? layoutOf(fields, 0, true) : undefined;
@@ -187,20 +183,23 @@ export default (weaver: Weaver) => {
     readonly length: number;
     readonly far: boolean;
     readonly holed: boolean;
+    readonly absent?: Uint8Array;
     #columns?: readonly Near[];
-    constructor(held: readonly Strip[], layout: Layout, length: number, holed = false) {
+    constructor(held: readonly Strip[], layout: Layout, length: number, holed = false, absent?: Uint8Array) {
       this.held = held;
       this.layout = layout;
       this.length = length;
       this.far = held.some(isFar);
       if (!this.far) this.#columns = held as readonly Near[];
       this.holed = holed;
+      this.absent = absent;
       Object.freeze(this);
     }
     get columns() {
       return this.#columns ??= this.held.map((column, f) => numbersOf(column, this.layout.widths[f]));
     }
     at(i: number) {
+      if (i < 0 || i >= this.length || this.absent?.[i]) return;
       return freezeTree(this.layout.read(this.columns, i));
     }
     kinds(): (readonly [i: number, item: unknown])[] {
@@ -209,33 +208,41 @@ export default (weaver: Weaver) => {
     }
     get rows() {
       const rows = this.layout.rows ? this.columns[0] : null;
-      return Array.isArray(rows) ? rows : null;
+      return Array.isArray(rows) ? this.absent ? this.open() : rows : null;
     }
     places() {
       if (!this.layout.loose) {
         let i = 0;
-        while (this.at(i) === null) i++;
-        return [i];
+        while (i < this.length && this.at(i) == null) i++;
+        return i < this.length ? [i] : [];
       }
       return [...new Set(this.columns.flatMap(column => [column.findIndex(none), column.findIndex(x => !none(x) && x !== null && x !== Infinity)]))].filter(i => i >= 0);
     }
     column(name: string) {
       const f = this.layout.fields.findIndex(field => field[0] === name && field[1] < 1);
-      return f < 0 || this.layout.loose && this.holed ? null : numbersOf(this.held[f], 0);
+      return f < 0 || this.absent || this.layout.loose && this.holed ? null : numbersOf(this.held[f], 0);
     }
     open() {
-      return include(this.layout.open(this.columns, this.length), extraOf(this));
+      const list = this.layout.open(this.columns, this.length);
+      if (this.absent) for (let i = 0; i < this.length; i++) if (this.absent[i]) list[i] = undefined;
+      return include(list, extraOf(this));
     }
-    holds(list: readonly unknown[], from?: number, to?: number) {
-      return list.length === this.length && this.layout.holds(this.columns, list, from, to);
+    holds(list: readonly unknown[], from = 0, to = list.length) {
+      if (list.length !== this.length) return false;
+      if (this.absent) for (let i = from; i < to; i++) {
+        if (!this.absent[i]) continue;
+        if (list[i] !== undefined || !this.layout.holds(this.columns, list, from, i)) return false;
+        from = i + 1;
+      }
+      return this.layout.holds(this.columns, list, from, to);
+    }
+    sameGaps(other: Packed) {
+      return this.absent === other.absent || !!this.absent && !!other.absent && Buffer.compare(this.absent, other.absent) === 0;
     }
     equals(other: Packed): boolean {
       if (!this.rows && other.rows) return other.equals(this);
       if (this.rows || other.layout !== this.layout) return !this.far && !other.far && !this.layout.bare && !other.layout.bare && this.holds(other.rows ?? other.open());
-      return other.length === this.length && this.held.every((column, c) => same(column, other.held[c]));
-    }
-    matches(i: number, other: Packed, j: number) {
-      return this.layout.same(this.columns, i, other.columns, j);
+      return other.length === this.length && this.sameGaps(other) && this.held.every((column, c) => same(column, other.held[c]));
     }
   }
 
@@ -247,7 +254,7 @@ export default (weaver: Weaver) => {
     if (length < LONG) return;
     const owner = owners.get(list);
     if (owner) return owner;
-    const first = list[0] ?? list.find(item => item !== null);
+    const first = list[0] ?? list.find(item => item != null);
     function filled(layout?: Layout | null) {
       if (!layout) return;
       const { columns, skip, done } = grow(layout, length);
@@ -265,76 +272,25 @@ export default (weaver: Weaver) => {
 
   function grow(layout: Layout, length: number) {
     const { widths, loose } = layout, columns = widths.map(width => room(length, width));
-    let holed = false;
-    const skip = (i: number) => {
+    let holed = false, absent: Uint8Array | undefined;
+    const skip = (i: number, value: unknown) => {
       holed = true;
+      if (value === undefined) (absent ??= new Uint8Array(length))[i] = 1;
       for (let c = 0; c < columns.length; c++) empty(columns[c], widths[c], i, loose);
       return true;
     };
     return {
       columns, layout, skip,
-      done: (): List => holed && (!loose || layout.rows) && columns[0].every(x => none(x) || x === null) ? nulls(length) : new Packed(columns, layout, length, holed),
+      done: (): List => holed && (!loose || layout.rows) && columns[0].every(x => none(x) || x === null) ? absent ? seal(Array.from(absent, x => x ? undefined : null)) : nulls(length) : new Packed(columns, layout, length, holed, absent),
     };
   }
 
-  function readings(value: unknown) {
-    if (value === null) return () => null;
-    if (isPacked(value)) {
-      const { layout } = value;
-      if (layout.rows || layout.widths.includes(-1)) return;
-      const { columns } = value;
-      if (layout === bareOf(0)) {
-        const data = columns[0] as Float64Array;
-        if (value.holed) return (i: number) => {
-          const x = data[i];
-          return x === x ? x : null;
-        };
-        return (i: number) => data[i];
-      }
-      return (i: number) => layout.read(columns, i);
-    }
-    const scalar = (x: unknown) => x === null || typeof x === "boolean" || Number.isFinite(x);
-    if (Array.isArray(value) && value.every(row => row === null || Array.isArray(row) && row.length <= WIDE && row.every(scalar))) return (i: number) => value[i];
-  }
-
-  function writer(kind: Kind, count: number, nested: boolean) {
-    if (nested || kind.type === "array") {
-      const type = nested ? kind.type : kind.items?.type;
-      if (type !== "number" && type !== "boolean") return;
-      const fits = type === "number" ? Number.isFinite : (n: unknown) => typeof n === "boolean";
-      const made = new Array<unknown>(count);
-      const put = (i: number, row: unknown) => {
-        if (row !== null && (!Array.isArray(row) || row.length > WIDE || !nested && kind.length !== undefined && kind.length !== row.length || !row.every(n => n === null || fits(n)))) return false;
-        made[i] = row;
-        return true;
-      };
-      return { put, done: () => gather(made) };
-    }
-    const width = ({ type, length, items }: Kind) => type === "number" ? 0 : type === "boolean" ? -2 :
-      (type === "vector" || type === "color") && items?.type === "number" && length && length <= WIDE ? length : MIXED;
-    const fields = kind.fields && Object.entries(kind.fields).map(([key, part]): Field => [key, width(part)]);
-    const layout = fields ? packs(fields) && layoutOf(fields) : width(kind) !== MIXED && bareOf(width(kind));
-    if (!layout) return;
-    const { columns, skip, done } = grow(layout, count);
-    if (kind.type === "boolean") {
-      const column = columns[0] as unknown[];
-      const put = (i: number, value: unknown) => {
-        if (value === null) return skip(i);
-        if (typeof value !== "boolean") return false;
-        column[i] = value;
-        return true;
-      };
-      return { put, done };
-    }
-    return { put: (i: number, value: unknown) => value === null ? skip(i) : layout.write(columns, i, value), done };
-  }
-
   function adopt(list: unknown, prior: unknown) {
-    if (!isPacked(list) || !isPacked(prior) || extraOf(list) || extraOf(prior) || list.layout !== prior.layout || list.length !== prior.length) return list;
+    if (!isPacked(list) || !isPacked(prior) || extraOf(list) || extraOf(prior) || list.layout !== prior.layout || list.length !== prior.length || !list.sameGaps(prior)) return list;
     if (list.rows) return list.equals(prior) ? prior : list;
     const columns = list.held.map((column, c) => same(column, prior.held[c]) ? prior.held[c] : column);
     if (columns.every((column, c) => column === prior.held[c])) return prior;
-    return columns.every((column, c) => column === list.held[c]) ? list : new Packed(columns, list.layout, list.length, list.holed);
+    return columns.every((column, c) => column === list.held[c]) ? list : new Packed(columns, list.layout, list.length, list.holed, list.absent);
   }
 
   let serial = 0;
@@ -414,7 +370,7 @@ export default (weaver: Weaver) => {
   }
 
   function columnOf(value: unknown, name: string, type = "any") {
-    if (!isPacked(value) || value.rows) return isPacked(value) || Array.isArray(value) ? pluck(value, name, type) : null;
+    if (!isPacked(value) || value.rows || value.absent) return isPacked(value) || Array.isArray(value) ? pluck(value, name, type) : null;
     const { held, layout: { bare, fields, loose }, length, holed }: Packed = value, f = fields.findIndex(([known]) => known === name);
     if (bare || f < 0) return null;
     const width = fields[f][1];
@@ -427,8 +383,8 @@ export default (weaver: Weaver) => {
 
   function pluck(value: List, name: string, type: string) {
     const rows = isPacked(value) ? value.rows : null, column = Array.from({ length: value.length }, (_, i) => {
-      const item = rows ? rows[i] : at(value, i), x: unknown = item && typeof item === "object" && !Array.isArray(item) && Object.hasOwn(item, name) ? Reflect.get(item, name) : null;
-      return type === "any" || typeof x === type ? x : null;
+      const item = rows ? rows[i] : at(value, i), x: unknown = item && typeof item === "object" && !Array.isArray(item) && Object.hasOwn(item, name) ? Reflect.get(item, name) : item == null ? item : undefined;
+      return x == null || type === "any" || typeof x === type ? x : undefined;
     });
     return column.some(x => x !== null) ? gather(column) : null;
   }
@@ -437,15 +393,6 @@ export default (weaver: Weaver) => {
     if (!isPacked(value) || value.rows || value.holed) return null;
     const { held, layout: { fields, cols, loose } }: Packed = value, f = cols || loose ? -1 : fields.findIndex(([known, width]) => known === name && width >= 0);
     return f < 0 ? null : { data: held[f] as Float64Array | Far, width: fields[f][1] };
-  }
-
-  function series(value: unknown) {
-    if (typeof value === "number") return value;
-    if (isPacked(value) && value.length >= SHARED && value.layout === bareOf(0)) return value.columns[0] as Float64Array;
-  }
-
-  function mask(value: unknown) {
-    return isPacked(value) && value.layout === bareOf(-2) ? value.columns[0] : null;
   }
 
   function selected(list: Packed, rows: readonly number[] | Uint32Array, holed: boolean) {
@@ -465,26 +412,12 @@ export default (weaver: Weaver) => {
     return new Packed(columns, layout, count, holed);
   }
 
-  function indexed(value: unknown) {
-    if (!isPacked(value) || value.length < SHARED) return null;
-    const { layout, held, length, holed, far } = value;
-    if (layout.rows || layout.loose || layout.widths.some(width => width < 0) || far && held.some(data => data.length > 65535 * 256)) return null;
-    return {
-      length, gaps: holed ? { data: value.columns[0], width: sizeOf(layout.widths[0]) } : undefined,
-      take(rows: Uint32Array) {
-        if (!rows.length) return own([]);
-        const result = selected(value, rows, holed && rows.length === length);
-        return rows.length < LONG ? seal(result.open()) : result;
-      },
-    };
-  }
-
   function thin(value: List, rows: readonly number[]): List {
     if (isPacked(value) && (value.far || rows.length >= LONG && !value.layout.rows && !value.layout.loose && !value.holed))
       return selected(value, rows, value.holed);
     return gather(rows.map(i => at(value, i)));
   }
-  const swapped = (value: Packed, held: readonly Strip[]) => named(new Packed(held.map((column, f) => marked(column, value.layout.widths[f])), value.layout, value.length, value.holed), extraOf(value));
+  const swapped = (value: Packed, held: readonly Strip[]) => named(new Packed(held.map((column, f) => marked(column, value.layout.widths[f])), value.layout, value.length, value.holed, value.absent), extraOf(value));
 
   function tell(value: List, made: Table, cache = supplied) {
     cache.set(value, made);
@@ -564,25 +497,11 @@ export default (weaver: Weaver) => {
     list.forEach(freezeTree);
     return own(mark(list));
   }
-  const soles = new WeakMap<object, readonly unknown[]>();
-  function sole(value: unknown) {
-    if (typeof value !== "object" || value === null) return Object.freeze([value]);
-    let known = soles.get(value);
-    if (!known) soles.set(value, known = seal([value]));
-    return known;
-  }
   type Way = "flat" | "solid" | "number" | "text";
   const kept: Partial<Record<Way, number>> = { flat: 2, solid: 3 };
   const turned: Record<Way, WeakMap<object, unknown>> = { flat: new WeakMap(), solid: new WeakMap(), number: new WeakMap(), text: new WeakMap() };
   const single: Record<Way, (value: unknown) => unknown> = { flat: value => value, solid: value => value, number: value => typeof value === "boolean" ? Number(value) : value, text: value => typeof value === "number" ? String(value) : value };
-  function turn(way: Way | { readonly vector: number }, value: unknown): unknown {
-    if (typeof way === "object") {
-      if (!Array.isArray(value) && !isPacked(value)) return value;
-      const list = isPacked(value) ? value.open() : value, width = way.vector;
-      if (list.length === width) return sole(list);
-      if (list.length % width) return value;
-      return seal(Array.from({ length: list.length / width }, (_, i) => list.slice(i * width, (i + 1) * width)));
-    }
+  function turn(way: Way, value: unknown): unknown {
     if (!Array.isArray(value) && !isPacked(value)) return single[way](value);
     const known = turned[way].get(value), size = kept[way], made = known ?? (size ? cut(way, size, value) : turnedEach(way, value));
     if (!known) turned[way].set(value, made);
@@ -590,7 +509,10 @@ export default (weaver: Weaver) => {
   }
   function turnedEach(way: Way, value: List) {
     if (!kept[way] && isPacked(value) && !value.rows && (!value.layout.bare || value.layout.widths[0] > 0)) return value;
-    const list = isPacked(value) ? value.open() : value, made = list.map(item => turn(way, item));
+    return mapped(value, item => turn(way, item));
+  }
+  function mapped(value: List, convert: (item: unknown) => unknown) {
+    const list = isPacked(value) ? value.open() : value, made = list.map(convert);
     return made.every((item, i) => item === list[i]) ? value : named(gather(made), extraOf(value));
   }
   function asVector(value: unknown) {
@@ -605,7 +527,7 @@ export default (weaver: Weaver) => {
     if (!isPacked(list) || list.layout !== bareOf(size + 1)) return turnedEach(way, value);
     const { columns: [from], length } = list, to = room(length, size);
     for (let i = 0; i < length; i++) for (let part = 0; part < size; part++) to[size * i + part] = from[(size + 1) * i + part];
-    return new Packed([to], bareOf(size), length, list.holed);
+    return new Packed([to], bareOf(size), length, list.holed, list.absent);
   }
   function opaque(list: Packed, sample: unknown) {
     const { layout, length, holed } = list;
@@ -620,7 +542,7 @@ export default (weaver: Weaver) => {
       held[f] = to;
       return [name, 4];
     });
-    if (held.some((column, f) => column !== list.held[f])) return named(new Packed(held, layoutOf(fields), length, holed), extraOf(list));
+    if (held.some((column, f) => column !== list.held[f])) return named(new Packed(held, layoutOf(fields), length, holed, list.absent), extraOf(list));
   }
   const blanks = new Map<number, readonly null[]>();
   function nulls(length: number) {
@@ -632,30 +554,8 @@ export default (weaver: Weaver) => {
     return known;
   }
   const gather = (list: unknown[]): List => pack(list) ?? (list.length >= LONG && list.every(item => item === null) ? nulls(list.length) : seal(list));
-  const at = (list: unknown, i: number): unknown => (isPacked(list) ? list.at(i) : (list as readonly unknown[] | null | undefined)?.[i]) ?? null;
-  const matches = (a: unknown, i: number, b: unknown, j: number, same: (a: unknown, b: unknown) => boolean) =>
-    a === b && i === j || (isPacked(a) && isPacked(b) && a.layout === b.layout ? a.matches(i, b, j) : same(at(a, i), at(b, j)));
-
+  const at = (list: unknown, i: number): unknown => isPacked(list) ? i < list.length ? list.at(i) : undefined : (list as readonly unknown[] | null | undefined)?.[i];
   const isTable = (value: unknown): value is Table => values.has(value as object);
-  function expand(column: unknown): unknown {
-    if (!Array.isArray(column) && !isPacked(column)) return column;
-    if (column.length === 1) {
-      const value = at(column, 0);
-      if (value === null) return nulls(1);
-      if (isPacked(value) || Array.isArray(value)) return value;
-      if (isTable(value)) return values.get(value);
-    }
-    const flat: unknown[] = [];
-    for (let i = 0; i < column.length; i++) {
-      const item = at(column, i);
-      const row = isTable(item) ? values.get(item) : item;
-      if (isPacked(row) || Array.isArray(row) || isColumn(row)) {
-        for (let j = 0; j < row.length; j++) flat.push(at(row, j));
-      } else flat.push(row);
-    }
-    return gather(flat);
-  }
-
   function equal(a: unknown, b: unknown): boolean {
     if (!isPacked(a)) return isPacked(b) && equal(b, a);
     return isPacked(b) ? a.equals(b) : Array.isArray(b) && a.holds(b);
@@ -694,10 +594,10 @@ export default (weaver: Weaver) => {
 
   return {
     nested(record: object) { nests.add(record); },
-    LONG, dictionary, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, opaque, gather, grow, at, matches, equal, same, open, view, table, columnOf, raw, nulls, thin, swapped,
-    series, mask, indexed, asVector, SHARED, WIDE, readings, writer,
+    LONG, dictionary, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, turn, mapped, opaque, gather, at, equal, open, view, table, columnOf, raw, thin, swapped,
+    asVector,
     scalarColumn(values: Float64Array | unknown[], type?: string) {
-      if (values.length < SHARED) return;
+      if (values.length < SHARED && (type !== "number" || !Array.isArray(values) || values.length < LONG || extraOf(values))) return;
       if (Array.isArray(values)) {
         if (type === "number") {
           for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i])) return;
@@ -712,22 +612,17 @@ export default (weaver: Weaver) => {
       const data = copied(values, 0);
       if (data && !gaps.has(data)) return new Packed([data], bareOf(0), values.length);
     },
-    indices(rows: Uint32Array) {
-      const data = room(rows.length, 0) as Float64Array;
-      data.set(rows);
-      return new Packed([data], bareOf(0), rows.length);
-    },
     plain(data: Far | Float64Array, count: number) {
       const width = data.length === count ? 0 : data.length / count;
       return new Packed([marked(data, width)], bareOf(width), count);
     },
     bare: (values: Readonly<Record<string, unknown>>) => view(values, open),
-    load: ({ columns, fields, cols, loose, length, holed }: Sent) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
-    send: (value: Packed): Sent => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: value.holed }),
+    load: ({ columns, fields, cols, loose, length, holed, absent }: Sent) => new Packed(columns, layoutOf(fields, cols, loose), length, holed, absent),
+    send: (value: Packed): Sent => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: value.holed, absent: value.absent }),
     sizeOf: ({ held }: Packed, each: (item: unknown) => number) => held.reduce((sum, column) => sum + (column.byteLength ?? (column as unknown[]).reduce<number>((sum, item) => sum + each(item), 0)), 0),
     tell, supplied: (value: object) => supplied.get(value), tableOf: (value: Table) => values.get(value) ?? [],
     short,
-    expand, isTyped, isColumn, columnFrom, typeOf, dataOf,
+    isTyped, isColumn, columnFrom, typeOf, dataOf,
     numbersOf, tokenOf: (data: Strip) => tokens.get(data),
     far(value: Packed | Table) { return (isPacked(value) ? value : values.get(value) as Partial<Packed>).held?.filter(isFar) ?? []; },
     stored: (list: unknown) => owners.get(list as object), isTable,

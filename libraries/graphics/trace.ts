@@ -1,4 +1,4 @@
-import { all, type Pull, type Picture, type Percent } from "@gemma/core";
+import { type Pull, type Picture, type Percent } from "@gemma/core";
 import { controlDrag, clamp, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { gripLook } from "./board.ts";
@@ -23,14 +23,14 @@ function coarse({ contours }: Path): Path {
 
 type Row = {
   /** The picture to trace, by its opacity if parts of it are clear, otherwise by its brightness. */
-  image: Picture | null;
+  image: Picture;
   /** How bright or solid a place must be to lie inside, from 0 to 1. */
-  threshold: Percent | null;
+  threshold: Percent;
 };
 
 type Result = {
   /** The closed lines around the shapes and their holes, the largest first. */
-  path: Path | null;
+  path: Path;
 };
 
 export default class Trace {
@@ -46,24 +46,21 @@ export default class Trace {
   };
   threshold: Percent = 0.5;
 
-  private history: ({ state: State; path: Path | null } | undefined)[] = [];
+  private state?: State;
+  private path?: Path;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ image, threshold }: Row): Result | undefined {
     foreseen();
-    this.history.length = given.length;
-    return given.map(({ image, threshold }, i) => {
-      const known = this.history[i];
-      if (!image || threshold === null) this.history[i] = undefined;
-      else {
-        const next = traced(image, threshold, known?.state);
-        if (next) this.history[i] = { state: next.state, path: next.path ?? known?.path ?? null };
-      }
-      return { path: this.history[i]?.path ?? null };
-    });
+    const next = traced(image, threshold, this.state);
+    if (next) {
+      this.state = next.state;
+      if (next.path) this.path = next.path;
+    }
+    if (this.path) return { path: this.path };
   }
 
-  display({ image, threshold }: Row) {
-    const { path, state } = this.history[all().index] ?? {};
+  display({ image, threshold }: Partial<Row>) {
+    const { path, state } = this;
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       const frame = p.show(image && (state?.shown ?? image), 5, 5, width - 10, height - 10, { opacity: 0.4 });
@@ -77,12 +74,12 @@ export default class Trace {
     const counts = image && histogram(image, !kindOf(image).startsWith("rgba") ? "Level" : state?.solid === false ? "Alpha" : "All");
     const cut = canvas(strip.width, strip.height, p => {
       p.rect(0, 0, strip.width, strip.height, "glass");
-      const share = threshold === null ? 0 : clamp(threshold), x = room.x + room.w * share, foot = room.y + room.h;
+      const share = threshold === undefined ? 0 : clamp(threshold), x = room.x + room.w * share, foot = room.y + room.h;
       counts?.forEach((level, i) => {
         if (level) p.rect(room.x + i * room.w / bars, foot - level * room.h, room.w / bars + 0.3, level * room.h, (i + 0.5) / bars < share ? "faint" : "cable");
       });
       p.rect(room.x, foot + 3, room.w, 7, ["#000000", "#ffffff", 90]);
-      if (threshold === null) return;
+      if (threshold === undefined) return;
       const limits = { min: 0, max: 1 };
       p.rect(0, 0, strip.width, strip.height, { cursor: "ew-resize", onDrag: ({ from, dx }: Pull) => ({ threshold: moved(0, from.x - room.x + dx, 1 / room.w, limits) }) });
       p.path(`M${x} ${room.y - 3}V${rail}`, { stroke: plugged("threshold") ? "cable" : "hand", width: 1.6 });

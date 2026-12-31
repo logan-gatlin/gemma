@@ -28,7 +28,7 @@ fn reader(ticking: bool) -> String {
             execute() {{
                 const now = performance.now();
                 if (!{ticking}) Bun.sleepSync(1);
-                return [{{now, again: performance.now()}}];
+                return {{now, again: performance.now()}};
             }}
         }}"
     )
@@ -49,7 +49,7 @@ async fn a_film_clock_reaches_a_cue_on_its_exact_picture() {
     ] {
         let mut film = engine.compile_at(&graph, rate).unwrap();
         let mut now = |frame| {
-            film.run_frame(frame, rate).unwrap()["clock"]["elapsed"][0]
+            film.run_frame(frame, rate).unwrap()["clock"]["elapsed"]
                 .as_f64()
                 .unwrap()
         };
@@ -72,7 +72,7 @@ fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
             for ns in [start, (start + next) / 2, next - 2] {
                 let sample = plan.run_at(Duration::from_nanos(ns)).unwrap();
                 for id in ["a", "b", "c"] {
-                    let read = |port: &str| sample[id][port][0].as_f64().unwrap();
+                    let read = |port: &str| sample[id][port].as_f64().unwrap();
                     let expected = milliseconds(tick, hz);
                     assert_eq!(read("now"), expected, "{id} at {ns} ns and {hz} Hz");
                     assert_eq!(read("again"), expected, "{id} at {ns} ns and {hz} Hz");
@@ -99,11 +99,7 @@ fn one_millisecond_steps_never_show_a_fraction() {
     ] {
         let sample = plan.run_at(Duration::from_nanos(ns)).unwrap();
         for port in ["now", "again"] {
-            assert_eq!(
-                sample["n"][port][0].to_string(),
-                expected,
-                "{port} at {ns} ns"
-            );
+            assert_eq!(sample["n"][port].to_string(), expected, "{port} at {ns} ns");
         }
     }
     drop(plan);
@@ -115,7 +111,7 @@ fn one_millisecond_steps_never_show_a_fraction() {
         execute() {
             const now = performance.now();
             if (now !== performance.now() || !Number.isInteger(now)) throw Error(performance.now() + " reads " + now);
-            return [{ticks:performance.now()}];
+            return {ticks:performance.now()};
         }
     }"#,
         )
@@ -123,7 +119,7 @@ fn one_millisecond_steps_never_show_a_fraction() {
     let g = graph(1000, json!({"n":{"kind":"watch"}}));
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_secs(20)).unwrap();
-    assert_eq!(sample["n"]["ticks"][0], 20_000);
+    assert_eq!(sample["n"]["ticks"], 20_000);
 }
 
 #[test]
@@ -137,10 +133,10 @@ fn dates_follow_the_wall_across_seeks_and_when_live() {
         const { now } = performance;
         export default class {
             static test = 'out ticks:number[] dates:number[] lasts:number';
-            execute() { return [{
+            execute() { return {
                 ticks: [performance.now(), hooks.now(), now()], lasts: delta(),
                 dates: [Date.now(), +new Date(), new Date(Date()).getTime() + 999],
-            }]; }
+            }; }
         }"#,
         )
         .unwrap();
@@ -161,20 +157,20 @@ fn dates_follow_the_wall_across_seeks_and_when_live() {
     };
     for (ms, tick) in [(0, 0), (2090, 125), (1000, 60), (60_000, 3600), (2090, 125)] {
         let sample = seen(ms);
-        for ticks in sample["ticks"][0].as_array().unwrap() {
+        for ticks in sample["ticks"].as_array().unwrap() {
             assert_eq!(ticks.as_f64().unwrap(), milliseconds(tick, 60));
         }
-        assert_eq!(sample["lasts"][0], 1. / 60.);
-        check_dates(&sample["dates"][0]);
+        assert_eq!(sample["lasts"], 1. / 60.);
+        check_dates(&sample["dates"]);
     }
     drop(plan);
     let mut live = engine.live(&g).unwrap();
     live.rehearse_to(Duration::from_secs(1), None).unwrap();
     live.refresh(&["n".into()]).unwrap();
-    check_dates(&live.results()["n"]["dates"][0]);
+    check_dates(&live.results()["n"]["dates"]);
     live.refresh_at(&["n".into()], Duration::from_secs(60))
         .unwrap();
-    check_dates(&live.results()["n"]["dates"][0]);
+    check_dates(&live.results()["n"]["dates"]);
 }
 
 #[test]
@@ -209,7 +205,7 @@ fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
                     measure: performance.measure("n", {start:3, end:10}).duration === 7,
                     span: performance.measure("o", {start:3, duration:5}).duration === 5,
                 };
-                return [{ failed: Object.keys(checks).filter(name => !checks[name]).join() }];
+                return { failed: Object.keys(checks).filter(name => !checks[name]).join() };
             }
         }"#,
         )
@@ -217,7 +213,7 @@ fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
     let g = graph(1000, json!({"n":{"kind":"dates"}}));
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_secs(1)).unwrap();
-    assert_eq!(sample["n"]["failed"][0], "");
+    assert_eq!(sample["n"]["failed"], "");
 }
 
 #[test]
@@ -230,7 +226,7 @@ fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
             r#"let calls = 0;
         export default class {
             static test = 'in on:boolean; out now:number calls:number';
-            execute(rows) { return rows.map(({ on }) => ({now: on ? performance.now() : -1, calls: ++calls})); }
+            execute({ on }) { return {now: on ? performance.now() : -1, calls: ++calls}; }
         }"#,
         )
         .unwrap();
@@ -240,7 +236,7 @@ fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
             r#"let calls = 0;
         export default class {
             static test = 'in x:number; out x:number calls:number';
-            execute(rows) { return rows.map(({ x }) => ({x: x, calls: ++calls})); }
+            execute({ x }) { return {x: x, calls: ++calls}; }
         }"#,
         )
         .unwrap();
@@ -248,7 +244,7 @@ fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
         .fixture(
             "still",
             r#"let calls = 0;
-        export default class { static test = 'out calls:number'; execute() { return [{calls: ++calls}]; } }"#,
+        export default class { static test = 'out calls:number'; execute() { return {calls: ++calls}; } }"#,
         )
         .unwrap();
     let mut g = graph(
@@ -267,7 +263,7 @@ fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
         let progress = live.advance_to(Duration::from_millis(ms), 1000).unwrap();
         assert!(progress.reached);
         live.refresh_at(&ids, Duration::from_millis(ms)).unwrap();
-        let seen = |id: &str, port: &str| live.results()[id][port][0].as_i64().unwrap();
+        let seen = |id: &str, port: &str| live.results()[id][port].as_i64().unwrap();
         (
             seen("n", "now"),
             [
@@ -302,7 +298,7 @@ fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick() {
         execute() {
             const now = performance.now();
             if (now === 3) throw Error("not at three");
-            return [{now}];
+            return {now};
         }
     }"#,
         )
@@ -313,8 +309,10 @@ fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick() {
     for ms in 0..6 {
         live.refresh_at(&ids, Duration::from_millis(ms)).unwrap();
         assert_eq!(live.errors().contains_key("n"), ms == 3);
-        let expected = if ms == 3 { Value::Null } else { json!(ms) };
-        assert_eq!(live.results()["n"]["now"][0], expected);
+        assert_eq!(
+            live.results()["n"].get("now"),
+            (ms != 3).then_some(&json!(ms))
+        );
     }
 }
 
@@ -362,7 +360,7 @@ fn reading_the_clock_does_not_schedule_another_async_call() {
                 async execute() {{
                     await Promise.resolve();
                     {now};
-                    return [{{ n: ++calls }}];
+                    return {{ n: ++calls }};
                 }}
             }}"
         );
@@ -374,7 +372,7 @@ fn reading_the_clock_does_not_schedule_another_async_call() {
         for tick in 0..3 {
             assert!(live.step().unwrap().next.is_none());
             live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
-            assert_eq!(live.results()["n"]["n"][0], 1, "{now}");
+            assert_eq!(live.results()["n"]["n"], 1, "{now}");
         }
     }
 }
@@ -383,7 +381,7 @@ fn reading_the_clock_does_not_schedule_another_async_call() {
 fn live_deadlines_keep_their_grid_until_a_whole_period_is_missed() {
     let source = r#"export default class {
         static test = 'out now:number dt:number';
-        execute() { return [{ now: performance.now(), dt: delta() }]; }
+        execute() { return { now: performance.now(), dt: delta() }; }
     }"#;
     for nodes in [
         json!({"t":{"kind":"time"}}),
@@ -411,9 +409,9 @@ fn live_deadlines_keep_their_grid_until_a_whole_period_is_missed() {
             );
             live.refresh_at(&["t".into()], time).unwrap();
             let sample = &live.results()["t"];
-            assert!((sample["now"][0].as_f64().unwrap() - start as f64 / 1000.).abs() < 1e-9);
+            assert!((sample["now"].as_f64().unwrap() - start as f64 / 1000.).abs() < 1e-9);
             assert!(
-                (sample["dt"][0].as_f64().unwrap() - (start - previous) as f64 / 1e6).abs() < 1e-9
+                (sample["dt"].as_f64().unwrap() - (start - previous) as f64 / 1e6).abs() < 1e-9
             );
             previous = start;
         }
@@ -430,7 +428,7 @@ fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
                 for (;;) {
                     const before = read();
                     await Bun.sleep(5);
-                    yield [{ before, after: read() }];
+                    yield { before, after: read() };
                 }
             }
             display() { return gp.text(read()); }
@@ -458,8 +456,8 @@ fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
         let face = look(&mut live, &ids, None);
         assert_eq!(face.displays["s"]["card"]["root"]["text"], expected);
         live.refresh_at(&ids, time).unwrap();
-        assert_eq!(live.results()["s"]["before"][0], expected);
-        assert_eq!(live.results()["s"]["after"][0], expected);
+        assert_eq!(live.results()["s"]["before"], expected);
+        assert_eq!(live.results()["s"]["after"], expected);
     }
 }
 
@@ -510,11 +508,11 @@ fn oscillators(engine: &mut Engine) {
         static test = 'fields rate:number; in rate; out phase:number last:number';
         phase = 0;
         last = 0;
-        execute([{ rate }]) {
+        execute({ rate }) {
             const now = performance.now();
             this.phase += (now - this.last) * rate;
             this.last = now;
-            return [{ phase: this.phase, last: now }];
+            return { phase: this.phase, last: now };
         }
     }"#,
         )
@@ -525,7 +523,7 @@ fn oscillators(engine: &mut Engine) {
             "export default class {
         scale = 1;
         static test = 'fields scale:number; in scale; out value:number at:number';
-        execute(rows) { return rows.map(({ scale }) => ({value: Math.sin(performance.now()) * scale, at: performance.now()})); }
+        execute({ scale }) { return {value: Math.sin(performance.now()) * scale, at: performance.now()}; }
     }",
         )
         .unwrap();
@@ -561,8 +559,8 @@ fn steps_pauses_batches_and_replays_reach_the_same_values() {
             while live.step().unwrap().tick != Some(end) {}
         });
         let end = Some(milliseconds(50, hz));
-        assert_eq!(stepped.1[0]["last"][0].as_f64(), end);
-        assert_eq!(stepped.1[1]["at"][0].as_f64(), end);
+        assert_eq!(stepped.1[0]["last"].as_f64(), end);
+        assert_eq!(stepped.1[1]["at"].as_f64(), end);
         let batched = play(&mut live, &|live, end| {
             assert!(live.advance_to(at(end), 1000).unwrap().reached);
         });
@@ -602,19 +600,19 @@ fn modules_start_at_zero_even_when_added_during_playback() {
         const born = performance.now();
         export default class {
             static test = 'out seen:string';
-            execute() { return [{seen: born + "/" + performance.now()}]; }
+            execute() { return {seen: born + "/" + performance.now()}; }
         }"#;
     engine.fixture("first", source).unwrap();
     let mut g = graph(1000, json!({"n":{"kind":"first"}}));
     let mut live = engine.live(&g).unwrap();
     let ids = ["n".to_owned()];
     live.refresh_at(&ids, Duration::from_millis(500)).unwrap();
-    assert_eq!(live.results()["n"]["seen"][0], "0/500");
+    assert_eq!(live.results()["n"]["seen"], "0/500");
     live.fixture("second", source).unwrap();
     g.nodes[0].kind = "second".into();
     live.update(&g).unwrap();
     live.refresh_at(&ids, Duration::from_millis(501)).unwrap();
-    assert_eq!(live.results()["n"]["seen"][0], "0/501");
+    assert_eq!(live.results()["n"]["seen"], "0/501");
 }
 
 #[test]
@@ -626,7 +624,7 @@ fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
             "waits",
             r#"export default class {
         static test = 'out now:number';
-        execute() { while (performance.now() < 50) Bun.sleepSync(1); return [{now: performance.now()}]; }
+        execute() { while (performance.now() < 50) Bun.sleepSync(1); return {now: performance.now()}; }
     }"#,
         )
         .unwrap();
@@ -643,7 +641,7 @@ fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
             Bun.sleepSync(20);
             console.timeEnd("work");
             process.stderr.write = write;
-            return [{report}];
+            return {report};
         }
     }"#,
         )
@@ -657,7 +655,7 @@ fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
     live.refresh_at(&ids, Duration::ZERO).unwrap();
     let error = &live.errors()["waits"];
     assert!(error.contains("took longer than 0.2 s"), "{error}");
-    let report = live.results()["times"]["report"][0].as_str().unwrap();
+    let report = live.results()["times"]["report"].as_str().unwrap();
     let time: String = report
         .chars()
         .skip_while(|c| !c.is_ascii_digit())

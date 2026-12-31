@@ -1,4 +1,4 @@
-import { dense, type Bounds, type Numbers } from "@gemma/core";
+import type { Bounds, Numbers } from "@gemma/core";
 import { light, memo } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
@@ -76,7 +76,7 @@ export function pushed(position: Data, motion: Data, forces: readonly Pushing[],
     return grid;
   }
   return forces.reduce((sum, force): Data => {
-    const { push, numbers, images, lists } = dense(force);
+    const { push, numbers, images, lists } = force;
     const made = program(push), reach = reachOf(made, numbers), grid = reach === null ? null : gridOf(reach);
     return computeColumns({
       code: pushing(made), entry: "gemmaPush", groups: ceil(count / share), smooth: true,

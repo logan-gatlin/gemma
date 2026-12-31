@@ -3,11 +3,7 @@
   "description": "A wall of eyes that watch the mouse",
   "tags": ["eye", "watch", "look", "stare", "follow", "pointer", "cursor", "gaze"],
   "nodes": {
-    "instance": {
-      "kind": "instance",
-      "at": [0, 0],
-      "inputs": { "original": "paint.drawing", "places": "look-at.transforms" }
-    },
+    "instance": { "kind": "instance", "at": [0, 0], "inputs": {"original": "paint.drawing", "places": "facing.list"} },
     "paint": {
       "kind": "@gemma/graphics#paint",
       "at": [-748, -484],
@@ -31,11 +27,7 @@
       "at": [-1232, -308],
       "values": { "shape": "Ellipse", "width": 104, "height": 104 }
     },
-    "look-at": {
-      "kind": "look-at",
-      "at": [-572, 308],
-      "inputs": { "places": "distribute.places", "target": "smooth.result" }
-    },
+    "look-at": { "kind": "look-at", "inputs": {"target": "smooth.result"} },
     "distribute": {
       "kind": "distribute",
       "at": [-1452, 220],
@@ -47,6 +39,12 @@
       "inputs": { "value": "pointer.position" },
       "values": { "rise": 0.12, "fall": 0.12 }
     },
-    "pointer": { "kind": "@gemma/devices#pointer", "at": [-1496, 748] }
+    "pointer": { "kind": "@gemma/devices#pointer", "at": [-1496, 748] },
+    "facing": {
+      "kind": "@gemma/basics#map",
+      "at": [-572, 308],
+      "inputs": { "list": "distribute.places" },
+      "slots": { "step": {"node": "look-at", "inputs": {"item": "place"}, "outputs": {"result": "transform"}} }
+    }
   }
 }

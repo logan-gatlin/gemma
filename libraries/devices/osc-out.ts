@@ -1,18 +1,17 @@
-import { warn, type Step } from "@gemma/core";
-import { filled } from "@gemma/core/internal.ts";
+import type { Step } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
 import { ports, send, sendTo, slashed } from "./network.ts";
-import { message, words } from "./osc-message.ts";
+import { message, words, type Argument } from "./osc-message.ts";
 
 type Row = {
   /** What to send. */
-  value: readonly (number | boolean | string | readonly (number | boolean | string | null)[] | null)[] | null;
+  value: Argument | readonly Argument[];
   /** The name to send it under, such as /value. */
-  address: string | null;
+  address: string;
   /** The network address of the computer to send to. */
-  sendTo: string | null;
+  sendTo: string;
   /** The network port that the other program listens on. */
-  port: Step<1> | null;
+  port: Step<1>;
 };
 
 export default class OscOut {
@@ -29,18 +28,12 @@ export default class OscOut {
   sendTo = "127.0.0.1";
   address = "/value";
 
-  execute(given: readonly Row[]) {
-    return given.map((inputs) => {
-      if (!filled(inputs)) return {};
-      const { value, address, sendTo: host, port } = inputs;
-      const packet = message(slashed(address), value);
-      const error = packet && send(host, Math.floor(port), [packet]);
-      if (error) warn(error);
-      return {};
-    });
+  execute({ value, address, sendTo: host, port }: Row) {
+    const packet = message(slashed(address), value);
+    if (packet) send(host, Math.floor(port), packet);
   }
 
-  display({ value, sendTo: host }: Row) {
+  display({ value, sendTo: host }: Partial<Row>) {
     return plate(
       readout(value == null ? null : words(value), { align: "center", size: 20, color: "cable" }).width(242).height(50).ports({ input: "value" }),
       field("address"), sendTo(host), field("port", ports),

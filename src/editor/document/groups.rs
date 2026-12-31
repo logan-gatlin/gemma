@@ -150,6 +150,15 @@ impl Document {
     ) -> Result<String, Refusal> {
         let routes = self.routes();
         let mut specs = self.interfaces(&routes);
+        let mut together = ids.to_vec();
+        for id in ids {
+            for child in self.graph.contents(id) {
+                if routes.home(child) == routes.home(id) && !together.iter().any(|id| id == child) {
+                    together.push(child.to_owned());
+                }
+            }
+        }
+        let ids = together.as_slice();
         let inside: HashSet<_> = ids.iter().map(String::as_str).collect();
         if inside.len() < 2 {
             return Err(TOO_FEW.into());
@@ -279,12 +288,22 @@ impl Document {
         if card == group || routes.home(card) != before || graph.place(card).is_none() {
             return Err("The card and the group are no longer beside each other.".into());
         }
+        graph.unmount(card);
+        let mut together = vec![card];
+        together.extend(
+            self.graph
+                .contents(card)
+                .into_iter()
+                .filter(|child| routes.home(child) == before),
+        );
         for canvas in &mut graph.groups {
             if Some(canvas.id.as_str()) == before {
-                canvas.members.retain(|id| id != card);
+                canvas.members.retain(|id| !together.contains(&id.as_str()));
             }
             if Some(canvas.id.as_str()) == after {
-                canvas.members.push(card.to_owned());
+                canvas
+                    .members
+                    .extend(together.iter().map(|id| (*id).to_owned()));
             }
         }
         let (near_in, near_out, far_in, far_out) = if into {
@@ -305,7 +324,7 @@ impl Document {
                 }
             }
             if wire.to.node == near_in {
-                if wire.from.node == card {
+                if together.contains(&wire.from.node.as_str()) {
                     if shared {
                         return Err(
                             "This move would disconnect a port shared by all variants.".into()
@@ -320,8 +339,8 @@ impl Document {
         let specs = self.interfaces(&routes);
         let mut next = vec![];
         for mut wire in wires.iter().cloned() {
-            let takes = wire.to.node == card;
-            let gives = wire.from.node == card;
+            let takes = together.contains(&wire.to.node.as_str());
+            let gives = together.contains(&wire.from.node.as_str());
             if let Some(feed) = outgoing.get(&wire.from) {
                 wire.from = feed.from.clone();
                 wire.late |= feed.late;
@@ -708,12 +727,12 @@ mod tests {
         let id = group_of(&mut doc, [&compare, &switch]);
         let group = doc.graph.group(&id).unwrap();
         assert_eq!(group.name, "Group 2");
-        assert_eq!(group.inputs, ["A", "B", "Case 1", "Value"]);
+        assert_eq!(group.inputs, ["A", "B", "Value"]);
         assert_eq!(group.outputs, ["Result", "Selected"]);
         doc.connect(port(&two, "value"), port(&id, "A")).unwrap();
         set(&mut doc, &two, "value", json!(3));
-        assert_eq!(result(&mut doc, &compare, "result"), json!([true]));
-        doc.connect(port(&whole, "Mixed"), port(&id, "Case 1"))
+        assert_eq!(result(&mut doc, &compare, "result"), json!(true));
+        doc.connect(port(&whole, "Mixed"), port(&id, "Value"))
             .unwrap();
         assert_eq!(result(&mut doc, &switch, "selected"), color);
 
@@ -779,22 +798,16 @@ mod tests {
         assert_eq!(wires(&doc), kept);
         set(&mut doc, "color-1", "hue", json!(0));
         set(&mut doc, "color-1", "saturation", json!(1));
-        assert_eq!(
-            result(&mut doc, &reader, "mixed"),
-            json!([[0.5, 0, 0.5, 1]])
-        );
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0.5, 0, 0.5, 1]));
 
         let list = doc.swap("color-1", "color").unwrap();
         doc.delete(&[list].into()).unwrap();
-        assert_eq!(result(&mut doc, &reader, "mixed"), json!([[0, 0, 1, 1]]));
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0, 1, 1]));
         let green = doc.add("color").unwrap();
         set(&mut doc, &green, "hue", json!(120));
         doc.connect(port(&green, "color"), port(&id, "Color"))
             .unwrap();
-        assert_eq!(
-            result(&mut doc, &reader, "mixed"),
-            json!([[0, 0.5, 0.5, 1]])
-        );
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0.5, 0.5, 1]));
 
         let before = wires(&doc);
         assert!(
@@ -903,6 +916,7 @@ mod tests {
             .unwrap();
         doc.connect(port(&hold, "value"), port(&list, "in"))
             .unwrap();
+        set(&mut doc, &hold, "open", json!(true));
         let flat = (wires(&doc), result(&mut doc, &list, "value"));
         for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2]] {
             let inner = group_left_with(&mut doc, "mix-3");
@@ -1075,7 +1089,7 @@ mod tests {
         let fed = r#"export default class {
             static meta = { name: "Mix" };
             static test = 'in color?:color; out mixed:color';
-            execute(rows) { return rows.map(({ color }) => ({ mixed: color })); }
+            execute({ color }) { return { mixed: color }; }
         }"#;
         doc.live.fixture("fed", fed).unwrap();
         let (mix, hold) = (doc.add("fed").unwrap(), doc.add("hold").unwrap());

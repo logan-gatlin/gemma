@@ -9,14 +9,17 @@ use thiserror::Error;
 use crate::{Interface, Interfaces, Ports, Shape, Values, words};
 
 pub mod address;
+mod cables;
 mod channels;
 mod groups;
 mod inference;
 mod loops;
 mod misfits;
 mod sheet;
-mod spread;
+mod slots;
+pub use slots::match_inputs;
 
+use cables::Turn;
 pub use channels::{Air, Channel, Freight, RECEIVER, TRANSMITTER, on_air};
 pub use groups::{GroupOrigin, NodeGroup, Place, Routes, Share};
 pub use misfits::Misfits;
@@ -24,7 +27,6 @@ pub use sheet::{
     Change, Entry, Film, Flaw, Form, Item, Items, LEAVING, ProjectNode, Resources, Setup, Sheet,
     Spot, States, Variants, View, node_id,
 };
-pub(crate) use spread::{Level, Turn};
 
 pub const DEFAULT_TICKS: u32 = 120;
 pub const MOST_TICKS: u32 = 1_000_000;
@@ -182,8 +184,12 @@ pub struct Node {
     pub member: Arc<Member>,
 }
 
+pub use slots::{Binding, Clips, Slot, Slots};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
+    pub slots: Slots,
+    pub racks: BTreeMap<String, slots::Rack>,
     pub id: String,
     pub kind: String,
     pub name: Option<String>,
@@ -219,6 +225,8 @@ impl Node {
             args: Settings::default(),
             config: Settings::default(),
             member: Arc::new(Member {
+                slots: Slots::default(),
+                racks: BTreeMap::new(),
                 id: id.to_owned(),
                 kind: kind.to_owned(),
                 name: None,
@@ -280,6 +288,12 @@ pub enum GraphError {
     DuplicateInput(Endpoint),
     #[error("cannot connect {from} to {to}, which is not on the same canvas")]
     Crossing { from: Endpoint, to: Endpoint },
+    #[error("slot {host}.{field} {why}")]
+    Slot {
+        host: String,
+        field: String,
+        why: String,
+    },
     #[error("group {0:?} {1}")]
     Group(String, String),
     #[error("{}: {}", .to.node, words::refusal(&.to.node, &.to.port, .expected, .actual))]
@@ -299,6 +313,7 @@ pub(crate) struct Step {
     pub owner: String,
     pub via: BTreeMap<String, Vec<(String, bool)>>,
     pub sources: BTreeMap<String, Endpoint>,
+    pub clips: Ports,
     pub source_groups: BTreeMap<String, String>,
     pub broadcast: Option<Endpoint>,
     pub air: Option<Air>,
@@ -326,13 +341,9 @@ pub(crate) enum Descriptor {
 pub(crate) type Descriptors = indexmap::IndexMap<String, Descriptor>;
 
 pub(crate) struct InputShapes {
-    pub levels: Vec<Level>,
     pub actual: Ports,
     pub typed: Descriptors,
     pub unsure: Vec<String>,
-    pub single: Vec<String>,
-    pub mixed: Vec<String>,
-    pub varying: Ports,
     pub turns: BTreeMap<String, Turn>,
 }
 
@@ -343,6 +354,7 @@ impl Step {
             owner: String::new(),
             via: BTreeMap::new(),
             sources: BTreeMap::new(),
+            clips: Ports::new(),
             source_groups: BTreeMap::new(),
             broadcast: None,
             air: None,
@@ -362,32 +374,9 @@ impl Step {
                 self.broadcast.as_ref()
             })?;
             let source = upstream.get(&from.node)?;
-            let mut value = source.written.get(&from.port)?;
-            let mut given = source.outputs.get(&from.port)?;
-            let mut spread;
-            let mut depth = 0;
-            while given != shape && !(shape.item() == Some(given) && shape.count() == Some(1)) {
-                if depth == 0
-                    && let Some(items) = value.get("items")
-                {
-                    given = given.list()?.1;
-                    value = items;
-                } else {
-                    spread = given.items()?.1;
-                    given = &spread;
-                    depth += 1;
-                }
-            }
-            let mut result = value.clone();
-            if depth > 0 {
-                let mut item = serde_json::json!(given);
-                item["spread"] = serde_json::json!([result, depth]);
-                result = item;
-            }
-            if given != shape {
-                result = serde_json::json!({"type": "array", "items": result, "length": 1});
-            }
-            Some(result)
+            let value = source.written.get(&from.port)?;
+            let given = source.outputs.get(&from.port)?;
+            (given == shape).then(|| value.clone())
         };
         types
             .into_iter()
@@ -421,21 +410,18 @@ impl Step {
             if let Some(from) = self.sources.get(key)
                 && let Some(source) = upstream.get(&from.node)
                 && let Some(given) = source.outputs.get(&from.port)
-                && (hint.connects(given) || given.item().is_some_and(|row| hint.connects(row)))
+                && hint.takes(given)
             {
                 declared.to_mut().insert(key.clone(), hint.clone());
             }
         }
         let declared = declared.as_ref();
         let (mut shapes, mut turns) = (declared.clone(), BTreeMap::new());
-        let mut guessed = BTreeSet::new();
-        let mut columns = Vec::new();
-        let mut mixed = Vec::new();
-        let mut varying = Ports::new();
+        let mut unsure = Vec::new();
         for (port, shape) in &mut shapes {
             let empty = !self.sources.contains_key(port) && !interface.holds(port);
             if empty && shape.is_open() {
-                *shape = Shape::NULL;
+                *shape = Shape::Undefined;
             }
         }
         for (port, from) in &self.sources {
@@ -443,121 +429,51 @@ impl Step {
             let Some(spec) = upstream.get(&from.node) else {
                 return Err(GraphError::UnknownNode(from.node.clone()));
             };
-            let given = spec.outputs.get(&from.port).unwrap_or(&Shape::NULL);
-            let batch;
-            let given = {
-                let row = given.item().unwrap_or(given);
-                if row.variable_rows() && (*expected == Shape::One || !expected.sure_of(row)) {
-                    varying.insert(port.clone(), expected.clone());
-                    guessed.insert(port);
-                    columns.push(port.clone());
-                    row
-                } else if *row == Shape::Number
-                    && let Some(vector) = &spec.components
-                    && !expected.is_list()
-                    && !expected.is_open()
-                    && !(interface.deciding.contains(port)
-                        && expected.accepts(row)
-                        && expected.accepts(vector))
-                {
-                    if let Shape::Vector {
-                        length: Some(n), ..
-                    } = vector
-                        && *n > 0
-                        && expected.accepts(vector)
-                    {
-                        turns.insert(port.clone(), Turn::Vector(*n));
-                        columns.push(port.clone());
-                    }
-                    vector
-                } else if *row == Shape::Number
-                    && !expected.accepts(row)
-                    && expected
-                        .members()
-                        .iter()
-                        .any(|kind| matches!(kind, Shape::Vector { .. }))
-                {
-                    guessed.insert(port);
-                    expected
-                } else if expected.wraps(row) || !expected.accepts(row) && expected.accepts(given) {
-                    given
-                } else if let Some(whole) = expected.mixed_batch(given) {
-                    if matches!(whole, Cow::Owned(_)) {
-                        guessed.insert(port);
-                    }
-                    mixed.push(port.clone());
-                    batch = whole;
-                    batch.as_ref()
-                } else {
-                    columns.push(port.clone());
-                    row
-                }
-            };
-            let actual = &given.among(expected);
-            if actual != given {
-                guessed.insert(port);
-            }
-            let untyped = *actual == Shape::NULL && !expected.is_open();
-            if let Some((turn, made)) = expected.turned(actual) {
+            let given = spec.outputs.get(&from.port).unwrap_or(&Shape::Undefined);
+            let mut actual = if let Some((turn, made)) = expected.turned(given) {
                 turns.insert(port.clone(), turn);
-                shapes[port] = made;
-            } else if !untyped {
-                shapes[port] = actual.clone();
-            }
-        }
-        let given = shapes.clone();
-        let mut levels = spread::spread(self.sources.keys(), declared, &mut shapes);
-        if !columns.is_empty() {
-            levels.insert(
-                0,
-                Level {
-                    ports: columns,
-                    lengths: Vec::new(),
-                    vector: false,
-                },
-            );
-        }
-        let (mut unsure, mut single) = (Vec::new(), Vec::new());
-        for (port, from) in &self.sources {
-            if declared[port].wraps(&shapes[port]) {
-                single.push(port.clone());
-                shapes[port] = shapes[port].clone().wrapped();
-            }
-            if interface.parameters.contains_key(port) {
-                continue;
-            }
-            if declared[port].sure_of(&shapes[port]) {
-                if guessed.contains(port) {
-                    unsure.push(port.clone());
-                }
-                continue;
-            }
-            if declared[port].wired(&shapes[port]) || declared[port].fits(&shapes[port]) {
-                unsure.push(port.clone());
-                declared[port].fill_colors(&mut shapes[port]);
-                if declared[port].sure_of(&shapes[port]) {
-                    continue;
-                }
+                made
             } else {
-                return Err(GraphError::Mismatch {
-                    from: from.clone(),
-                    to: Endpoint {
-                        node: self.node.id.clone(),
-                        port: port.clone(),
-                    },
-                    actual: Box::new(given[port].clone()),
-                    expected: Box::new(declared[port].clone()),
-                });
+                given.clone()
+            };
+            if !interface.parameters.contains_key(port) && !expected.sure_of(&actual) {
+                if !expected.wired(&actual) && !expected.accepts(&actual) {
+                    return Err(GraphError::Mismatch {
+                        from: from.clone(),
+                        to: Endpoint {
+                            node: self.node.id.clone(),
+                            port: port.clone(),
+                        },
+                        actual: Box::new(given.clone()),
+                        expected: Box::new(expected.clone()),
+                    });
+                }
+                unsure.push(port.clone());
+                expected.fill_colors(&mut actual);
+            }
+            shapes[port] = actual;
+        }
+        for (key, given) in &self.clips {
+            if let Some(expected) = declared.get(key) {
+                shapes[key] = if let Some((turn, made)) = expected.turned(given) {
+                    turns.insert(key.clone(), turn);
+                    made
+                } else {
+                    given.clone()
+                };
+                if !expected.sure_of(&shapes[key]) {
+                    unsure.push(key.clone());
+                }
             }
         }
-        let typed = self
+        let wired = self
             .sources
             .keys()
             .map(|port| (port.clone(), shapes[port].clone()));
-        let mut typed: Ports = typed.chain(self.untyped()).collect();
-        for port in &mixed {
-            if let Some(item) = typed[port].item() {
-                typed[port] = item.clone();
+        let mut typed: Ports = wired.chain(self.untyped()).collect();
+        for key in self.clips.keys() {
+            if let Some(shape) = shapes.get(key) {
+                typed.insert(key.clone(), shape.clone());
             }
         }
         if let Some(air) = &self.air {
@@ -566,13 +482,9 @@ impl Step {
             air.fill(&mut typed, fed);
         }
         Ok(InputShapes {
-            levels,
             typed: self.describe(typed, upstream),
             actual: shapes,
             unsure,
-            single,
-            mixed,
-            varying,
             turns,
         })
     }
@@ -664,6 +576,22 @@ impl Graph {
             }
         }
 
+        for (host, node) in self.nodes.iter().enumerate() {
+            for child in node.children() {
+                let mut nested = vec![child];
+                if self.group(child).is_some() {
+                    nested.extend(self.contents(child));
+                }
+                for id in nested {
+                    if let Some(&i) = index.get(id) {
+                        incoming[host].push(i);
+                        outgoing[i].push(host);
+                        outgoing[host].push(i);
+                        incoming[i].push(host);
+                    }
+                }
+            }
+        }
         let order = depth_first(&outgoing, (0..steps.len()).rev());
         let mut steps: Vec<_> = steps.into_iter().map(Some).collect();
         let mut groups = Vec::new();

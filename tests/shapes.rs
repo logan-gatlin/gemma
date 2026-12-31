@@ -38,20 +38,20 @@ fn structural_connections_preserve_metadata_in_compiled_and_editor_plans() {
     );
     let mut plan = engine.compile(&graph).unwrap();
     let outputs = plan.run().unwrap();
-    let mut expected = outputs["a"]["particles"][0].clone();
+    let mut expected = outputs["a"]["particles"].clone();
     expected[0]["position"] = json!([1, 1, 0]);
     expected[1]["position"] = json!([2, 2, 3]);
-    assert_eq!(outputs["b"]["translated"][0], expected);
+    assert_eq!(outputs["b"]["translated"], expected);
     drop(plan);
     let mut live = engine.live(&graph).unwrap();
     live.refresh(&["b".into()]).unwrap();
-    assert_eq!(live.results()["b"]["translated"][0], expected);
+    assert_eq!(live.results()["b"]["translated"], expected);
     let mut open = graph.clone();
     open.connections.clear();
     live.update(&open).unwrap();
     assert_eq!(live.interfaces()["b"].outputs["translated"], Shape::Any);
     live.refresh(&["b".into()]).unwrap();
-    assert!(live.results()["b"]["translated"][0].is_null());
+    assert!(!live.results()["b"].contains_key("translated"));
     live.update(&graph).unwrap();
     assert_eq!(&live.interfaces()["b"].outputs["translated"], source);
 }
@@ -163,11 +163,11 @@ fn directional_assignability() {
         ("flexible", "nums", true),
         ("nums", "flexible", false),
         ("flexible", "pair", false),
-        ("n", "nothing", true),
+        ("n", "nothing", false),
         ("nullable", "onlyNull", true),
-        ("flexible", "onlyNull", true),
+        ("flexible", "onlyNull", false),
         ("nullable", "flexible", true),
-        ("flexible", "nullable", true),
+        ("flexible", "nullable", false),
         ("maybeNull", "maybeMissing", false),
         ("maybeMissing", "maybeNull", false),
     ] {
@@ -176,6 +176,12 @@ fn directional_assignability() {
             expected,
             "{output} -> {input}"
         );
+    }
+    for other in [String, Shape::NULL, Shape::Undefined] {
+        let output = either(Number, other.clone());
+        assert_eq!(Number.takes(&output), other == Shape::Undefined);
+        assert!(!list(Number).takes(&list(output.clone())));
+        assert!(list(output.clone()).takes(&list(output)));
     }
     for shape in ports.values() {
         assert_eq!(
@@ -194,7 +200,7 @@ fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
             r#"
         export default class {
           static test = 'in value:unknown; out data:{"type":"array","items":{"type":"struct","fields":{"kind":{"type":"literal","literal":"note"},"pair":{"type":"array","items":{"type":"union","union":[{"type":"string"},{"type":"number"}]},"length":2},"flag":{"type":"optional","optional":{"type":"boolean"}},"label":{"type":"optional","optional":{"type":"union","union":[{"type":"string"},{"type":"literal","literal":null}]}},"mood":{"type":"optional","optional":{"type":"choice","union":[{"type":"literal","literal":"Calm"},{"type":"literal","literal":"Loud"}]}},"sample":{"type":"union","union":[{"type":"vector","items":{"type":"number"},"length":2},{"type":"literal","literal":null}]}}}}';
-          execute(rows) { return rows.map(({ value }) => ({data:value&&value.map(note=>({...note}))})); }
+          execute({ value }) { return {data:value&&value.map(note=>({...note}))}; }
       }
     "#,
         )
@@ -208,8 +214,8 @@ fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
     };
     let value = json!([{"kind":"note","pair":["a",2],"sample":null},
                        {"kind":"note","pair":["b",3],"flag":false,"label":null,"sample":[1,2]}]);
-    assert_eq!(run(value.clone()).unwrap()["data"][0], value);
-    assert_eq!(run(Value::Null).unwrap()["data"][0], Value::Null);
+    assert_eq!(run(value.clone()).unwrap()["data"], value);
+    assert!(run(Value::Null).is_err());
     for (name, bad, reason) in [
         ("flag", json!(null), "expected boolean"),
         ("kind", json!("other"), "expected literal"),
@@ -233,7 +239,7 @@ fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
     }
     let mut more = value.clone();
     more[0]["surplus"] = json!(0);
-    assert_eq!(run(more.clone()).unwrap()["data"][0], more);
+    assert_eq!(run(more.clone()).unwrap()["data"], more);
     let err = run(json!([{"kind":"note","pair":["a",2]}]))
         .unwrap_err()
         .to_string();

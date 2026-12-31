@@ -9,7 +9,7 @@ const PUSH: &str = "
     export default class {
         x = 128;
         static test = 'fields x:number; in x; out push:texture walls:texture';
-        execute([{ x }]) {
+        execute({ x }) {
             const frame = Math.round(performance.now() * 0.06);
             const { image, push } = pass(`input x: f32;
                 output push: vec2f;
@@ -18,7 +18,7 @@ const PUSH: &str = "
                     push = vec2f(-6, -2) * smoothstep(1.5, 0, far);
                     return vec4f(step(abs(at.x - 128), 8));
                 }`, { x, size: [256, 256] });
-            return [{ push: frame === 1 ? push : null, walls: this.walls ??= image }];
+            return { push: frame === 1 ? push : undefined, walls: this.walls ??= image };
         }
     };";
 

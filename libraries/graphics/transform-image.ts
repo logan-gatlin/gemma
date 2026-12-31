@@ -1,4 +1,4 @@
-import { all, gp, transforms, type Picture, type Handler, type Transform, type Vector2 } from "@gemma/core";
+import { gp, transforms, type Picture, type Handler, type Transform, type Vector2 } from "@gemma/core";
 import { number, plugged, spaces, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, words } from "@gemma/ui";
 import { clip, handle } from "./board.ts";
@@ -52,14 +52,14 @@ const grown = (through: Transform<2>, by: number) => shaped(through, ([x, y]) =>
 
 type Row = {
   /** The picture to move. */
-  image: Picture | null;
+  image: Picture;
   /** How far to move, turn and scale it. */
-  transform: Transform<2> | null;
+  transform: Transform<2>;
 };
 
 type Result = {
   /** The moved picture, in the same frame. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class TransformImage {
@@ -75,18 +75,15 @@ export default class TransformImage {
   transform: Transform<2> = still;
   edges: "Clear" | "Held" | "Repeated" | "Mirrored" = "Clear";
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ image, transform: through }: Row): Result {
     const { edges } = this;
-    if (given.length) foreseePass(() => [nothing, code(edges), resampling("tent")]);
-    return given.map(({ image, transform: through }) => {
-      if (!image || !through) return { image: null };
-      const same = (["x", "y", "origin"] as const).every(key => `${through[key]}` === `${still[key]}`);
-      return { image: same ? image : place(image, through, edges) };
-    });
+    foreseePass(() => [nothing, code(edges), resampling("tent")]);
+    const same = (["x", "y", "origin"] as const).every(key => `${through[key]}` === `${still[key]}`);
+    return { image: same ? image : place(image, through, edges) };
   }
 
-  display({ transform: through }: Row) {
-    const { outputs, index } = all<TransformImage>(), { image } = outputs[index] ?? {};
+  display({ transform: through }: Partial<Row>, result?: Result) {
+    const { image } = result ?? {};
     const locked = plugged("transform"), rotation = through ? angleOf(through) : 0, scale = through ? hypot(...through.x) : 0;
     const panel = canvas(face.width, face.height, p => {
       p.rect(0, 0, face.width, face.height, "glass");

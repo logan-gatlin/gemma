@@ -1,6 +1,6 @@
-import { all, type Numbers, type Points, type Range, type Seconds, type Step, type Vector2, type Vector3 } from "@gemma/core";
+import { type Numbers, type Points, type Range, type Seconds, type Step, type Vector2, type Vector3 } from "@gemma/core";
 import { canvas, column as stack, field, plate, readout, row } from "@gemma/ui";
-import { asClock, clamp, itemOf, kindsOf, momentOf, plugged, rangeOf, typeOf, withFallback, withoutChoice, wrapped } from "@gemma/core/internal.ts";
+import { asClock, clamp, itemOf, kindsOf, elapsed, plugged, rangeOf, typeOf, withFallback, withoutChoice, wrapped } from "@gemma/core/internal.ts";
 import { positionOf } from "./elements.ts";
 import { runSheet, type Plan } from "./run-sheet.ts";
 
@@ -9,13 +9,13 @@ type Origin = "First" | "Center" | "Edges" | "Last" | "Item" | "Point";
 type Elements = readonly unknown[] | Points<{ order?: number; position?: Numbers }>;
 const listed = (elements: Elements): elements is readonly unknown[] => Array.isArray(elements);
 interface Task {
-  readonly elements: Elements | null;
-  readonly delay: number | null;
-  readonly each: number | null;
+  readonly elements: Elements;
+  readonly delay: number;
+  readonly each: number;
   readonly by: Measure;
   readonly from: Origin;
-  readonly item?: number | null;
-  readonly position?: Numbers | null;
+  readonly item: number;
+  readonly position: Numbers;
 }
 
 const example = Array.from({ length: 5 }, (_, i) => i);
@@ -56,7 +56,7 @@ const steps = {
     const order = orderOf(elements), last = elements.length - 1;
     const [low, high] = order ? rangeOf(order) : [0, last];
     const at = (i: number) => order ? order[i] : i;
-    const origin = from === "Item" ? at(index(item ?? 0, elements.length)) : from === "First" ? low : from === "Last" ? high : low + (high - low) / 2;
+    const origin = from === "Item" ? at(index(item, elements.length)) : from === "First" ? low : from === "Last" ? high : low + (high - low) / 2;
     return Array.from({ length: elements.length }, (_, i) => {
       const n = at(i);
       if (!Number.isFinite(n)) throw "Some items have no order";
@@ -89,11 +89,9 @@ const steps = {
   },
 };
 
-function schedule(task: Task, editing = false): Plan | null {
+function schedule(task: Task, editing = false): Plan {
   const { elements, delay, each, from } = task;
-  if (elements === null || delay === null || each === null) return null;
   if (!elements.length) return { delays: [], factors: [], length: 0, total: 0 };
-  if (from === "Item" && task.item == null || from === "Point" && task.position == null) return null;
   const away = steps[measure(task)](elements, task);
   const [low, high] = rangeOf(away), delays = editing ? new Array<number>(away.length) : away;
   for (let i = 0; i < away.length; i++) delays[i] = delay * (from === "Edges" ? high - away[i] : away[i]);
@@ -132,24 +130,24 @@ function timed(key: keyof typeof signs, value: number | null, label?: string) {
 
 type Row = {
   /** The moment of the whole run, in seconds, instead of running by itself. @label Elapsed */
-  time?: number | null;
+  time?: number;
   /** The items to start one after another. */
-  list: Elements | null;
+  list: Elements;
   /** Pick the first item on the left of the chart, counting from 0. */
-  item: Range<0> & Step<1> | null;
+  item: Range<0> & Step<1>;
   /** The point the wave starts from, in pixels from the middle of the picture. */
-  position: Vector2 | Vector3 | null;
+  position: Vector2 | Vector3;
   /** Time between starts in seconds, per item in order or per pixel of distance. @label Delay between */
-  delay?: Seconds | null;
+  delay?: Seconds;
   /** How long each item takes, in seconds. @label Each lasts */
-  each: Seconds<0> | null;
+  each: Seconds<0>;
 };
 
 type Result = {
   /** How far each item has come, from 0 to 1. */
-  progress: readonly (number | null)[] | null;
+  progress: readonly number[] | undefined;
   /** How long it takes until the last item is done, in seconds. */
-  totalDuration: number | null;
+  totalDuration: number;
 };
 
 export default class Stagger {
@@ -168,35 +166,32 @@ export default class Stagger {
   delay?: Seconds;
   each: Seconds<0> = 0.3;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ time, delay = defaultDelay(this), each, item, position, list }: Row): Result {
     const { by, from } = this;
-    return given.map((row) => {
-      const { delay = defaultDelay(this), each, item, position, list } = row;
-      const plan = schedule({ elements: list, delay, each, by, from, item, position });
-      if (!plan) return { progress: null, totalDuration: null };
-      const { delays, length, total } = plan, elapsed = wrapped(momentOf(row), total + 1, row.time === undefined);
-      return { progress: elapsed === null ? null : delays.map(start => progressAt(elapsed, start, length)), totalDuration: total };
-    });
+    const { delays, length, total } = schedule({ elements: list, delay, each, by, from, item, position });
+    if (time === undefined && plugged("time")) return { totalDuration: total, progress: undefined };
+    const at = time ?? wrapped(elapsed(), total + 1);
+    return { progress: delays.map(start => progressAt(at, start, length)), totalDuration: total };
   }
 
-  display(given: Row) {
-    const { outputs, index: chosen } = all<Stagger>(), current = outputs[chosen]?.progress;
+  display(given: Partial<Row>, output?: Result) {
+    const current = output?.progress;
     const { from, by } = this, { time, delay = defaultDelay(this), each, item, position, list } = given, preview = !plugged("list"), elements = preview ? example : list;
     let plan: Plan | null = null;
     try {
-      plan = schedule({ elements, delay, each, by, from, item, position }, true);
+      if (elements && each !== undefined && item !== undefined && position) plan = schedule({ elements, delay, each, by, from, item, position }, true);
     } catch {}
-    const elapsed = time !== undefined || plan ? wrapped(momentOf(given), plan && plan.total + 1, time === undefined) : null;
-    const progress = preview && plan && elapsed !== null
-      ? plan.delays.map(start => progressAt(elapsed, start, plan.length)) : current ?? null;
+    const at = time ?? (plan && !plugged("time") ? wrapped(elapsed(), plan.total + 1) : null);
+    const progress = preview && plan && at !== null
+      ? plan.delays.map(start => progressAt(at, start, plan.length)) : current ?? null;
     const readings = stack(
-      timed("time", elapsed),
+      timed("time", at),
       readout(list?.length ?? null).width(rail.width).height(rail.height).ports({ input: "list" }),
-      timed("delay", delay, measure(this) === "Distance" ? "Delay per pixel" : "Delay between"), timed("each", each),
+      timed("delay", delay, measure(this) === "Distance" ? "Delay per pixel" : "Delay between"), timed("each", each ?? null),
     );
     const picked = from !== "Item" || item == null || !elements?.length ? null : index(item, elements.length);
     const face = plate(
-      row(readings, runSheet({ plan, elapsed, progress, delay, preview, picked })),
+      row(readings, runSheet({ plan, elapsed: at, progress, delay, preview, picked })),
       from !== "Point" && from !== "Item" && field("by"),
       field("from", by === "Distance" ? withoutChoice("Item") : undefined),
       from === "Item" && field("item", { max: elements?.length ? elements.length - 1 : undefined }),

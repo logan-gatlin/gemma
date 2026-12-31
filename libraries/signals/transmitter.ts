@@ -3,7 +3,7 @@ import { radio } from "./radio.ts";
 
 type Row<T> = {
   /** The value to send. */
-  value: T | null;
+  value: T;
 };
 
 export default class Transmitter<T> {
@@ -18,15 +18,11 @@ export default class Transmitter<T> {
   };
   transmits: Address<"channel:", "save"> = "";
 
-  execute(given: readonly Row<T>[]) {
-    const { transmits } = this;
-    return given.map(({ value }) => {
-      if (transmits) write(transmits, value);
-      return {};
-    });
+  execute({ value }: Row<T>) {
+    if (this.transmits) write(this.transmits, value);
   }
 
-  display({ value }: Row<T>) {
+  display({ value }: Partial<Row<T>>) {
     return radio("transmits", value);
   }
 }

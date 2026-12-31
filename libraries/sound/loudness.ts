@@ -1,4 +1,4 @@
-import { all, type Sound, type Unit, type Seconds } from "@gemma/core";
+import { type Sound, type Unit, type Seconds } from "@gemma/core";
 import { measure, readings, soundKey, soundSpan, type Pass, plugged } from "@gemma/core/internal.ts";
 import { standard } from "@gemma/core/blocks.ts";
 import { canvas, plate } from "@gemma/ui";
@@ -8,9 +8,9 @@ import { lamps } from "./meter.ts";
 const width = 270, height = 214, rows = [26, 78, 130, 182];
 const shown = (n: number | null, ready: boolean) => n != null ? n.toFixed(1) : ready ? "−∞" : "—";
 interface History {
-  pass?: Pass | null;
-  source?: Source | null;
-  cable?: string | null;
+  pass?: Pass;
+  source?: Source;
+  cable?: string;
   origin?: number;
   until?: number;
   gap?: boolean;
@@ -18,18 +18,18 @@ interface History {
 
 type Row = {
   /** Measure from the start or last reset, counting silence and marking missing sound as a gap. */
-  sound: Sound | null;
+  sound: Sound | undefined;
 };
 
 type Result = {
   /** Gated loudness over the whole pass, after 400 ms. */
-  integrated: Unit<"LUFS"> | null;
+  integrated: Unit<"LUFS"> | undefined;
   /** The loudest complete three seconds. @label 3 s max */
-  short: Unit<"LUFS"> | null;
+  short: Unit<"LUFS"> | undefined;
   /** The highest true peak of either channel. */
-  peak: Unit<"dBTP"> | null;
+  peak: Unit<"dBTP"> | undefined;
   /** When the true peak occurred, in seconds from the start of the pass. */
-  time: Seconds | null;
+  time: Seconds | undefined;
 };
 
 export default class Loudness {
@@ -41,37 +41,34 @@ export default class Loudness {
       <path d="M2 4h14M2 9h8m4 0h2M2 14h5m4 0h5"/>
     </svg>`,
   };
-  private history: History[] = [];
+  private history: History = {};
 
-  execute(given: readonly Row[]): Result[] {
-    this.history.length = given.length;
-    return given.map(({ sound }, i) => {
-      const last = this.history[i] ?? {};
-      if (!sound && !plugged("sound")) {
-        this.history[i] = {};
-        return { integrated: null, short: null, peak: null, time: null };
-      }
-      const cable = soundKey("sound"), same = last.cable === cable;
-      const input = sound && incoming(sound, same ? last.source : undefined);
-      const rate = input?.sound.rate ?? last.pass?.rate ?? standard, { first, count } = soundSpan(rate);
-      const due = Math.round((last.until ?? 0) * rate);
-      const resume = same && (!last.pass || last.pass.rate === rate) && first >= due;
-      const origin = resume && last.origin != null ? last.origin : first / rate;
-      const before = resume ? last.pass ?? undefined : undefined;
-      const start = before && first === due && last.source ? before.end
-        : Math.max(first - Math.round(origin * rate), before ? before.end + 1 : 0);
-      const pass = input ? measure(input.sound, start, before) : before;
-      const gap = !!pass?.gap || !!(resume && last.gap) || !input && count > 0;
-      const source = input?.source ?? (resume && !count ? last.source : null);
-      this.history[i] = { pass, origin, until: (first + count) / rate, gap, source, cable };
-      const { integrated, short, peak, time } = readings(pass);
-      return { integrated, short, peak, time };
-    });
+  execute({ sound }: Row): Result | undefined {
+    const last = this.history;
+    if (!sound && !plugged("sound")) {
+      this.history = {};
+      return;
+    }
+    const cable = soundKey("sound"), same = last.cable === cable;
+    const input = sound && incoming(sound, same ? last.source : undefined);
+    const rate = input?.sound.rate ?? last.pass?.rate ?? standard, { first, count } = soundSpan(rate);
+    const due = Math.round((last.until ?? 0) * rate);
+    const resume = same && (!last.pass || last.pass.rate === rate) && first >= due;
+    const origin = resume && last.origin != null ? last.origin : first / rate;
+    const before = resume ? last.pass : undefined;
+    const start = before && first === due && last.source ? before.end
+      : Math.max(first - Math.round(origin * rate), before ? before.end + 1 : 0);
+    const pass = input ? measure(input.sound, start, before) : before;
+    const gap = !!pass?.gap || !!(resume && last.gap) || !input && count > 0;
+    const source = input?.source ?? (resume && !count ? last.source : undefined);
+    this.history = { pass, origin, until: (first + count) / rate, gap, source, cable };
+    const { integrated, short, peak, time } = readings(pass);
+    return { integrated: integrated ?? undefined, short: short ?? undefined, peak: peak ?? undefined, time: time ?? undefined };
   }
 
   display() {
-    const { pass, gap } = this.history[all<Loudness>().index] ?? {}, steps = pass?.steps ?? 0;
-    const last = readings(pass ?? undefined);
+    const { pass, gap } = this.history, steps = pass?.steps ?? 0;
+    const last = readings(pass);
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       const meter = (i: number, value: number | null, ready: boolean) => {
@@ -81,11 +78,11 @@ export default class Loudness {
         p.show(shown(value, ready), 126, y - 17, 77, 34, { align: "end", size: 22, color: "bright", font: "code" });
         p.show(i === 2 ? "dBTP" : "LUFS", 210, y - 12, 52, 24, { align: "start", size: 13, color: "quiet" });
       };
-      meter(0, last.integrated ?? null, steps >= 4);
-      meter(1, last.short ?? null, steps >= 30);
-      meter(2, last.peak ?? null, steps > 0);
+      meter(0, last.integrated, steps >= 4);
+      meter(1, last.short, steps >= 30);
+      meter(2, last.peak, steps > 0);
       p.show(`L ${shown(last.left, steps > 0)}    R ${shown(last.right, steps > 0)}`, 12, 139, 120, 20, { size: 11, align: "start", color: "quiet" });
-      p.show("Reset", 12, 168, 60, 33, { fill: "key", onPress: () => { this.history.length = 0; } });
+      p.show("Reset", 12, 168, 60, 33, { fill: "key", onPress: () => { this.history = {}; } });
       if (gap) p.show("Gap", 75, 171, 42, 27, { size: 13, color: "hand" });
       p.show(last.time != null ? last.time.toFixed(3) + " s" : "—", 118, 162, 132, 40, { align: "end", size: 17, color: "cable", font: "code" });
     });

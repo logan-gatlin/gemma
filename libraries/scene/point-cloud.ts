@@ -23,12 +23,12 @@ const scans = reader(async (path, signal, file) => {
 
 type Row = {
   /** A PLY, XYZ, PTS or LAS scan, or Gaussian splats in PLY or SPLAT format. */
-  file: Address<".xyz,.pts,.las,.ply,.splat"> | null;
+  file: Address<".xyz,.pts,.las,.ply,.splat">;
 };
 
 type Result = {
   /** Points centered and scaled to 1000 on the longest side, with splat radii and rotation when present. */
-  places: Points<{ position: Vector3; color?: Color; opacity?: number; splat?: Vector3; rotation?: Vector3 }> | null;
+  places: Points<{ position: Vector3; color?: Color; opacity?: number; splat?: Vector3; rotation?: Vector3 }>;
 };
 
 export default class PointCloud {
@@ -46,11 +46,12 @@ export default class PointCloud {
   view = home;
   file: Address<".xyz,.pts,.las,.ply,.splat"> = "";
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    return scans.open(this, given, data => ({ places: data?.places ?? null }));
+  async execute({ file }: Row): Promise<Result | undefined> {
+    const data = await scans.open(this, file);
+    if (data) return { places: data.places };
   }
 
-  display({ file }: Row) {
+  display({ file }: Partial<Row>) {
     const { places, total = 0, half } = scans.known(this, file) ?? {};
     const seen = places && portrait([places], this.view, { rim: 26, box: !half || hasSplats(places) ? undefined : three(k => [-half[k], half[k]]) });
     const unit = places && hasSplats(places) ? "splat" : "point";

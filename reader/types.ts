@@ -1,4 +1,4 @@
-import { SymbolFlags, TypeFlags as F, type Checker, type Signature, type Symbol, type Type } from "typescript/async";
+import { ElementFlags, SymbolFlags, TypeFlags as F, type Checker, type Signature, type Symbol, type Type } from "typescript/async";
 import type { Node } from "typescript/ast";
 import type { Declaration, NodeSignature, ValueType } from "../src/signatures.ts";
 import { declared, decorate, fail, from, literal, markers, writtenOrder, type Site } from "./details.ts";
@@ -55,31 +55,34 @@ async function nameOf(checker: Checker, type: Type, fields: readonly Symbol[]) {
 }
 
 const members = async (type: Type): Promise<readonly Type[]> => type.isUnionType() ? type.getTypes() : [type];
-export const alternatives = async (type: Type): Promise<readonly Type[]> => {
-  if (type.isConditionalType()) return [await type.getTrueType(), await type.getFalseType()];
-  return members(type);
-};
 
 export async function element(checker: Checker, type: Type, site: Site) {
-  if (!type.isTypeReference() || !await checker.isArrayType(type)) fail(site, "must be a list of records.");
+  if (!type.isTypeReference() || !await checker.isArrayType(type)) fail(site, "must be a list.");
   return (await checker.getTypeArguments(type))[0];
 }
+
+export function builtin(symbol?: Symbol) {
+  if (symbol?.declarations.some(d => /[\\/]lib\.es[\w.]*\.d\.ts$/.test(d.path))) return symbol.name;
+}
+const typed = /^(?:(?:Uint|Int)(?:8|16|32)|Uint8Clamped|Float(?:16|32|64)|Big(?:Uint|Int)64)Array$/;
+export const native = (name: string) => typed.test(name) || /^(?:Date|(?:Readonly)?(?:Map|Set))$/.test(name);
 
 export class Types {
   checker: Checker;
   variables: NodeSignature["variables"] = [];
   bounds: (Type | undefined)[] = [];
+  sockets = new Map<number, Declaration>();
   ids = new Map<number, number>();
   parameters = new Map<Node, number>();
   cache = new Map<number, ValueType>();
-  visiting = new Set<number>();
+  visiting = new Map<number, { id: number; recursive: boolean; open: boolean }>();
 
   constructor(checker: Checker) {
     this.checker = checker;
   }
 
   async bind(call: Signature, at: Site) {
-    const params = await call.getTypeParameters();
+    const params = await call.getTypeParameters(), sites = new Map<number, Site>();
     for (const param of params) {
       const symbol = await param.getSymbol();
       if (!symbol?.name) fail(at, "has a type parameter without a name.");
@@ -87,16 +90,25 @@ export class Types {
       this.ids.set(param.id, id);
       const declaration = await declared(symbol);
       if (declaration) this.parameters.set(declaration, id);
+      sites.set(id, { at: declaration ?? at.at, path: symbol.name });
     }
     for (const param of params) {
-      const entry = this.variables[this.ids.get(param.id)!];
+      const id = this.ids.get(param.id)!, entry = this.variables[id], site = sites.get(id)!;
       const bound = await this.checker.getConstraintOfTypeParameter(param);
       this.bounds.push(bound);
-      if (bound && !(bound.flags & F.Unknown)) entry.bound = await this.kind([bound], { ...at, path: entry.name });
+      const fallback = await this.checker.getDefaultFromTypeParameter(param);
+      if (fallback) entry.fallback = await this.constraint(fallback, site);
+      if (!bound || bound.flags & F.Unknown) continue;
+      const port = bound.isIntersectionType() ? await this.port([bound], site, false) : undefined;
+      if (port?.several) {
+        this.sockets.set(id, { ...port, several: { ...port.several, id } });
+        entry.bound = { type: "array", items: port.kind };
+      } else entry.bound = await this.constraint(bound, site);
     }
   }
 
-  private async parameter(t: Type) {
+  async parameter(t: Type) {
+    while (t.isSubstitutionType()) t = await t.getBaseType();
     const id = this.ids.get(t.id);
     if (id !== undefined || !t.isTypeParameter()) return id;
     const symbol = await t.getSymbol();
@@ -104,43 +116,60 @@ export class Types {
     return declaration && this.parameters.get(declaration);
   }
 
-  async port(types: Type[], site: Site, optional: boolean, input: boolean): Promise<Declaration> {
-    const variants = (await Promise.all(types.map(members))).flat().filter(t => !(t.flags & F.Undefined) || !optional);
+  async port(types: Type[], site: Site, optional: boolean, input = false): Promise<Declaration> {
+    const membersOfPort = (await Promise.all(types.map(members))).flat();
+    const variants = membersOfPort.filter(t => !(t.flags & F.Undefined));
+    let omitted = optional || variants.length !== membersOfPort.length;
+    const presence = () => !omitted ? {} : input && !optional ? { absent: true } : { optional: true };
+    if (input && variants.length === 1 && variants[0].isTypeParameter()) {
+      const id = await this.parameter(variants[0]), port = id === undefined ? undefined : this.sockets.get(id);
+      if (port) return { ...port, ...presence() };
+    }
     if (variants.length === 1 && variants[0].isIntersectionType()) {
       const { parts, controls: { several, ...rest } } = await markers(this.checker, variants[0], site);
       if (several !== undefined) {
         if (!Number.isSafeInteger(several) || several < 0 || several > 0xffffffff || parts.length !== 1 || Object.keys(rest).length)
           fail(site, "needs a nonnegative whole minimum and one type for its sockets.");
         const item = await element(this.checker, parts[0], site);
-        const omitted = input && (await members(item)).some(t => t.flags & F.Undefined);
-        return { kind: await this.kind([item], site, omitted), several: { min: several }, ...omitted && { optional: true } };
+        omitted ||= (await members(item)).some(t => t.flags & F.Undefined);
+        return { kind: await this.kind([item], site, omitted), several: { min: several }, ...presence() };
       }
     }
-    return { kind: await this.kind(variants, site) };
+    return { kind: await this.kind(types, site, omitted), ...presence() };
+  }
+
+  private async read(t: Type, site: Site): Promise<ValueType> {
+    const cached = this.cache.get(t.id);
+    if (cached) return cached;
+    const above = this.visiting.get(t.id);
+    if (above) {
+      above.recursive = true;
+      for (const frame of this.visiting.values()) if (frame.id > above.id) frame.open = true;
+      return { type: "reference", id: above.id };
+    }
+    if (this.visiting.size >= 64) fail(site, "is nested too deeply. Check whether each step of a recursive type changes its arguments.");
+    const frame = { id: this.visiting.size, recursive: false, open: false };
+    this.visiting.set(t.id, frame);
+    try {
+      const body = t.isUnionType() ? await this.kind(await t.getTypes(), site) : await this.single(t, site);
+      const value: ValueType = frame.recursive ? { type: "recursive", id: frame.id, body } : body;
+      if (!frame.open && !t.isUnionType()) this.cache.set(t.id, value);
+      return value;
+    } finally { this.visiting.delete(t.id); }
   }
 
   async kind(types: readonly Type[], site: Site, optional = false): Promise<ValueType> {
+    if (types.length === 1 && types[0].isUnionType() && !optional) return this.read(types[0], site);
     const values = new Map<string, ValueType>();
     let nullable = false;
     for (const type of types) for (const t of await members(type)) {
-      if (t.flags & F.Undefined) {
-        if (optional) continue;
-        fail(site, "can be undefined. Use an optional property for an omitted value or null for a gap.");
-      }
+      if (optional && t.flags & F.Undefined) continue;
       if (t.flags & F.Null) { nullable = true; continue; }
       if (t.flags & F.Never && types.length > 1) continue;
-      if (this.visiting.has(t.id)) fail(site, "refers to itself. Use a finite record.");
-      let value = this.cache.get(t.id);
-      if (!value) {
-        this.visiting.add(t.id);
-        try {
-          value = await this.single(t, site);
-          this.cache.set(t.id, value);
-        } finally { this.visiting.delete(t.id); }
-      }
+      const value = await this.read(t, site);
       values.set(JSON.stringify(value), value);
     }
-    if (!values.size) fail(site, "needs a type besides null or undefined.");
+    if (!values.size) return nullable ? { type: "literal", literal: null } : { type: "undefined" };
     const union = [...values.values()];
     const switches = union.filter(t => t.type === "literal" && typeof t.literal === "boolean");
     if (switches.length === 2) {
@@ -165,8 +194,19 @@ export class Types {
     return nullable ? { ...kind, nullable } : kind;
   }
 
+  async constraint(t: Type, site: Site): Promise<ValueType> {
+    const parts: ValueType[] = [];
+    for (const arg of await members(t)) {
+      const name = builtin(await arg.getSymbol());
+      if (name !== "ArrayBuffer" && name !== "SharedArrayBuffer") return this.kind([t], site);
+      parts.push({ type: "buffer", shared: name === "SharedArrayBuffer" });
+    }
+    return parts.length === 1 ? parts[0] : { type: "union", union: parts };
+  }
+
   private async single(t: Type, site: Site): Promise<ValueType> {
     const checker = this.checker;
+    if (t.flags & F.Undefined) return { type: "undefined" };
     if (t.flags & F.Any) fail(site, "needs a type. Use unknown for a value of any kind.");
     if (t.flags & F.Never) fail(site, "has no possible value. Check the base type of the control or give the list an element type.");
     if (t.flags & F.Unknown) return { type: "any" };
@@ -175,13 +215,35 @@ export class Types {
     if (t.flags & F.Boolean) return { type: "boolean" };
     const item = literal(t);
     if (item !== undefined) return { type: "literal", literal: item };
+    if (t.flags & F.ESSymbolLike) fail(site, "cannot carry a symbol between nodes.");
+    if (t.isTemplateLiteralType()) {
+      const parts: ValueType[] = [];
+      for (const arg of await t.getTypes()) parts.push(arg.flags & F.BigInt ? { type: "bigint" } : await this.kind([arg], site));
+      return { type: "template", texts: t.texts, parts };
+    }
+    if (t.isIndexedAccessType()) {
+      const index = await t.getIndexType(), id = await this.parameter(index);
+      if (id === undefined) fail(site, "needs a type parameter as its index.");
+      const object = await t.getObjectType(), bound = this.bounds[id];
+      const keys = bound ? await members(bound) : [];
+      let result: ValueType | undefined;
+      for (const key of keys) {
+        const name = literal(key);
+        if (typeof name !== "string" && typeof name !== "number") fail(site, "needs a fixed set of keys.");
+        const property = await object.getProperty(String(name));
+        if (!property) fail(site, "has no property " + name + ".");
+        const yes = await this.kind([await checker.getTypeOfSymbol(property)], site);
+        result = result ? { type: "conditional", id, extends: { type: "literal", literal: name }, yes, no: result } : yes;
+      }
+      if (!result) fail(site, "needs a fixed set of keys.");
+      return result;
+    }
     if (t.isConditionalType()) {
       const [check, yes, no] = await Promise.all([t.getCheckType(), t.getTrueType(), t.getFalseType()]);
       const id = await this.parameter(check);
       if (id === undefined || (yes.flags | no.flags) & F.Never) return this.kind([yes, no], site);
-      const branch = async (type: Type): Promise<ValueType> => type.flags & F.Null
-        ? { type: "literal", literal: null } : this.kind([type], site);
-      return { type: "conditional", id, extends: await branch(await t.getExtendsType()), yes: await branch(yes), no: await branch(no) };
+      const branch = (type: Type) => this.kind([type], site);
+      return { type: "conditional", id, extends: await this.constraint(await t.getExtendsType(), site), yes: await branch(yes), no: await branch(no) };
     }
     if (t.isSubstitutionType()) return this.kind([await t.getBaseType()], site);
     if (t.isTypeParameter()) {
@@ -190,6 +252,17 @@ export class Types {
       return { type: "variable", id };
     }
     const symbol = await t.getSymbol(), alias = await t.getAliasSymbol();
+    const name = builtin(symbol);
+    if (name === "Promise" || name === "PromiseLike") fail(site, "cannot carry a promise. Await it in execute first.");
+    if (name === "Date") return { type: "date" };
+    if (name && native(name) && t.isTypeReference()) {
+      const parts: ValueType[] = [];
+      for (const arg of await checker.getTypeArguments(t)) {
+        parts.push(typed.test(name) ? await this.constraint(arg, site) : await this.kind([arg], site));
+      }
+      if (typed.test(name)) return { type: "typed", array: name, parts };
+      return { type: name.endsWith("Map") ? "map" : "set", parts, ...name.startsWith("Readonly") && { readonly: true } };
+    }
     if (from(symbol, "core/types")) {
       if (symbol?.name === "Sound") return { type: "sound" };
       if (symbol?.name === "Picture" || symbol?.name === "PictureSource") return { type: "texture" };
@@ -201,18 +274,18 @@ export class Types {
     }
     if (t.isTupleType()) {
       const components = await checker.getTypeArguments(t), target = await t.getTarget();
-      if (!components.length || target.fixedLength !== components.length) fail(site, "needs a fixed tuple of numbers.");
-      if (components.length === 4 && (await components[3].getProperties()).some(p => from(p, "core/types") && p.name.startsWith("__@alpha@")))
+      const flags = target.elementFlags, rest = flags.findIndex(flag => flag & ElementFlags.Variable);
+      if (components.length === 4 && rest < 0 && (await components[3].getProperties()).some(p => from(p, "core/types") && p.name.startsWith("__@alpha@")))
         return color;
       const parts: ValueType[] = [];
-      for (const part of components) {
-        const component = await this.kind([part], site);
-        if (component.type === "literal" && typeof component.literal === "number") parts.push(numeric);
-        else if (component.type === "number" && !component.nullable) parts.push(component);
-        else fail(site, "needs a fixed tuple of numbers.");
+      for (const [i, part] of components.entries()) {
+        const optional = !!(flags[i] & ElementFlags.Optional);
+        const component = await this.kind([part], { ...site, path: site.path + "[" + i + "]" }, optional);
+        parts.push(optional ? { type: "optional", optional: component } : component);
       }
-      if (parts.some(part => JSON.stringify(part) !== JSON.stringify(parts[0]))) fail(site, "needs the same controls on every component.");
-      return { ...parts[0], type: "vector", items: numeric, length: parts.length };
+      if (rest < 0 && parts.length && parts.every(p => p.type === "number" && !p.nullable && JSON.stringify(p) === JSON.stringify(parts[0])))
+        return { ...parts[0], type: "vector", items: numeric, length: parts.length };
+      return { type: "tuple", parts, ...target.readonly && { readonly: true }, ...rest >= 0 && { rest }, ...flags[rest] & ElementFlags.Variadic && { variadic: true } };
     }
     if (t.isTypeReference() && await checker.isArrayType(t)) {
       const sub = { ...site, path: site.path + "[]" };
@@ -263,7 +336,8 @@ export class Types {
     for (const p of props) {
       if (transform && p.name === "z" && (p.flags & SymbolFlags.Optional)) continue;
       const part = { path: site.path + "." + p.name, at: await declared(p) ?? site.at };
-      if (p.name.startsWith("__@") || p.flags & SymbolFlags.Method) fail(part, "must be a named data field.");
+      if (p.flags & SymbolFlags.Method) fail(part, "is a method. Only data can travel between nodes.");
+      if (p.name.startsWith("__@")) fail(part, "needs a text name instead of a symbol.");
       const optional = !!(p.flags & SymbolFlags.Optional);
       const kind = await this.kind([await this.checker.getTypeOfSymbol(p)], part, optional);
       fields[p.name] = optional ? { type: "optional", optional: kind } : kind;

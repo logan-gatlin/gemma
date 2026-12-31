@@ -4,7 +4,7 @@ import { moved, type Pen } from "@gemma/ui";
 import { cooled, gripLook, handle, kept, pitch, plot, scaleFor, scaleHeight, view } from "@gemma/graphics/board.ts";
 import type { Placement } from "./placing.ts";
 
-type Given = Placement<Vector2>;
+type Given = Partial<Placement<Vector2>>;
 interface Result { readonly transform?: Transform<2> | null; readonly position?: Vector2 | null }
 const { plus, minus, dot, times } = vectors, { abs, hypot, max } = Math;
 const width = 264, height = 206, radius = 52, room = [width / 2, height / 2].map(n => n - radius - 24);
@@ -86,7 +86,7 @@ export function sheet({ position, rotation, scale, pivot }: Given, { transform, 
   const board = { width, height, zoomTo, ...scaleFor(chosen, max(need(result), need(transform?.origin))) };
   const { at, scale: zoom } = view({ ...board, shown: max(board.shown, board.least) }), unit = board.square / pitch;
   return plot(board, p => {
-    if (!position || !pivot || rotation === null || scale === null || !transform || !result) return void p.show(null, 0, 0, width, height);
+    if (!position || !pivot || rotation === undefined || scale === undefined || !transform || !result) return void p.show(null, 0, 0, width, height);
     const cold = cooled(p, board, "position", "rotation", "scale", "pivot");
     if (cold) {
       let grid = "";

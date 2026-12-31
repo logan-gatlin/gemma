@@ -5,12 +5,12 @@ import { words } from "./slips.ts";
 
 type Row = {
   /** What goes in the place of this name. */
-  _parts: Several<string | number | boolean | null>;
+  _parts: Several<string | number | boolean | undefined>;
 };
 
 type Result = {
   /** The text with every name filled in. */
-  text: string | null;
+  text: string;
 };
 
 const blank = /\{(\p{L}(?: ?[\p{L}\p{M}\p{N}_-]){0,40})(?::(0{1,20})(?:\.(0{1,20}))?)?\}/gu;
@@ -48,7 +48,7 @@ function pieces(parts: readonly Part[], values: Row["_parts"]) {
   const shown: { readonly text: string; readonly blank?: "filled" | "open" }[] = [];
   let room = most;
   for (const part of parts) {
-    const value = part.slot === undefined ? undefined : values[part.slot], known = value != null;
+    const value = part.slot === undefined ? undefined : values[part.slot], known = value !== undefined;
     const text = (known ? written(value, part) : part.whole).slice(0, Math.max(0, room)).toWellFormed();
     if (text) shown.push({ text, ...part.name && { blank: known ? "filled" : "open" } });
     room -= text.length;
@@ -89,20 +89,21 @@ export default class Text {
   };
   text = "";
 
-  execute(given: readonly Row[]): Result[] {
-    const { parts, names } = partsOf(this.text), wired = names.map(name => plugged(port(name)));
-    return given.map(({ _parts }) => {
-      let text = "";
-      for (const part of parts) {
-        const value = part.slot === undefined || !wired[part.slot] ? undefined : _parts[part.slot];
-        if (value === null) return { text: null };
-        text += value === undefined ? part.whole : written(value, part);
+  execute({ _parts }: Row): Result | undefined {
+    const { parts, names } = partsOf(this.text);
+    let text = "";
+    for (const part of parts) {
+      if (part.slot === undefined || !plugged(port(names[part.slot]))) text += part.whole;
+      else {
+        const value = _parts[part.slot];
+        if (value === undefined) return;
+        text += written(value, part);
       }
-      return { text };
-    });
+    }
+    return { text };
   }
 
-  display({ _parts }: Row) {
+  display({ _parts = [] }: Partial<Row>) {
     const { parts, names: jacks } = partsOf(this.text);
     const rows = Math.max(5, Math.ceil(jack * jacks.length / line)), height = rows * line + 43;
     const paper = field("text", clipboard({ rows, hint: "Write text…", help, label: "" }, jacks.length ? pieces(parts, _parts) : [])).ports({ output: "text" });

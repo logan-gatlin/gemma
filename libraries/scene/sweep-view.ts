@@ -1,6 +1,6 @@
 import { gp, type Drawing, type Vector2, type Vector3 } from "@gemma/core";
 import { canvas, moved } from "@gemma/ui";
-import { filled, loose, typeOf } from "@gemma/core/internal.ts";
+import { loose, typeOf } from "@gemma/core/internal.ts";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { paintSolid, rimsOf, sight, thinned, type Body, type Sight } from "./solid-view.ts";
 import { stepsOf } from "./surface.ts";
@@ -84,11 +84,11 @@ function tubes(steps: number, { join }: Pick<Setup, "join">, { path, profile, ro
 
 const flat = ({ at }: Sight, lines: readonly (readonly { readonly x: number; readonly y: number }[])[]) => thinned(lines.map(points => points.map(({ x, y }) => at([x, y, 0])))).map(line => gp.trail(line)).join("");
 
-export function paintSweep(draw: Drawing, look: Sight & { readonly out: number }, config: Setup, values: { readonly [K in keyof Swept]: Swept[K] | null } & { readonly path: Path }) {
-  const { path } = values;
+export function paintSweep(draw: Drawing, look: Sight & { readonly out: number }, config: Setup, path: Path, given?: Omit<Swept, "path">) {
   const whole = tracks(path, 16).filter(({ length }) => length).map(({ sides }) => sides.flatMap(({ stops }) => stops));
   draw.path(flat(look, whole), { stroke: "#9fb1b199", strokeWidth: 1.2, round: true });
-  if (!filled(values)) return;
+  if (!given) return;
+  const values = { ...given, path };
   const fewest = tubes(1, config, values, look);
   for (let steps = shown(config); fewest && steps; steps >>= 1) {
     const found = steps > 1 ? tubes(steps, config, values, look) : fewest;

@@ -186,7 +186,8 @@ export default (AsyncLocalStorage: Storage) => {
       const lane = context(), { current, asked, following } = lane;
       const prior = asked[0];
       lane.following = true;
-      enter(clock);
+      lane.current = clock;
+      asked[0] = 0;
       try {
         return run();
       } finally {

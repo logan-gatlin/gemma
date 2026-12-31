@@ -233,7 +233,7 @@ fn in_turn(users: &[Vec<usize>]) -> Vec<usize> {
 }
 
 struct Wiring {
-    nodes: Vec<String>,
+    nodes: Vec<Arc<crate::graph::Member>>,
     connections: crate::SharedList<Connection>,
     groups: crate::SharedList<crate::NodeGroup>,
     routes: Routes,
@@ -243,15 +243,18 @@ impl Wiring {
     fn matches(&self, graph: &Graph) -> bool {
         self.connections == graph.connections
             && self.groups == graph.groups
-            && self
-                .nodes
-                .iter()
-                .eq(graph.nodes.iter().map(|node| &node.id))
+            && self.nodes.len() == graph.nodes.len()
+            && self.nodes.iter().zip(&graph.nodes).all(|(before, node)| {
+                Arc::ptr_eq(before, &node.member)
+                    || before.id == node.id
+                        && before.slots == node.slots
+                        && before.racks == node.racks
+            })
     }
 
     fn new(graph: &Graph) -> Result<Self, GraphError> {
         Ok(Self {
-            nodes: graph.nodes.iter().map(|node| node.id.clone()).collect(),
+            nodes: graph.nodes.iter().map(|node| node.member.clone()).collect(),
             connections: graph.connections.clone(),
             groups: graph.groups.clone(),
             routes: graph.routes()?,
@@ -294,8 +297,7 @@ impl Solved {
                 return false;
             };
             Arc::ptr_eq(before, after)
-                || before.components == after.components
-                    && before.outputs.get(&end.port) == after.outputs.get(&end.port)
+                || before.outputs.get(&end.port) == after.outputs.get(&end.port)
                     && before.written.get(&end.port) == after.written.get(&end.port)
         })
     }
@@ -516,22 +518,7 @@ impl Engine {
             config: values.into(),
             ..Node::new(kind, kind)
         };
-        let mut spec = self.describe(Step::new(&node), &Interfaces::new())?;
-        Self::expose(&mut spec);
-        Ok(spec)
-    }
-
-    fn expose(spec: &mut Interface) {
-        for shape in spec.outputs.values_mut() {
-            if let Some(item) = shape.item() {
-                *shape = item.clone();
-            }
-        }
-        for value in spec.written.values_mut() {
-            if let Some(item) = value.get_mut("items") {
-                *value = item.take();
-            }
-        }
+        self.describe(Step::new(&node), &Interfaces::new())
     }
 
     fn describe(&mut self, mut step: Step, around: &Interfaces) -> Result<Interface, Error> {
@@ -664,6 +651,8 @@ impl Engine {
     fn connect(
         &self,
         mut group: crate::graph::Group,
+        graph: &Graph,
+        routes: &Routes,
         errors: &BTreeMap<String, String>,
         interfaces: &mut Interfaces,
         plan: &mut Vec<Arc<PlanStep>>,
@@ -673,7 +662,9 @@ impl Engine {
                 step.sources.clear();
             }
         }
-        if group.feedback {
+        if group.steps.iter().any(|step| !step.node.slots.is_empty()) {
+            group.infer_slots(graph, routes, interfaces)?;
+        } else if group.feedback {
             while let Err(error) = group.infer(interfaces) {
                 if !error.is_loop() || !group.steps.iter_mut().any(|step| step.loosen(&error)) {
                     return Err(error.into());
@@ -703,13 +694,23 @@ impl Engine {
             let id = &step.node.id.clone();
             let spec = &interfaces[id];
             let error = errors.get(id);
-            let inputs = step.checked(spec, interfaces)?;
-            if !group.feedback {
-                let mut spec = (**spec).clone();
-                step.infer(&mut spec, &inputs, interfaces);
-                interfaces.insert(id.clone(), Arc::new(spec));
+            let mut inputs = step.checked(spec, interfaces)?;
+            if !group.feedback && step.node.slots.is_empty() {
+                let mut bound = (**spec).clone();
+                step.infer(&mut bound, &inputs, interfaces);
+                if spec.inputs != bound.inputs {
+                    inputs = step.checked(&bound, interfaces)?;
+                }
+                interfaces.insert(id.clone(), Arc::new(bound));
             }
-            plan.push(Self::plan_step(step, &interfaces[id], &inputs, error));
+            plan.push(Self::plan_step(
+                step,
+                &interfaces[id],
+                &inputs,
+                error,
+                graph,
+                routes,
+            ));
             let interface = Arc::make_mut(interfaces.get_mut(id).unwrap());
             interface.misfits.extend(step.misfits.clone());
         }
@@ -721,6 +722,8 @@ impl Engine {
         spec: &Interface,
         inputs: &InputShapes,
         error: Option<&String>,
+        graph: &Graph,
+        routes: &Routes,
     ) -> Arc<PlanStep> {
         let sources = step.sources.iter().map(|(port, from)| {
                 let late = step.late.contains(port);
@@ -732,6 +735,7 @@ impl Engine {
         let sources: BTreeMap<_, _> = sources.collect();
         let mut json = json!({
             "actual": inputs.actual,
+            "clips": step.clips.keys().collect::<Vec<_>>(),
             "typed": inputs.typed,
             "id": step.node.id,
             "title": step.node.name,
@@ -742,14 +746,35 @@ impl Engine {
             "held": step.held,
             "doors": step.doors,
             "unsure": inputs.unsure,
-            "single": inputs.single,
-            "mixed": inputs.mixed,
             "turns": inputs.turns,
-            "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
             "interface": spec,
         });
-        if !inputs.varying.is_empty() {
-            json["varying"] = json!(inputs.varying);
+        for id in step.node.children() {
+            let Some(group) = graph.group(id) else {
+                continue;
+            };
+            let members = graph
+                .contents(id)
+                .into_iter()
+                .filter(|node| matches!(graph.place(node), Some(crate::Place::Node(_))))
+                .collect::<Vec<_>>();
+            let inputs: BTreeMap<_, _> = group
+                .inputs
+                .iter()
+                .map(|key| (key, graph.fed(group, key)))
+                .collect();
+            let outputs: BTreeMap<_, _> = group
+                .outputs
+                .iter()
+                .filter_map(|key| {
+                    let port = Endpoint {
+                        node: id.to_owned(),
+                        port: key.clone(),
+                    };
+                    Some((key, routes.source(&port)?.clone()))
+                })
+                .collect();
+            json["enclosed"][id] = json!({"members":members, "inputs":inputs, "outputs":outputs});
         }
         if let Some(message) = error {
             json["portError"] = json!(message);
@@ -797,7 +822,14 @@ impl Engine {
         let last = previous.filter(|last| !last.stale).map(|last| &last.solved);
         let cached: Vec<_> = groups
             .iter()
-            .map(|group| last.and_then(|last| last.same(group)))
+            .map(|group| {
+                if group.steps.iter().any(|step| !step.node.slots.is_empty())
+                    && previous.is_some_and(|prior| !Arc::ptr_eq(&wiring, &prior.wiring))
+                {
+                    return None;
+                }
+                last.and_then(|last| last.same(group))
+            })
             .collect();
         let changed: Vec<_> = groups
             .iter()
@@ -825,7 +857,14 @@ impl Engine {
                 }
             }
             let start = plan.len();
-            self.connect(group.clone(), &errors, &mut interfaces, &mut plan)?;
+            self.connect(
+                group.clone(),
+                graph,
+                &wiring.routes,
+                &errors,
+                &mut interfaces,
+                &mut plan,
+            )?;
             if !group.steps.iter().any(|s| errors.contains_key(&s.node.id)) {
                 solved.groups.insert(
                     key,
@@ -837,24 +876,13 @@ impl Engine {
             }
         }
         solved.interfaces = interfaces.clone();
-        for (id, spec) in &mut interfaces {
-            if let Some(last) = previous
-                && let Some(old) = last.solved.interfaces.get(id)
-                && Arc::ptr_eq(old, spec)
-                && last.interfaces[id].gone.is_empty()
-            {
-                *spec = last.interfaces[id].clone();
-            } else {
-                Self::expose(Arc::make_mut(spec));
-            }
-        }
         for wire in &graph.connections {
             let Endpoint { node, port } = &wire.to;
             if errors.contains_key(node)
                 && let Some(spec) = interfaces.get_mut(node)
             {
                 let spec = Arc::make_mut(spec);
-                spec.inputs.insert(port.clone(), Shape::NULL);
+                spec.inputs.insert(port.clone(), Shape::Undefined);
                 spec.labels.inputs.insert(
                     port.clone(),
                     self.resolve_request(node, port, json!(["print", port]))?,
@@ -865,7 +893,7 @@ impl Engine {
             if let Some(spec) = given.filter(|spec| !spec.outputs.contains_key(port)) {
                 let label = self.resolve_request(node, port, json!(["print", port]))?;
                 let spec = Arc::make_mut(spec);
-                spec.outputs.insert(port.clone(), Shape::NULL);
+                spec.outputs.insert(port.clone(), Shape::Undefined);
                 spec.labels.outputs.insert(port.clone(), label);
                 if spec.misfits.is_empty() {
                     spec.gone.insert(port.clone());
@@ -1389,7 +1417,6 @@ impl LiveGraph {
         let mut displays: BTreeMap<String, _> = self.engine.resolve_request(kind, kind, request)?;
         let display = displays.remove(kind).unwrap_or_default();
         interface.suggest();
-        Engine::expose(&mut interface);
         Ok((interface, display))
     }
 
@@ -1522,11 +1549,7 @@ impl LiveGraph {
                 step.open.insert(name);
             }
         }
-        let mut spec = self
-            .engine
-            .describe(step, &self.resolved.solved.interfaces)?;
-        Engine::expose(&mut spec);
-        Ok(spec)
+        self.engine.describe(step, &self.resolved.solved.interfaces)
     }
 
     pub fn update(&mut self, graph: &Graph) -> Result<(), Error> {
@@ -2014,7 +2037,7 @@ impl LiveGraph {
 
     pub fn reset(&mut self) -> Result<(), Error> {
         self.engine
-            .request(json!(["reset", self.engine.runtime.picks]))
+            .request(json!(["reset"]))
             .map_err(Error::Execution)?;
         self.performing &= !std::mem::take(&mut self.engine.runtime.restarted);
         self.idle_requests = None;
@@ -2049,10 +2072,6 @@ impl LiveGraph {
 
     pub fn borrow_cards(&mut self, cards: crate::RemoteCards) {
         self.engine.runtime.borrow_cards(cards);
-    }
-
-    pub fn pick(&mut self, items: Vec<usize>) {
-        self.engine.runtime.picks = items;
     }
 
     pub fn show_channels(&mut self, names: Vec<String>) {

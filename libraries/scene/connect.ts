@@ -1,4 +1,4 @@
-import { all, type Range, type Step } from "@gemma/core";
+import type { Range, Step } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { atMost, plugged } from "@gemma/core/internal.ts";
 import { luck } from "./chance.ts";
@@ -13,7 +13,7 @@ import { linksShape, type Lines } from "./shapes.ts";
 import { fromRecord, type Data } from "@gemma/graphics/pass.ts";
 import type { Solid } from "./copies.ts";
 
-interface Reach { readonly distance?: number | null; readonly thickness: number | null }
+interface Reach { readonly distance?: number; readonly thickness: number }
 const modes = ["In order", "Near"] as const, most = 500_000;
 const sample = Array.from({ length: 100 }, (_, i) => three(k => 300 * luck(i, k, 0)));
 
@@ -41,21 +41,21 @@ export function connected(elements: Places, { distance, thickness }: Reach): Lin
   if (distance !== undefined) foreseePairs();
   if (searched) atMost(length, most, "points");
   const links = searched ? near(places, distance) : chain(distance === undefined ? Math.max(0, length - 1) : 0);
-  return { points: places, links, width: thickness ?? 0 };
+  return { points: places, links, width: thickness };
 }
 
 type Row = {
   /** The points to join. */
-  points: Spots | null;
+  points: Spots;
   /** How far to look for neighbors, with fewer links per point in larger sets. */
-  distance: Range<0> | null;
+  distance: Range<0>;
   /** How thick the lines are. */
-  thickness: Range<0> & Step<0.1> | null;
+  thickness: Range<0> & Step<0.1>;
 };
 
 type Result = {
   /** The lines for Render or Object, with positive opacity on links in use. */
-  lines: Lines | null;
+  lines: Lines;
 };
 
 export default class Connect {
@@ -74,18 +74,14 @@ export default class Connect {
   distance: Range<0> = 100;
   thickness: Range<0> & Step<0.1> = 2;
 
-  private join(points: Places | null, { distance, thickness }: Row) {
-    if (!points || thickness === null || this.mode === "Near" && distance === null) return null;
-    return connected(points, { thickness, distance: this.mode === "Near" ? distance : undefined });
+  execute({ points, distance, thickness }: Row): Result {
+    return { lines: connected(points, { thickness, distance: this.mode === "Near" ? distance : undefined }) };
   }
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(row => ({ lines: this.join(row.points, row) }));
-  }
-
-  display(given: Row) {
-    const { outputs, index } = all<Connect>(), result = outputs[index], loose = !plugged("points");
-    const lines = result && loose ? this.join(sample, given) : result?.lines;
+  display(given: Partial<Row>, result?: Result) {
+    const loose = !plugged("points");
+    const lines = loose && given.thickness !== undefined && (this.mode !== "Near" || given.distance !== undefined)
+      ? connected(sample, { thickness: given.thickness, distance: this.mode === "Near" ? given.distance : undefined }) : result?.lines;
     const picture = lines && portrait(shown(lines), this.view);
     const card = plate(
       preview(this, picture, loose).ports({ input: "points", output: "lines" }),

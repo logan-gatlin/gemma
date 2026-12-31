@@ -7,7 +7,7 @@ import { orbit } from "./orbit.ts";
 import type { Placement } from "./placing.ts";
 
 type Hoop = readonly [Vector3, Vector3];
-type Given = Placement<Vector3>;
+type Given = Partial<Placement<Vector3>>;
 interface Placed { readonly transform?: Transform<3> | null; readonly position?: Vector3 | null }
 const width = 282, height = 237, ring = 70, keys = ["x", "y", "z"] as const;
 const { dot, minus, plus, times } = vectors, { right, up, toward } = orbit([30, 22]);
@@ -83,7 +83,7 @@ export function stage({ position, rotation, scale, pivot }: Given, { transform, 
   const center: Vector2 = [hub[0] - delta[0], hub[1] - delta[1]];
   return plot({ ...board, zoomTo, sheet: blank }, p => {
     floor(p, v => plus(center, project(v), pitch), cooled(p, board, "position", "rotation", "scale", "pivot") > 0.5);
-    if (!position || !pivot || !rotation || scale === null || !transform || !result) return void p.show(null, 0, 0, width, height);
+    if (!position || !pivot || !rotation || scale === undefined || !transform || !result) return void p.show(null, 0, 0, width, height);
     const foot = plus(hub, project([0, -result[1], 0]), span), ground = slide(position, pivot, board.square, 2);
     p.rect(0, 0, width, height, { onDrag: ground, cursor: "grab" });
     p.path([foot, hub], { stroke: "steel", width: 3 });

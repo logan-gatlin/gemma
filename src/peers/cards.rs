@@ -24,7 +24,6 @@ struct View {
     screen: gemma::PreviewView,
     visible: Vec<String>,
     inside: BTreeSet<String>,
-    picks: Vec<usize>,
     inspect: Option<gemma::Connection>,
 }
 
@@ -40,7 +39,6 @@ impl View {
                 .take(CHECKS)
                 .cloned()
                 .collect(),
-            picks: self.picks.clone(),
             inspect: self.inspect.clone(),
         }
     }
@@ -135,7 +133,6 @@ impl Lens {
         visible: Vec<String>,
         inside: BTreeSet<String>,
         inspect: Option<gemma::Connection>,
-        picks: &[usize],
         screen: &gemma::PreviewView,
         cards: &mut RemoteCards,
     ) {
@@ -158,7 +155,6 @@ impl Lens {
             visible,
             inside,
             inspect,
-            picks: picks.to_vec(),
         };
         if old != &view {
             state
@@ -319,7 +315,6 @@ pub async fn send(line: &Connection, tell: impl Fn(Order)) -> Option<()> {
             let base = current.base;
             let (post, answer) = bounded(1);
             tell(Order::Look(Box::new(move |live| {
-                live.pick(view.picks);
                 let cards = live.send_cards(
                     &view.visible,
                     &view.inside,

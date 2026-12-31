@@ -1,4 +1,4 @@
-import { all, type Unit } from "@gemma/core";
+import type { Unit } from "@gemma/core";
 import { number } from "@gemma/core/internal.ts";
 import { canvas, moved, plate, row } from "@gemma/ui";
 import { turn } from "./midi.ts";
@@ -8,9 +8,9 @@ const bothWays = (control: string) => /stick (sideways|up and down)|^Pitch bend/
 
 type Result = {
   /** How far the control is turned, from 0 to 1, or from -1 to 1 for a stick. */
-  value: number | null;
+  value: number;
   /** On while the button is held or the value is above one half. */
-  pressed: boolean | null;
+  pressed: boolean;
 };
 
 export default class Control {
@@ -28,25 +28,24 @@ export default class Control {
   value: Unit<"%"> = 0;
   dial?: { control: string; dial: number; value: number; signed: boolean; pulse: boolean };
 
-  execute(): Result[] {
+  execute(): Result {
     const { control, value: dial } = this, before = this.dial;
     const same = before?.control === control, hand = same && before.dial !== dial;
     const start = !same || hand ? dial : before.pulse ? 0 : before.value;
     const { value, signed, pulse } = turn(control, start, same && before.signed);
     const shown = hand ? dial : value;
     this.dial = { control, dial, value: shown, signed, pulse };
-    return [{ value: shown, pressed: shown > 0.5 }];
+    return { value: shown, pressed: shown > 0.5 };
   }
 
-  display() {
-    const view = all<Control>(), outputs = view.outputs[view.index] ?? {};
-    const min = bothWays(this.control) ? -1 : 0, value = outputs.value ?? this.value;
+  display(_: unknown, result?: Result) {
+    const min = bothWays(this.control) ? -1 : 0, value = result?.value ?? this.value;
     const dial = canvas(width, 80, p => {
       p.show(value, 0, 0, 80, 80, { fill: "knob", min, max: 1, cursor: "ns-resize",
         onDrag: ({ dy }) => ({ value: moved(value, -dy, 0.01, { min, max: 1, stops: [0] }) }) });
       p.show(value, 89, 18, width - 89, 44, { type: number({ min, max: 1, unit: "%" }), id: "value", size: 22, align: "end", onPress: ({ value }) => ({ value }) });
     });
-    const lamp = canvas(28, tall, p => p.show(outputs.pressed ?? false, 0, 0, 28, tall));
+    const lamp = canvas(28, tall, p => p.show(result?.pressed ?? false, 0, 0, 28, tall));
     return plate(binding(this.control), dial.ports({ output: "value" }), row(listen("control", undefined, false, width - 35), lamp).ports({ output: "pressed" }));
   }
 }

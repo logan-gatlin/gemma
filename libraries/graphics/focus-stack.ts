@@ -1,4 +1,4 @@
-import { type Picture, all } from "@gemma/core";
+import { type Picture } from "@gemma/core";
 import { plate, screen } from "@gemma/ui";
 import { alike, budget, pictureOf } from "./pass.ts";
 import { foreseePass, pass } from "./shading.ts";
@@ -103,12 +103,12 @@ fn draw(at: vec2f) -> vec4f {
 
 type Row = {
   /** Aligned pictures with the same exposure and size. */
-  images: readonly (Picture | null)[] | null;
+  images: readonly Picture[];
 };
 
 type Result = {
   /** One picture in focus from front to back. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class FocusStack {
@@ -121,42 +121,39 @@ export default class FocusStack {
     </svg>`,
   };
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ images: frames }: Row): Result | undefined {
     foreseePass(() => [detail, pool, judge, spread, merge(true), merge(false)]);
-    return rows.map(({ images }) => {
-      const frames = images?.filter(image => image !== null);
-      if (!frames?.length) return { image: null };
-      const first = frames[0];
-      if (frames.length === 1) return { image: first };
-      if (frames.some(frame => !alike(first, frame))) throw "Give Focus Stack pictures of the same size";
-      const reduced = (n: number) => [Math.ceil(first.width / n), Math.ceil(first.height / n)];
-      const size = reduced(8);
-      const stream = first.width * first.height * frames.length * 36 > budget.card / 2;
-      let result: Picture = first, strength: Picture = first, low: Picture = first;
-      for (const [i, image] of frames.entries()) {
-        const raw = pass(detail, { image, size: reduced(2) }).image;
-        const small = pass(pool, { energy: raw, size }).image;
-        const regions = pass(pool, { energy: small, size: reduced(32) }).image;
-        const field = pass(pool, { energy: regions, size: reduced(128) }).image;
-        const energy = pass(judge, { detail: small, regions, field }).image;
-        const across = pass(spread, { energy, direction: [1, 0] }).image;
-        const sharp = pass(spread, { energy: across, direction: [0, 1] }).image;
-        const next = pass(merge(!i), { image, sharp, previous: result, strength, low });
-        result = next.image;
-        strength = next.total;
-        low = next.smoothBand;
-        if (stream) {
-          const sheet = pictureOf(result);
-          sheet.recipe!.retain = i + 1 < frames.length;
-          sheet.keep();
-        }
+    if (!frames.length) return;
+    const first = frames[0];
+    if (frames.length === 1) return { image: first };
+    if (frames.some(frame => !alike(first, frame))) throw "Give Focus Stack pictures of the same size";
+    const reduced = (n: number) => [Math.ceil(first.width / n), Math.ceil(first.height / n)];
+    const size = reduced(8);
+    const stream = first.width * first.height * frames.length * 36 > budget.card / 2;
+    let result: Picture = first, strength: Picture = first, low: Picture = first;
+    for (const [i, image] of frames.entries()) {
+      const raw = pass(detail, { image, size: reduced(2) }).image;
+      const small = pass(pool, { energy: raw, size }).image;
+      const regions = pass(pool, { energy: small, size: reduced(32) }).image;
+      const field = pass(pool, { energy: regions, size: reduced(128) }).image;
+      const energy = pass(judge, { detail: small, regions, field }).image;
+      const across = pass(spread, { energy, direction: [1, 0] }).image;
+      const sharp = pass(spread, { energy: across, direction: [0, 1] }).image;
+      const next = pass(merge(!i), { image, sharp, previous: result, strength, low });
+      result = next.image;
+      strength = next.total;
+      low = next.smoothBand;
+      if (stream) {
+        const sheet = pictureOf(result);
+        sheet.recipe!.retain = i + 1 < frames.length;
+        sheet.keep();
       }
-      return { image: result };
-    });
+    }
+    return { image: result };
   }
 
-  display() {
-    const { outputs, index } = all<FocusStack>(), image = outputs[index]?.image;
+  display(_row: Partial<Row>, result?: Result) {
+    const image = result?.image;
     return plate(screen(image, { width: 320, height: 192 }).ports({ input: "images", output: "image" }));
   }
 }

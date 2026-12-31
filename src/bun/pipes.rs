@@ -103,6 +103,9 @@ impl Pipes {
         let mut registry = ACTIVE.lock().unwrap();
         let active = registry.as_mut().ok_or(HALTED)?;
         let mut command = bun_command();
+        if !interrupt.0.0.lock().unwrap().limit.is_zero() {
+            command.env("BUN_JSC_usePollingTraps", "true");
+        }
         if !watch::watching() {
             gemma_shared::system::group_apart(&mut command);
         }
@@ -111,6 +114,7 @@ impl Pipes {
             .arg("--no-install")
             .arg(program)
             .args(beat)
+            .env("BUN_JSC_largeHeapSize", (64 << 20).to_string())
             .envs(
                 STAYS
                     .load(Ordering::Relaxed)

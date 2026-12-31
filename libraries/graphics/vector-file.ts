@@ -1,4 +1,4 @@
-import { all, warn, gp, read, signal, type Vector2, type Address, type Range, type Step } from "@gemma/core";
+import { warn, gp, read, signal, type Vector2, type Address, type Range, type Step } from "@gemma/core";
 import { filePicker, number, vectorFile } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { blank, plot } from "./board.ts";
@@ -50,21 +50,20 @@ function unpack({ parts, skipped }: Document) {
 }
 
 type Preview = ReturnType<typeof unpack>["preview"];
-const previews = new WeakMap<VectorFile, (Preview | undefined)[]>();
 const sheet = { width: 328, height: 206 };
 
 type Row = {
   /** The SVG file to open. */
-  file: Address<".svg"> | null;
+  file: Address<".svg">;
 };
 
 type Result = {
   /** The whole drawing with its colors. */
-  drawing: Drawing | null;
+  drawing: Drawing;
   /** The outlines of the filled shapes and strokes. */
-  path: Path | null;
+  path: Path;
   /** Each group or shape in order, with its SVG id as text. @label Parts */
-  textPieces: readonly (Piece | null)[] | null;
+  textPieces: readonly Piece[];
 };
 
 export default class VectorFile {
@@ -80,27 +79,21 @@ export default class VectorFile {
   file: Address<".svg"> = "";
   selected: Range<-1> & Step<1> = -1;
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    const results = [], views: (Preview | undefined)[] = [];
+  private preview?: Preview;
+
+  async execute({ file }: Row): Promise<Result | undefined> {
+    const bytes = file.trim() && read(file);
+    if (!bytes) return;
     const running = signal();
-    for (const { file } of given) {
-      const bytes = file?.trim() && read(file);
-      if (!bytes) {
-        views.push(undefined);
-        results.push({ drawing: null, path: null, textPieces: null });
-        continue;
-      }
-      const { preview, ...result } = unpack(await vectorFile(bytes, running) as Document);
-      views.push(preview);
-      results.push(result);
-    }
-    if (!running.aborted) previews.set(this, views);
-    return results;
+    const { preview, ...result } = unpack(await vectorFile(bytes, running) as Document);
+    if (running.aborted) return;
+    this.preview = preview;
+    return result;
   }
 
-  display() {
-    const { selected } = this, { outputs, index } = all<VectorFile>();
-    const preview = outputs[index]?.drawing ? previews.get(this)?.[index] : undefined;
+  display(_row: Partial<Row>, result?: Result) {
+    const { selected } = this;
+    const preview = result?.drawing ? this.preview : undefined;
     const parts = preview?.targets ?? [], chosen = parts[selected];
     const face = plot({ ...sheet, sheet: (p, size) => blank(p, size, preview?.tone), picture: preview && gp.svg(preview.image, sheet) }, p => {
       if (!preview || !parts.length) return void p.show(null, 0, 0, sheet.width, sheet.height);

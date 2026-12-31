@@ -35,8 +35,8 @@ const { painted, inWords, isColored } = (() => {
     const hue = value(angle), saturation = value(strength), whole = turn * reach, known = isNumber(hue) && isNumber(saturation);
     return colors.dial(known ? { hue: hue / 360, saturation, value: 1 } : null, { hue: turn - whole, saturation: reach - whole, whole }, wheel.size, false);
   }
-  const isColored = (value: unknown, kind?: Kind): value is Color => Array.isArray(value) && value.length === 4
-    && (kind ? members(kind).some(({ name }) => name === "color") : value.every(part => typeof part === "number" && part >= 0 && part <= 1));
+  const isColored = (value: unknown, kind?: Kind): value is Color => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite)
+    && (kind ? members(kind).some(({ name }) => name === "color") : value.every(part => part >= 0 && part <= 1));
 
   function penOf(p: Tools): Pen & { finish(): void } {
     const draw = p.draw as Drawing, size = { width: p.width, height: p.height }, area = { size: [p.width, p.height] as const }, under = ground.tone ?? "metal", inked = !!ground.inked;

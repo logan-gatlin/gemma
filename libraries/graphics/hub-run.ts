@@ -1,4 +1,4 @@
-import { dense, signal, type Picture, type Sound, type Vector2 } from "@gemma/core";
+import { signal, type Picture, type Sound, type Vector2 } from "@gemma/core";
 import { again, equalValues, exporting, plugged, soon, soundKey, soundSpan, ticking } from "@gemma/core/internal.ts";
 import { listens, lookup, sources, speech, type Offer, type Revision } from "./hub.ts";
 import type { Clip, Heard } from "./hub-hear.ts";
@@ -10,8 +10,8 @@ import { budget, pixelsAs } from "./pass.ts";
 import { told, type Progress, type Working } from "./model-card.ts";
 
 export interface Given {
-  readonly model: string; readonly revision: Revision | null; readonly image?: Picture | null; readonly sound?: Sound | null;
-  readonly words?: readonly (string | null)[] | null;
+  readonly model: string; readonly revision: Revision | null; readonly image?: Picture; readonly sound?: Sound;
+  readonly words?: readonly string[];
 }
 export interface Seen extends Working {
   readonly model?: string; readonly revision?: Revision | null; readonly offer?: Offer | null;
@@ -124,7 +124,7 @@ async function listening(pin: Revision, block: Sound | null, previous: Seen["str
   return { ...empty, ...result, stream: keep ? previous : () => listener };
 }
 
-export async function run({ model, revision, image, words: given, sound }: Given, last: Seen) {
+export async function run({ model, revision, image, words, sound }: Given, last: Seen) {
   const current = select(model + ":" + (graph(revision) ?? ""));
   if (!model) return empty;
   if (!Reflect.has(globalThis, Symbol.for("gemma.program"))) throw "Hugging Face models can’t run in web exports.";
@@ -163,16 +163,15 @@ export async function run({ model, revision, image, words: given, sound }: Given
   current.download = undefined;
   if (listens(revision.task)) return listening(revision, sound ?? null, last.stream, film, fresh);
   const boxes = revision.task === "object-detection", match = revision.task === "zero-shot-image-classification";
-  const disconnected = !image || match && !given?.length;
+  const disconnected = !image || match && !words?.length;
   if (last.pending && (disconnected || fresh || hold)) forget(last.pending);
   if (disconnected) return empty;
-  const words = dense(given);
   const same = !fresh && image === last.asked && (!match || equalValues(words, last.askedWords));
   if (same && !last.pending && (!last.error || !hold)) return;
   const { width, height } = image;
   const request = () => {
     if (width * height > 32e6) throw "Resize this picture below 32 megapixels before running the model.";
-    return infer({ pin: revision, picture: { width, height, data: pixelsAs(image, "rgba8") }, words: words ?? undefined }, revision.files[0].hash);
+    return infer({ pin: revision, picture: { width, height, data: pixelsAs(image, "rgba8") }, words }, revision.files[0].hash);
   };
   const asked = { asked: image, askedWords: words };
   if (hold) {

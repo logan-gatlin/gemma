@@ -9,8 +9,6 @@ function screenOf(value: unknown) {
 function goods() {
   const card = "#fbfaf4";
   interface Manner { readonly digits?: number; readonly bare?: boolean; readonly letters?: number; readonly whole?: number; readonly shape?: Kind }
-  const colored = (shape?: Kind) => members(shape).some(({ name }) => name === "color");
-  const isColor = (value: unknown, shape?: Kind): value is Color => Array.isArray(value) && colored(shape);
   const drawn = (value: unknown): value is Picture => screenOf(value) === "texture";
   const broken = (value: unknown) => drawn(value) && media().mediaError(value) !== null;
   const pictured = (value: unknown): value is Picture => drawn(value) && !broken(value);
@@ -53,6 +51,9 @@ function goods() {
 
   function caption(value: unknown, { digits = 3, bare = false, letters = 5, whole = letters, shape }: Manner = {}): string {
     if (value == null) return "—";
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? "Invalid date" : value.toISOString().replace(".000Z", "Z");
+    if (value instanceof Map || value instanceof Set) return value.constructor.name + " · " + media().plural(value.size, "item");
+    if (ArrayBuffer.isView(value) && !(value instanceof DataView)) return value.constructor.name + " · " + media().plural((value as Uint8Array).length, "item");
     if (typeof value === "boolean") return value ? "True" : "False";
     if (typeof value === "number") return figure(value, digits, bare, whole);
     if (typeof value === "string") {
@@ -124,7 +125,7 @@ function goods() {
       const ink = value == null ? color ? color + "80" : dim : broken(value) ? red : color ?? (value === false ? low : mint);
       if (isNumber(value)) return p.number(value, { key, x, y, width, size, digits, color: ink });
       if (pictured(value)) return picture(value, ...box, { align: "end", backed: true });
-      if (isColor(value, shape)) return swatch(value, ...box);
+      if (shape && isColored(value, shape)) return swatch(value, ...box);
       if (heard(value)) return wave(value, x, y, width, height, ink);
       const room = isVector(value) ? (width + 6) / value.length - 6 : 0, places = Math.min(6, Math.floor(room / 6.5 - 0.35));
       if (places > 2 && isVector(value) && value.every(n => Math.abs(n) < 10 ** (places - Number(n < 0))))

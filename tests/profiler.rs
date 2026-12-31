@@ -13,8 +13,8 @@ fn a_recording_tells_which_node_is_slow() {
         format!(
             "export default class {{
               static test = 'out n:number';
-              execute() {{ Bun.sleepSync({ms}); return [{{n:performance.now()}}]; }}
-              display() {{ const outputs = all().outputs[0] ?? {{}}; return gp.text(String(outputs.n)); }}
+              execute() {{ Bun.sleepSync({ms}); return {{n:performance.now()}}; }}
+              display(_, result) {{ const outputs = result ?? {{}}; return gp.text(String(outputs.n)); }}
           }}"
         )
     };
@@ -22,12 +22,12 @@ fn a_recording_tells_which_node_is_slow() {
     engine.fixture("quick", source(0)).unwrap();
     let picture = "export default class {
         static test = 'out image:texture';
-        display() { const outputs = all().outputs[0] ?? {}; return (glance(outputs.image), gp.div()); }
-        execute() { performance.now(); return [{ image: { width:1,height:1, data: () => { Bun.sleepSync(3); return new Uint8Array(4); } } }]; }
+        display(_, result) { const outputs = result ?? {}; return (glance(outputs.image), gp.div()); }
+        execute() { performance.now(); return { image: { width:1,height:1, data: () => { Bun.sleepSync(3); return new Uint8Array(4); } } }; }
     }";
     let reader = "export default class {
         static test = 'in image:texture; out n:number';
-        execute(rows) { return rows.map(({ image }) => ({n:image.data[0]})); }
+        execute({ image }) { return {n:image.data[0]}; }
     }";
     engine.fixture("picture", picture).unwrap();
     engine.fixture("reader", reader).unwrap();

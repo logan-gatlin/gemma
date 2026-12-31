@@ -1,9 +1,8 @@
 export { measure, readings, type Pass } from "./r128.ts";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import type { all } from "./index.ts";
 import type { Box, Handler, Press, Pull, Sets, Shade } from "./face.ts";
-import type { Color, Fields, Filled, Glance, Kind, Literal, Mesh, Monitor, Numbers, Picture, Placed, Points, Same, Shape, Size, Sound, Table, Transform, Transforms, ValueOf, Vector, Vector2, Vector3, Writing } from "./types.ts";
+import type { Color, Fields, Glance, Kind, Literal, Mesh, Monitor, Numbers, Picture, Placed, Points, Same, Shape, Size, Sound, Table, Transform, Transforms, ValueOf, Vector, Vector2, Vector3, Writing } from "./types.ts";
 
 export type Planar = { readonly x: Vector2; readonly y: Vector2; readonly origin: Vector2; readonly z?: undefined };
 export type Spatial = { readonly x: Vector3; readonly y: Vector3; readonly z: Vector3; readonly origin: Vector3 };
@@ -86,10 +85,6 @@ export function wrapped(position: number | null, length: number | null, loop: bo
 
 export const keysOf = <T extends object>(table: T) => Object.keys(table) as (keyof T & string)[];
 
-export function filled<T extends object, K extends keyof T = keyof T>(values: T, ...names: readonly K[]): values is Filled<T, K> {
-  return !(names.length ? names.map(name => values[name]) : Object.values(values)).some(value => value === null);
-}
-
 export function rises(given: Table<unknown>, last: Table<unknown>, name: string) {
   const before = last[name];
   return given[name] === true && before === false && !reconnected(name);
@@ -168,12 +163,6 @@ export interface Saver {
 export interface ServiceReply { readonly text: string | null; readonly waiting: boolean; readonly error: string | null }
 export type ServiceCall = (signal: AbortSignal) => Promise<string>;
 
-interface Indexed {
-  readonly length: number;
-  readonly gaps?: { readonly data: Float64Array; readonly width: number };
-  take(rows: Uint32Array): readonly unknown[];
-}
-
 export interface MidiClock {
   readonly beats?: number;
   readonly duration?: number | null;
@@ -185,13 +174,11 @@ export interface MidiClock {
 export type RecordFields = readonly (readonly [name: string, width: number])[];
 export interface RecordSample { readonly start: number; readonly fields: RecordFields; readonly rows: readonly unknown[] }
 
-type InputRow<N> = ReturnType<typeof all<N>>["inputs"] extends readonly (infer Row)[] ? Row : never;
-type OutputRow<N> = ReturnType<typeof all<N>>["outputs"] extends readonly (infer Row)[] ? Row : never;
 
 interface Tools {
   patiently<T>(work: () => T): T;
   reconnected(name: string): boolean;
-  request(address: string, prepare?: () => ServiceCall, index?: number): ServiceReply;
+  request(address: string, prepare?: () => ServiceCall): ServiceReply;
   pixelsAs(image: Picture, format: "rgba8"): Uint8Array;
   glanceAmong(image: Picture, count: number): Glance | null;
   previewAmong(image: Picture, count: number): Picture;
@@ -204,12 +191,8 @@ interface Tools {
   column(input: string, field: string, type: "string"): readonly (string | null)[] | null;
   column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
   column(input: string, field: string, type?: "any"): readonly unknown[] | null;
-  raw<T = never>(input: string, field?: string): { readonly data: Float64Array | T; readonly width: number } | null;
-  mapColumn<N>(given: readonly InputRow<N>[], inputs: keyof InputRow<N> | readonly (keyof InputRow<N>)[], map: (shared: InputRow<N>) => { [K in keyof OutputRow<N>]: { readonly length: number } } | null): readonly OutputRow<N>[] | undefined;
   sendClock(device: string, schedule: { zero: number; duration: number; bar: number; phase: string } | null): void;
   midiClock(device: string): MidiClock | null;
-  series(input: string): Float64Array | number | undefined;
-  indexed(input: string): Indexed | null;
   recordPage(input: string): {
     readonly length: number;
     readonly fields: RecordFields;
@@ -217,29 +200,26 @@ interface Tools {
     items(name?: string, at?: number): readonly unknown[];
     read(start: number, count: number, fields: RecordFields): RecordSample | null;
   } | null;
-  indices(rows: Uint32Array): readonly number[];
-  mask(input: string): readonly (boolean | undefined)[] | null;
   diagram(value: object): void;
   diagram<T extends object>(): T | undefined;
   networks(port: number): readonly { readonly name: string; readonly address: string; readonly shut: boolean }[] | null;
-  sendLights(index: number, messages: readonly Uint8Array[] | null): void;
+  sendLights(messages: readonly Uint8Array[] | null): void;
   lightLevels(protocol: string, universe: number): { readonly levels: readonly number[]; readonly live: boolean; readonly error: string | null } | null;
   nodeId(): string;
   cabled(output: string): boolean;
   plugged(input: string): boolean;
   typeOf<T = Kind | Table<Kind | undefined> & { readonly type?: never }>(input: string): T | undefined;
   sourceTitle(input: string): string | undefined;
-  speaker(device: string, block: Sound, index: number): void;
+  speaker(device: string, block: Sound): void;
   soundKey(input: string): string;
   soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean; last?: boolean };
-  soundFile(path: string, probe?: boolean, index?: number): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number, probe?: boolean): Float32Array | null }) | null;
-  openFilm(path: string, index?: number): Film | null;
+  soundFile(path: string, probe?: boolean): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number, probe?: boolean): Float32Array | null }) | null;
+  openFilm(path: string): Film | null;
   vectorFile(bytes: Uint8Array, signal: AbortSignal): Promise<unknown>;
   connection(address: string): number;
   elapsed(): number;
   exampleTime(): number | undefined;
   timeline(numerator: number, denominator: number, stop: number): number;
-  deliver(batch: string, rows: readonly Table<unknown>[]): void;
   period(): number;
   simulated(): number;
   densityOfPage(): number;
@@ -248,7 +228,7 @@ interface Tools {
   exporting(): boolean;
   ticking(): boolean;
   soon(): void;
-  saver(index?: number): Saver;
+  saver(): Saver;
   recorded(): unknown;
   record(make: () => unknown): void;
   again(): boolean;
@@ -275,15 +255,9 @@ const plot = tool("plot");
 export const forward = tool("forward");
 export const received = tool("received");
 export const column = tool("column");
-export const raw = tool("raw");
-export const mapColumn = tool("mapColumn");
 export const sendClock = tool("sendClock");
 export const midiClock = tool("midiClock");
-export const series = tool("series");
-export const indexed = tool("indexed");
 export const recordPage = tool("recordPage");
-export const indices = tool("indices");
-export const mask = tool("mask");
 export const diagram = tool("diagram");
 export const networks = tool("networks");
 export const sendLights = tool("sendLights");
@@ -304,7 +278,6 @@ export const connection = tool("connection");
 export const elapsed = tool("elapsed");
 export const exampleTime = tool("exampleTime");
 export const timeline = tool("timeline");
-export const deliver = tool("deliver");
 export const period = tool("period");
 export const simulated = tool("simulated");
 export const monitor = tool("monitor");

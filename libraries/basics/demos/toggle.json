@@ -3,20 +3,13 @@
   "nodes": {
     "pair": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "on": "switch.selected" },
+      "inputs": { "left": "toggle.on", "right": "toggle-2.on" },
       "values": {
-        "source": "name Pair;\ninput on: array<f32>;\ninput push: bool = false;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let i = select(0, 1, p.x > 510);\n  let lit = on[i];\n  let middle = vec2f(255 + 510 * f32(i), 340);\n  let q = p - middle;\n  var c = mix(navy, cream, lit);\n  if (push) {\n    let turn = abs(fract(atan2(q.y, q.x) * 12 / 6.2831853) - 0.5) - 0.13;\n    c = mix(c, over(c, yellow, max(turn * 200, abs(length(q) - 205) - 18)), lit);\n    c = over(c, mix(ink, deep, lit), length(q - vec2f(0, 24)) - 156);\n    c = over(c, mix(blue, coral, lit), length(q - vec2f(0, mix(-34.0, 12, lit))) - 132);\n    c = over(c, mix(pale, vec3f(1, 0.5, 0.38), lit), length(q - vec2f(0, mix(-44.0, 6, lit))) - 104);\n  } else {\n    c = over(c, mix(deep, coral, lit), pill(q, vec2f(-90, 0), vec2f(90, 0), 104));\n    c = over(c, mix(pale, white, lit), length(q - vec2f(mix(-90.0, 90, lit), 0)) - 80);\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "source": "name Switches;\ninput left: bool = false;\ninput right: bool = true;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let i = select(0, 1, p.x > 510);\n  let lit = f32(select(left, right, i == 1));\n  let middle = vec2f(255 + 510 * f32(i), 340);\n  let q = p - middle;\n  var c = mix(navy, cream, lit);\n  c = over(c, mix(deep, coral, lit), pill(q, vec2f(-90, 0), vec2f(90, 0), 104));\n  c = over(c, mix(pale, white, lit), length(q - vec2f(mix(-90.0, 90, lit), 0)) - 80);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
         "size": [1020, 680]
       }
     },
-    "switch": {
-      "kind": "@gemma/signals#switch",
-      "inputs": { "case0": "number.value", "case1": "number-2.value", "index": "list.value" }
-    },
-    "list": { "kind": "list", "inputs": { "in0": "toggle.on", "in1": "toggle-2.on" } },
     "toggle": { "kind": "toggle" },
-    "toggle-2": { "kind": "toggle", "values": { "on": true } },
-    "number": { "kind": "number", "values": { "value": 0 } },
-    "number-2": { "kind": "number", "values": { "value": 1 } }
+    "toggle-2": { "kind": "toggle", "values": { "on": true } }
   }
 }

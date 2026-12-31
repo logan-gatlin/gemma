@@ -1,4 +1,4 @@
-import { all, delta, gp, type Several, type Vector2, type Vector3 } from "@gemma/core";
+import { delta, gp, type Several, type Vector2, type Vector3 } from "@gemma/core";
 import { canvas, field, moved, plate } from "@gemma/ui";
 import { clamp, equalValues, nodeError, plugged, previewAmong } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
@@ -12,7 +12,7 @@ import { picking } from "./wgsl.ts";
 
 const pane = 284, glass = 176;
 const lamps = [lights.from({ toward: lightFrom(-20, 50), intensity: 0.8 }), lights.from({ intensity: 0.2 })];
-const lit: Vector3 = [0.02, 0.6, 0.35], missed: { readonly [K in keyof Hit]: K extends "over" ? boolean : Hit[K] | null } = { objectNumber: null, item: null, copy: null, position: null, over: false };
+const lit: Vector3 = [0.02, 0.6, 0.35], missed: Result = { objectNumber: undefined, item: undefined, copy: undefined, position: undefined, over: false };
 
 interface Seen {
   readonly camera: Camera; readonly things: Wired; readonly spot: Vector2; readonly size?: Vector2;
@@ -34,26 +34,26 @@ function shown(camera: View, object: Wired, hit: Hit | null) {
 
 type Row = {
   /** The camera to look through. */
-  camera?: Camera | null;
+  camera?: Camera;
   /** A mesh, dots, lines or a list of objects to choose among. @label Object */
-  object: Several<Things | null | undefined>;
+  object: Several<Things | undefined>;
   /** The point in the picture to look under, such as the mouse. */
-  position: Vector2 | null;
+  position: Vector2;
   /** The size of the window that the position belongs to, such as the one that Pointer gives. @label Window size */
-  size?: Vector2 | null;
+  size?: Vector2;
 };
 
 type Result = {
   /** Which object input holds what lies under the point, counted from 0. @label Object # */
-  objectNumber: number | null;
+  objectNumber: number | undefined;
   /** Which item in the list of that input lies under the point, counted from 0. @label Item # */
-  item: number | null;
+  item: number | undefined;
   /** Which copy of that item lies under the point, counted from 0. @label Copy # */
-  copy: number | null;
+  copy: number | undefined;
   /** The place in space that was hit. */
-  position: Vector3 | null;
+  position: Vector3 | undefined;
   /** Whether the previous request hit an object, while the crosshairs show the current point. */
-  over: boolean | null;
+  over: boolean;
 };
 
 export default class PickObject {
@@ -69,34 +69,31 @@ export default class PickObject {
   };
   position: Vector2 = [0, 0];
 
-  private requests: (Seen | null)[] = [];
+  private request?: Seen;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ camera = stand, object: things, position, size }: Row): Result | undefined {
     foresee(() => [picking]);
-    this.requests.length = given.length;
-    return given.map(({ camera = stand, object: things, position, size }, i) => {
-      if (!camera || !position || !things.some(Boolean) || size === null) {
-        this.requests[i] = null;
-        return { ...missed, over: null };
-      }
-      const before = this.requests[i], view = viewOf(camera), spot = spotOf(view, position, size);
-      const anew = !before || !equalValues(camera, before.camera) || !equalValues(size, before.size)
-        || things.length !== before.things.length || things.some((item, k) => item !== before.things[k]) || spot.some((n, k) => n !== before.spot[k]);
-      const hit = before?.asked ? hitOf(before.asked) : before?.asked === null ? null : before?.hit ?? null;
-      if (anew) {
-        delta();
-        const asked = isWithin(view, spot) ? pick(view, things, spot, calledIn(things, 0)) : null;
-        this.requests[i] = { camera, size, things, spot, asked, hit };
-      } else if ("asked" in before) {
-        this.requests[i] = { camera, size, things, spot, hit };
-      }
-      return this.requests[i]?.hit ?? missed;
-    });
+    if (!things.some(Boolean)) {
+      this.request = undefined;
+      return;
+    }
+    const before = this.request, view = viewOf(camera), spot = spotOf(view, position, size);
+    const anew = !before || !equalValues(camera, before.camera) || !equalValues(size, before.size)
+      || things.length !== before.things.length || things.some((item, k) => item !== before.things[k]) || spot.some((n, k) => n !== before.spot[k]);
+    const hit = before?.asked ? hitOf(before.asked) : before?.asked === null ? null : before?.hit ?? null;
+    if (anew) {
+      delta();
+      const asked = isWithin(view, spot) ? pick(view, things, spot, calledIn(things, 0)) : null;
+      this.request = { camera, size, things, spot, asked, hit };
+    } else if ("asked" in before) {
+      this.request = { camera, size, things, spot, hit };
+    }
+    return this.request?.hit ?? missed;
   }
 
-  display({ camera: given = stand, object: things, size, position }: Row) {
+  display({ camera: given = stand, object: things = [], size, position }: Partial<Row>) {
     const camera = given && viewOf(given), wired = plugged("position");
-    const seen = this.requests[all<PickObject>().index], over = !!seen?.hit;
+    const seen = this.request, over = !!seen?.hit;
     const picture = camera && !nodeError() && things.some(Boolean) ? shown(camera, things, seen?.hit ?? null) : null;
     const screen = canvas(pane, glass, p => {
       p.rect(0, 0, pane, glass, "glass");

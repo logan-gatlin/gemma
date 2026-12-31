@@ -3,7 +3,7 @@ import { fileFilters, light, plural, sound as soundType, texture } from "../libr
 import type { Kind, Mesh, Picture, Sound } from "../libraries/core/index.ts";
 import type { Drawing } from "../libraries/graphics/drawing.ts";
 import type { Options, Progress } from "./simulation.ts";
-import type { Canvas, Config, Draft, Entry, Fail, FrameRate, Given, Handoff, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
+import type { Canvas, Config, Draft, Entry, Fail, FrameRate, Given, Handoff, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Sight, Simulation, Source, State, Step } from "./types.ts";
 
 interface Module { readonly default: Parameters<Kinds["register"]>[1] }
 type Compiled = NonNullable<Shared["graph"]["compiled"]>;
@@ -21,6 +21,8 @@ export default (given: Given) => {
     locate: stack => cards.locate(stack),
     outside: () => outside,
     wait: (...job) => background.wait(...job),
+    retire: key => background.retire(key),
+    leaveCopy: id => addresses.leave(id),
   };
   const values = make.values(shared);
   const schemes = make.schemes({ ...given, fail: values.fail, picture: value => values.checkedValue(texture(), value, "write") as Picture, sound: value => values.checkedValue(soundType(), value, "write") as Sound });
@@ -32,7 +34,7 @@ export default (given: Given) => {
   const { forDisplay, fromCard, lateTexture, lateMesh, fromRecord, columnOf, bufferFor, pixelsAs, pack, unpack, briefly, pictures } = media, { isPicture } = pictures;
   const {
     each, disable, warned, devices, sound, reels, viewer, film, eyes, savers, handing, tools, runNode, resolveValues, buildPlan,
-    note, stuckAt, evaluate, items,
+    note, stuckAt, evaluate,
   } = steps;
 
   function telling(pixels: Pixels) {
@@ -46,7 +48,6 @@ export default (given: Given) => {
     return most <= count * 0.985;
   }
 
-  const first = (value: unknown): unknown => Array.isArray(value) ? first(value.find(item => item !== null)) : value;
   const exposed = new Map<string, Map<string, Picture | Mesh>>();
   async function withFreshBuffers<T>(evaluate: () => Promise<T>) {
     exposed.clear();
@@ -59,8 +60,7 @@ export default (given: Given) => {
   }
 
   function expose(id: string, result: Results) {
-    for (const [port, column] of Object.entries(result)) {
-      const value = Array.isArray(column) || given.lists.isPacked(column) ? given.lists.at(column, 0) : column;
+    for (const [port, value] of Object.entries(result)) {
       if (!buffers.has(value)) continue;
       let ports = exposed.get(id);
       if (!ports) exposed.set(id, ports = new Map());
@@ -104,7 +104,7 @@ export default (given: Given) => {
 
   function picture(ids: readonly string[], wait = false) {
     const { samples, observed = samples } = graph.live.state;
-    const handles = ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}).map(first))
+    const handles = ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}))
       .filter(isPicture).filter(handle => pictures.known(handle) !== handle || pictures.shapeOf(handle).format.startsWith("rgba"));
     let view = undefined as Sight | null | undefined;
     each([handles], handles => { view = pictures.portrait(ids.join(), handles, wait, telling); });
@@ -115,8 +115,8 @@ export default (given: Given) => {
   const poses = new Map<number, ReturnType<typeof pictures.pose>>();
   let posed = 0;
   function pose(id: string, port: string) {
-    const { samples, observed = samples } = graph.live.state, handle = first(observed.get(id)?.value?.[port]);
-    const late = upstream(graph.live.plan, [id]).values().some(id => observed.get(id)?.late || background.job(id));
+    const { samples, observed = samples } = graph.live.state, handle = observed.get(id)?.value?.[port];
+    const late = upstream(graph.live.plan, [id]).values().some(id => observed.get(id)?.late || background.busy(id));
     if (!isPicture(handle)) return JSON.stringify([null, late]);
     const pose = pictures.pose(id, handle);
     poses.set(++posed, pose);
@@ -138,7 +138,7 @@ export default (given: Given) => {
   }
 
   function hang(id: string, port: string, onto: Canvas, old: unknown) {
-    const { samples, observed = samples } = graph.live.state, handle = first(observed.get(id)?.value?.[port]) ?? null;
+    const { samples, observed = samples } = graph.live.state, handle = observed.get(id)?.value?.[port] ?? null;
     if (!isPicture(handle)) return { handle: null };
     pace.shown(graph.live.state.clock.tick);
     if (handle === old) return { handle: null };
@@ -159,6 +159,11 @@ export default (given: Given) => {
     for (const root of roots) required?.set(root, undefined);
     for (const id of needed) {
       const step = plan.get(id);
+      if (step?.host) {
+        needed.add(step.host.id);
+        if (required && !required.has(step.host.id)) required.set(step.host.id, undefined);
+      }
+      for (const child of step?.inside ?? []) needed.add(child.id);
       for (const [, from] of step?.wires ?? []) {
         needed.add(from.node);
         if (required && !required.has(from.node)) required.set(from.node, undefined);
@@ -177,14 +182,14 @@ export default (given: Given) => {
       const { entry: { owner = "" }, media: { reads, last }, outputs } = step;
       const remote = groups.away(owner), sample = remote ? undefined : samples.get(id);
       const known = reads.settled && !!sample?.raw && sample.raw === last?.raw && !sample.refused && !sample.timeout;
-      const shared = Object.keys(outputs).length > 1, spread = !!step.spread.length;
-      const route = !shared && !spread && sample?.raw ? sample.route : undefined;
+      const shared = Object.keys(outputs).length > 1;
+      const route = !shared && sample?.raw ? sample.route : undefined;
       const taken = sample?.fault ? sample.inputs : sample?.previous?.inputs ?? sample?.inputs;
       let index = 0;
       const inputs = Object.fromEntries(step.bindings.map(([name, wire]) => {
         const key = step.asked[name], grouped = key !== name;
         const forwarded = route !== undefined && step.asked[route] === key;
-        const usage = !known ? "possible" : !reads.current(key) ? "unused" : spread ? "possible" : "read";
+        const usage = !known ? "possible" : !reads.current(key) ? "unused" : "read";
         const read = forwarded ? name === route ? "read" : "unused" : usage === "read" && (grouped || shared) ? "possible" : usage;
         const current = read === "unused", value = (current ? sample?.inputs : taken)?.[name];
         const hand = !wire && Object.hasOwn(step.locals, name) && !sameValue(step.config[name], step.slots[name]?.value);
@@ -222,13 +227,13 @@ export default (given: Given) => {
       const span = outputs.duration ? value?.duration : shapes.duration && inputs?.duration;
       if (typeof span === "number" && span > 0 && span < Infinity) seconds = Math.max(seconds ?? 0, span);
     }
-    const shown = first(observed.get(id)?.value?.[port]), { width, height } = isPicture(shown) ? pictures.shapeOf(shown) : { width: 0, height: 0 };
+    const shown = observed.get(id)?.value?.[port], { width, height } = isPicture(shown) ? pictures.shapeOf(shown) : { width: 0, height: 0 };
     return JSON.stringify({ seconds, side: Math.max(width, height), nodes: [...needed] });
   }
 
   const Simulation = make.simulation({
     isPicture, failedIn: pictures.failedIn, evaluate, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, each, before: step => radio.before(step), away: ({ entry: { owner } }) => !graph.compiled && groups.away(owner), arrange: (steps, tick) => addresses.arrange(steps, tick), stale: files => radio.stale(files), outdated: files => addresses.outdated(files), tidy, troubleOf, clocks, watch, Retold,
-    live: () => graph.live.plan, loading: () => film.loading() || sound.loading(), reading: () => sound.loading() ? sound.reading() : film.reading(),
+    live: () => graph.live.plan, waiting: () => background.running(), loading: () => film.loading() || sound.loading(), reading: () => sound.loading() ? sound.reading() : film.reading(),
     detached(id, maker, message) {
       if (graph.compiled?.required?.has(id) ?? true) return false;
       warned.push([maker, message]);
@@ -331,7 +336,7 @@ export default (given: Given) => {
     let sum: Float32Array | undefined, count = 0;
     for (const clock of sim.shutter!(state.clock)) {
       if (watch.ending?.()) throw new Retold("This was stopped.");
-      const handle = clock === state.clock ? center : first(sim.photograph(steps, state, clock, source));
+      const handle = clock === state.clock ? center : sim.photograph(steps, state, clock, source);
       if (!isPicture(handle) || width !== handle.width || height !== handle.height) return center;
       if (!sum && handle === center) {
         count++;
@@ -417,7 +422,8 @@ export default (given: Given) => {
             if (!copies || source !== subject) {
               const needed = upstream(sim.plan, [source.node]);
               if (!needed.values().some(timed)) return center;
-              copies = sim.steps.filter(step => step.calm && !step.def.ahead && !step.media.remembers && needed.has(step.id));
+              const safe = (step: Step) => step.calm && !step.def.ahead && !step.media.remembers && !step.media.holds && !state.samples.get(step.id)?.files?.size;
+              copies = sim.steps.filter(step => needed.has(step.id) && safe(step) && (!step.inside || step.inside.every(safe)));
               subject = source;
             }
             if (!copies.some(({ id }) => timed(id))) return center;
@@ -425,7 +431,7 @@ export default (given: Given) => {
           };
           if (sim.selected) savers.expose(sim.selected, photograph);
           else {
-            const value = first(state.samples.get(wanted.node)?.value[wanted.port]);
+            const value = state.samples.get(wanted.node)?.value[wanted.port];
             picture = isPicture(value) ? photograph(value) : undefined;
           }
         }
@@ -434,8 +440,7 @@ export default (given: Given) => {
           for (const [id, { value }] of state.observed ?? state.samples)
             if (!wanted) values[id] = briefly(expose(id, value));
             else if (wanted.node === id) {
-              const column = value[wanted.port], result = picture ?? first(column);
-              values[id] = briefly(expose(id, { [wanted.port]: result == null || buffers.has(result) ? result ?? null : column }));
+              values[id] = briefly(expose(id, { [wanted.port]: picture ?? value[wanted.port] }));
             }
           sim.state = state;
           return JSON.stringify({ values, warned: warned.splice(0) });
@@ -511,11 +516,11 @@ export default (given: Given) => {
     const def = known(kind), cables = Object.keys(given);
     const now = declared(def, config, cables);
     const { slots, order, unused, locals, wants, facts: { types, def: { names } } } = now, connected = Object.freeze(cables.filter(name => Object.hasOwn(types, name)));
-    const inputs = Object.fromEntries(order.filter(name => !unused.includes(name)).map(name => [name, connected.includes(name) ? supplied(slots[name].port ?? slots[name].kind, given[name], name) : locals[name] ?? (slots[name].free ? undefined : null)]));
+    const inputs = Object.fromEntries(order.filter(name => !unused.includes(name)).map(name => [name, connected.includes(name) ? supplied(slots[name].port ?? slots[name].kind, given[name], name) : locals[name]]));
     const { outputs, outputGroups } = resolveOutputs(def);
     const instance = { ...def, ...now.local.mode, names, connected, local: now.local, outlets: outputGroups };
     const media: Step["media"] = { reads: new Reading(order), remembers: true, last: null };
-    const runner = { id: kind, def: instance, config: now.config, slots, wants, outputs, media, hands: handing({ def: instance, wants, outputs, media }) };
+    const runner = { id: kind, def: instance, config: now.config, slots, wants, outputs, media, hands: handing({ def: instance, wants, media }) };
     const facts: Pick<Step, "id" | "kind" | "types" | "def" | "wired" | "slots" | "outputs" | "config" | "wants" | "media"> =
       { ...runner, kind, types, wired: new Set(connected) };
     if (instance.background) return clocks.isolate(watch, clock, async () => {
@@ -564,7 +569,7 @@ export default (given: Given) => {
   }
 
   const ranAt = ({ plan }: Pick<Simulation, "plan">): RanAt => id => {
-    const step = plan.get(id);
+    const step = plan.get(id) ?? plan.values().find(step => step.claims?.has(id));
     return step && (step.media.last?.start ?? 0);
   };
 
@@ -646,7 +651,9 @@ export default (given: Given) => {
     const own = new Map(entries.map(entry => [entry.id, entry]));
     const moved = prior.steps.filter(({ id, entry }) => groups.away(entry.owner) !== away.has((own.get(id) ?? entry).owner ?? ""));
     if (!moved.length) return entries;
-    for (const { id, entry } of moved) {
+    for (const step of moved) {
+      const { id, entry } = step;
+      steps.detach(step);
       if (!own.has(id)) own.set(id, { ...entry, signature: undefined });
       prior.plan.delete(id);
       addresses.leave(id);
@@ -820,7 +827,7 @@ export default (given: Given) => {
     met.add(id);
     const { observed, samples } = graph.live.state, sample = (observed ?? samples).get(id);
     return !!(sample?.late || sample?.error || sample?.passing || faultOf(id)) ||
-      !!graph.live.plan.get(id)?.wires.some(([, from]) => (observed ?? samples).get(from.node)?.value?.[from.port] == null && pictureMissing(from.node, met));
+      !!graph.live.plan.get(id)?.wires.some(([, from]) => (observed ?? samples).get(from.node)?.value?.[from.port] === undefined && pictureMissing(from.node, met));
   }
 
   const pages = make.pages({ sharing, doors, seen: (name, id) => addresses.shown(name) ?? (id && !pictureMissing(id) ? { image: null } : undefined), changed(ids) {
@@ -912,7 +919,8 @@ export default (given: Given) => {
   }
 
   function wake(ids: Iterable<string>, ...seen: readonly (Samples | undefined)[]) {
-    for (const id of ids) {
+    for (const child of ids) {
+      const id = graph.live.plan.get(child)?.host?.id ?? child;
       groups.wake(id);
       for (const samples of seen) {
         const sample = samples?.get(id);
@@ -939,9 +947,9 @@ export default (given: Given) => {
   let learned = false;
   let published = new Map<string, Results>();
 
-  const works = (step: Step | undefined, sample: Seen | undefined) => !!step && !!background.job(step.id) || !!sample?.late || !!sample?.passing?.busy;
+  const works = (step: Step | undefined, sample: Seen | undefined) => !!step && background.busy(step.id) || !!sample?.late || !!sample?.passing?.busy;
 
-  function seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined {
+  function seen(step: Step | undefined, sample: Seen | undefined): Seen | undefined {
     const job = step && background.job(step.id);
     if (!sample && step && job) sample = { inputs: job.inputs, value: emptyOutputs(step.outputs) };
     if (step && sample?.files) {
@@ -949,8 +957,7 @@ export default (given: Given) => {
       if (clock !== undefined) sample = { ...sample, report: { clock } };
     }
     if (!sample || !step) return sample;
-    return { ...sample, busy: works(step, sample),
-      ...items.shown(step, sample.inputs ?? {}, steps.fullOutputs.get(sample.value) ?? sample.value, wants) } as Seen;
+    return { ...sample, busy: works(step, sample), value: values.fullOutputs.get(sample.value) ?? sample.value };
   }
 
   function* refresh(requested: readonly string[], time: number | null) {
@@ -959,7 +966,7 @@ export default (given: Given) => {
     const showing = groups.enabled() && live.state.clock.tick >= 0 && !live.state.edited;
     const ready = waiting() || showing || presses.length && time !== null && live.target(time) === live.state.clock.tick ? undefined : yield* live.advance(time, { requested: needed });
     const { state, progress } = ready ?? { state: graph.live.state, progress: { next: null } };
-    const steps = graph.live.demand(needed);
+    const steps = graph.live.visible(needed);
     const samples = state.observed ?? state.samples;
     const errors = Object.create(null), updates = Object.create(null), next = new Map();
     for (const { id } of steps) {
@@ -1099,8 +1106,8 @@ export default (given: Given) => {
       case "rest": return graphics("pass.ts").rest();
       case "held": return graphics("pass.ts").budget.taken;
       case "draws": {
-        const value = first((graph.live.state.observed ?? graph.live.state.samples).get(arg)?.value?.[config]) ?? null;
-        return value === null ? null : isPicture(value);
+        const value = (graph.live.state.observed ?? graph.live.state.samples).get(arg)?.value?.[config];
+        return value === undefined ? null : isPicture(value);
       }
       case "faults": return JSON.stringify(faults());
       case "feeds": return feeds(arg, config);
@@ -1147,8 +1154,9 @@ export default (given: Given) => {
           published.clear();
         }
         forgetRows(next.plan);
-        for (const { id, def, entry } of graph.live.plan.values()) {
-          const current = next.plan.get(id);
+        for (const step of graph.live.plan.values()) {
+          const { id, def, entry } = step, current = next.plan.get(id);
+          steps.detach(step, current);
           if (current?.def.request !== def.request || current.def.local !== def.local || current.entry.owner !== entry.owner) addresses.leave(id);
         }
         changedByHand(prior?.plan, next.plan, config, away);
@@ -1179,7 +1187,6 @@ export default (given: Given) => {
         pending = undefined;
         presses.length = 0;
         pressed = action = undefined;
-        items.pick(arg);
         const { plan, hz } = graph.live;
         graph.live = new Simulation(buildPlan([...plan.keys()], [...plan.values()].map(({ entry }) => entry)), hz);
         groups.install(true);

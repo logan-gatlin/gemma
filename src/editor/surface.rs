@@ -35,9 +35,26 @@ fn dimension<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum MountMode {
+    Slot,
+    Box,
+    Grip,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Mount {
+    pub field: String,
+    pub child: Option<String>,
+    pub mode: MountMode,
+}
+
 #[derive(Clone, Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Primitive {
+    pub mount: Option<Mount>,
     pub id: Option<String>,
     #[serde(default)]
     pub style: Style,
@@ -115,7 +132,8 @@ impl Primitive {
 
     pub fn same_layout(&self, other: &Self) -> bool {
         let has_positions = |part: &Self| part.children.iter().any(|child| child.has_positions());
-        self.anchors == other.anchors
+        self.mount == other.mount
+            && self.anchors == other.anchors
             && self.port == other.port
             && self.shows == other.shows
             && self.holds == other.holds

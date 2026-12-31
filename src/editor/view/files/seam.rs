@@ -1017,7 +1017,7 @@ mod tests {
             let node = r#"export default class {
                 view = [0, 0];
                 static test = 'in view:number[]; out x:number';
-                execute(given) { return given.map(({ view }) => ({ x: view?.[0] ?? null })); }
+                execute({ view }) { return { x: view?.[0] ?? null }; }
             }"#;
             for name in ["orbit", "spare"] {
                 std::fs::write(root.join("nodes").join(name).with_extension("js"), node).unwrap();

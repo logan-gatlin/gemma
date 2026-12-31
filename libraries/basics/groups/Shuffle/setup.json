@@ -2,22 +2,42 @@
   "source": "835ea2b81ed4415e9d3c2f0b335fd40a",
   "main": "shuffle",
   "description": "Shuffle a list in a repeatable order with a seed. Wire it to Step Through to draw one item at a time",
-  "tags": ["random", "randomize", "draw", "without replacement", "non repeating", "no repeats", "unique", "indices", "permutation", "seed", "deck", "folder", "pick", "playlist"],
+  "tags": [
+    "random",
+    "randomize",
+    "draw",
+    "without replacement",
+    "non repeating",
+    "no repeats",
+    "unique",
+    "indices",
+    "permutation",
+    "seed",
+    "deck",
+    "folder",
+    "pick",
+    "playlist"
+  ],
   "nodes": {
     "shuffle": {
       "name": "Shuffle",
       "at": [0, 0],
       "inputs": { "List": "list.numbers", "Seed": "seed.value" },
       "outputs": { "Shuffled": "shuffle-sort.sorted", "Order": "shuffle-sort.order" },
-      "ends": [[-480, 220], [1860, 160]],
+      "ends": [[-480, 220], [1660, 120]],
       "nodes": {
-        "shuffle-empty": { "kind": "@gemma/math#equals", "at": [0, 420], "inputs": {"a": "in.List"} },
-        "shuffle-slots": { "kind": "@gemma/basics#total", "at": [460, 420], "values": {"way": "Count"}, "inputs": {"list": "shuffle-empty.result"} },
-        "shuffle-keys": { "kind": "@gemma/motion#noise", "at": [920, 420], "inputs": {"place": "shuffle-slots.soFar", "seed": "in.Seed"} },
-        "shuffle-sort": { "kind": "@gemma/basics#sort", "at": [1380, 0], "inputs": {"list": "in.List", "by": "shuffle-keys.value"} }
+        "shuffle-slots": { "kind": "@gemma/basics#total", "at": [0, 420], "values": { "way": "Count" }, "inputs": { "list": "in.List" } },
+        "shuffle-keys": { "kind": "@gemma/motion#noise", "inputs": { "seed": "in.Seed" } },
+        "shuffle-sort": { "kind": "@gemma/basics#sort", "at": [1180, 0], "inputs": { "list": "in.List", "by": "shuffle-map.list" } },
+        "shuffle-map": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "shuffle-slots.soFar" },
+          "slots": { "step": { "node": "shuffle-keys", "inputs": { "item": "place" }, "outputs": { "result": "value" } } },
+          "at": [460, 420]
+        }
       }
     },
-    "list": { "kind": "@gemma/basics#number-series", "at": [-460, 0], "values": {"count": 5, "to": 4} },
-    "seed": { "kind": "@gemma/basics#number", "at": [-460, 420], "values": {"value": 2} }
+    "list": { "kind": "@gemma/basics#number-series", "at": [-460, 0], "values": { "count": 5, "to": 4 } },
+    "seed": { "kind": "@gemma/basics#number", "at": [-460, 420], "values": { "value": 2 } }
   }
 }

@@ -114,18 +114,6 @@ pub fn all(names: impl IntoIterator<Item = String>, most: usize) -> Option<Strin
     list(counted(names.into_iter().collect()), most)
 }
 
-fn there(item: &Shape) -> Shape {
-    let Shape::Union { union } = item else {
-        return item.clone();
-    };
-    let given = union.iter().filter(|shape| **shape != Shape::NULL);
-    let mut union: Vec<_> = given.cloned().collect();
-    match union.len() {
-        1 => union.remove(0),
-        _ => Shape::Union { union },
-    }
-}
-
 struct Noun {
     bare: String,
     one: String,
@@ -185,10 +173,21 @@ impl Noun {
 
     fn of(shape: &Shape) -> Self {
         match shape {
-            Shape::Any | Shape::One => Self::counted("anything", "value"),
+            Shape::Any => Self::counted("anything", "value"),
+            Shape::Undefined => Self::mass("undefined"),
             Shape::Number => Self::thing("number"),
             Shape::Boolean => Self::counted("true or false", "true or false value"),
             Shape::String | Shape::Address => Self::counted("text", "text"),
+            Shape::Date => Self::thing("date"),
+            Shape::Typed { array, .. } => Self::thing(array),
+            Shape::Map { .. } => Self::thing("map"),
+            Shape::Set { .. } => Self::thing("set"),
+            Shape::Tuple { .. } => Self::thing("tuple"),
+            Shape::Template { texts, .. } => Self::mass(format!("text like “{}”", texts.join("…"))),
+            Shape::Buffer { .. } => Self::thing("buffer"),
+            Shape::Bigint => Self::thing("bigint"),
+            Shape::Recursive { body, .. } => Self::of(body),
+            Shape::Reference { .. } => Self::thing("value"),
             Shape::Sound => Self::thing("sound"),
             Shape::Mesh { .. } => Self::thing("mesh"),
             Shape::Texture => Self::thing("image"),
@@ -205,7 +204,7 @@ impl Noun {
             Shape::Array { items, length }
             | Shape::Points { items, length }
             | Shape::Vector { items, length, .. } => {
-                let item = Self::of(&there(items));
+                let item = Self::of(items);
                 match length {
                     Some(0) => Self::thing("empty list"),
                     Some(1) => Self::list(&format!("1 {}", item.single)),
@@ -223,7 +222,7 @@ impl Noun {
                 Literal::String(text) => format!("“{text}”"),
                 Literal::Number(n) => n.to_string(),
                 Literal::Boolean(on) => on.to_string(),
-                Literal::Null => "nothing".into(),
+                Literal::Null => "null".into(),
             }),
             Shape::Union { union } => Self::any_of(union),
         }
@@ -269,7 +268,7 @@ impl Noun {
             return Self::of(shape);
         }
         let item = |list: &Shape| match list.list() {
-            Some((None, items)) => Some(there(items)),
+            Some((None, items)) => Some(items.clone()),
             _ => None,
         };
         let alone = |item: &Shape| {
@@ -310,7 +309,6 @@ impl Noun {
             _ => item(shape),
         };
         let lists: Vec<_> = shapes.iter().filter_map(open).collect();
-        shapes.retain(|shape| !among(&lists, shape));
         if lists.len() > 1 {
             shapes.retain(|shape| open(shape).is_none());
             words.push(Self::list(&Self::any_of(&lists).many));
@@ -358,8 +356,6 @@ fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
         }),
         _ => match (expected.list(), actual.list()) {
             (Some((_, items)), Some((_, given))) => return lacking(items, given),
-            (Some((_, items)), None) => return lacking(items, actual),
-            (None, Some((_, given))) => return lacking(expected, given),
             _ => None,
         },
     };
@@ -370,7 +366,7 @@ fn members(shape: &Shape) -> Vec<&Shape> {
     match shape {
         Shape::Union { union } => union.iter().flat_map(members).collect(),
         Shape::Optional { optional } => members(optional),
-        &Shape::NULL => vec![],
+        Shape::Undefined => vec![],
         _ => vec![shape],
     }
 }
@@ -386,7 +382,7 @@ impl Only {
         let mut found: Option<Self> = None;
         for member in members(shape) {
             let only = match member {
-                Shape::Any | Shape::One => return None,
+                Shape::Any => return None,
                 Shape::Array { items, .. }
                 | Shape::Points { items, .. }
                 | Shape::Vector {
@@ -433,13 +429,6 @@ fn arrival(expected: &Shape, actual: &Shape) -> Noun {
     let wanted = members(expected);
     let given = refused(actual).unwrap_or(actual);
     match given {
-        Shape::Array { items, .. } | Shape::Points { items, .. } => {
-            let sized = |kind: &&Shape| kind.list().is_some_and(|(_, part)| part.accepts(items));
-            match refused(items).filter(|_| !wanted.iter().any(sized)) {
-                Some(item) => Noun::mass(arrival(expected, item).many),
-                None => Noun::of(given),
-            }
-        }
         Shape::Record { name: None, .. } => Noun::thing("record"),
         Shape::Literal { literal }
             if !wanted
@@ -475,10 +464,10 @@ pub fn refusal(taker: &str, port: &str, expected: &Shape, actual: &Shape) -> Str
 pub fn kind_of(name: &str, shape: &Shape) -> Option<String> {
     let mut shape = shape.clone();
     if let Shape::Union { union } = &mut shape {
-        union.retain(|shape| *shape != Shape::NULL);
+        union.retain(|shape| *shape != Shape::Undefined);
     }
     let kind = kind(&shape);
-    (shape != Shape::NULL && !kind.eq_ignore_ascii_case(name)).then_some(kind)
+    (shape != Shape::Undefined && !kind.eq_ignore_ascii_case(name)).then_some(kind)
 }
 
 #[derive(serde::Deserialize)]
@@ -610,17 +599,17 @@ mod tests {
             (
                 &several,
                 &list(text.clone()),
-                "Smooth can't use texts here.",
+                "Smooth can't use a list of texts here.",
             ),
             (
                 &several,
                 &list(any(&[number.clone(), text.clone(), null])),
-                "Smooth can't use texts here.",
+                "Smooth can't use a list of numbers, texts or null here.",
             ),
             (
                 &several,
                 &list(list(small.clone())),
-                "Smooth can't use images here.",
+                "Smooth can't use a list of lists of images here.",
             ),
             (
                 &several,
@@ -636,7 +625,7 @@ mod tests {
             (
                 &list(paint.clone()),
                 &list(small),
-                "Rate takes a list of colors, not images.",
+                "Rate takes a list of colors, not a list of images.",
             ),
             (
                 &any(&[number.clone(), list(number.clone())]),
@@ -650,7 +639,7 @@ mod tests {
             ),
             (
                 &mesh(&["at", "normals"]),
-                &list(mesh(&["at"])),
+                &mesh(&["at"]),
                 "Smooth needs a mesh with “normals”.",
             ),
         ] {
@@ -715,7 +704,7 @@ mod tests {
             ),
             (color(4), "color", "a color"),
             (
-                json!({"type": "union", "union": [color(4), list(json!({"type": "union", "union": [color(4), {"type": "literal", "literal": null}]}))]}),
+                json!({"type": "union", "union": [color(4), list(color(4))]}),
                 "one or more colors",
                 "one or more colors",
             ),
@@ -725,14 +714,14 @@ mod tests {
                 "1, 2 or 3 numbers",
             ),
             (
-                json!({"type": "union", "union": [picture, list(json!({"type": "union", "union": [picture, {"type": "literal", "literal": null}]}))]}),
+                json!({"type": "union", "union": [picture, list(picture.clone())]}),
                 "one or more images",
                 "one or more images",
             ),
             (
                 json!({"type": "union", "union": [{"type": "number"}, {"type": "boolean"}, {"type": "literal", "literal": null}]}),
-                "number, true, false or nothing",
-                "a number, true, false or nothing",
+                "number, true, false or null",
+                "a number, true, false or null",
             ),
             (
                 json!({"type": "union", "union": [{"type": "number"}, picture, {"type": "string"}, {"type": "boolean"}]}),
@@ -755,8 +744,8 @@ mod tests {
                 list(
                     json!({"type": "union", "union": [mesh, lines, object, {"type": "literal", "literal": null}]}),
                 ),
-                "list of meshes, lines or objects",
-                "a list of meshes, lines or objects",
+                "list of meshes, lines, objects or null",
+                "a list of meshes, lines, objects or null",
             ),
             (
                 json!({"type": "union", "union": [{"type": "any"}, list(json!({"type": "struct", "fields": {}}))]}),
@@ -780,8 +769,8 @@ mod tests {
             ),
             (
                 json!({"type": "union", "union": [list(place.clone()), list(json!({"type": "union", "union": [lens, {"type": "literal", "literal": null}]}))]}),
-                "list of places or lenses",
-                "a list of places or lenses",
+                "list of places, lenses or null",
+                "a list of places, lenses or null",
             ),
             (
                 list(
@@ -792,8 +781,8 @@ mod tests {
             ),
             (
                 json!({"type": "union", "union": [lens, list(json!({"type": "union", "union": [lens, object]})), list(place)]}),
-                "list of lenses, objects or places",
-                "a list of lenses, objects or places",
+                "list of lenses, objects or places or lens",
+                "a list of lenses, objects or places or a lens",
             ),
             (
                 choice(&["a", "b", "c", "d", "e"]),
@@ -819,8 +808,9 @@ mod tests {
         assert_eq!(kind_of("Shape", &picture).unwrap(), "image");
         let size = json!({ "type": "union", "union": [{"type": "number"}, { "type": "literal", "literal": null }] });
         let size = serde_json::from_value(size).unwrap();
-        assert_eq!(kind_of("Size", &size).unwrap(), "number");
-        assert_eq!(kind_of("Selected", &Shape::NULL), None);
+        assert_eq!(kind_of("Size", &size).unwrap(), "number or null");
+        assert_eq!(kind_of("Selected", &Shape::NULL).unwrap(), "null");
+        assert_eq!(kind_of("Selected", &Shape::Undefined), None);
         assert_eq!(plural("entry"), "entries");
         assert_eq!(plural("lens"), "lenses");
         assert_eq!(plural("lines"), "lines");

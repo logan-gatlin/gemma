@@ -1,5 +1,5 @@
 import { plugged } from "@gemma/core/internal.ts";
-import { all, type Picture, type Names } from "@gemma/core";
+import { type Picture, type Names } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { levels, monitors } from "./monitor.ts";
 import { later, toneOf, tonesOf } from "./pass.ts";
@@ -17,16 +17,16 @@ fn draw(at: vec2f) -> vec4f {
 
 type Row = {
   /** The picture to cut out. */
-  image: Picture | null;
+  image: Picture;
   /** The picture whose solid or bright parts are kept. */
-  mask: Picture | null;
+  mask: Picture | undefined;
   /** Cuts out what the mask covers instead of keeping it. */
-  invert: boolean & Names<["Keep","Cut out"]> | null;
+  invert: boolean & Names<["Keep","Cut out"]> | undefined;
 };
 
 type Result = {
   /** The cut-out picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Mask {
@@ -42,19 +42,17 @@ export default class Mask {
   invert: boolean & Names<["Keep","Cut out"]> = false;
   channel: "Alpha" | "Luminance" = "Alpha";
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ image, mask, invert }: Row): Result | undefined {
     const { channel } = this;
-    return rows.map(({ image, mask, invert }) => {
-      if (image === null || !plugged("mask")) return { image };
-      const colored = channel === "Alpha" ? "c.a" : undefined;
-      foreseePass(() => tonesOf(colored).flatMap(level => [true, false].map(invert => code(level, invert))));
-      if (mask === null || invert === null) return { image: null };
-      return { image: later(image, [mask], () => pass(code(toneOf(mask, colored), invert), { image, mask }).image) };
-    });
+    if (!plugged("mask")) return { image };
+    if (!mask || invert === undefined) return;
+    const colored = channel === "Alpha" ? "c.a" : undefined;
+    foreseePass(() => tonesOf(colored).flatMap(level => [true, false].map(invert => code(level, invert))));
+    return { image: later(image, [mask], () => pass(code(toneOf(mask, colored), invert), { image, mask }).image) };
   }
 
-  display({ image, mask, invert }: Row) {
-    const { outputs, index } = all<Mask>(), result = outputs[index]?.image;
+  display({ image, mask, invert }: Partial<Row>, made?: Result) {
+    const result = made?.image;
     const cut = mask && levels(mask, image ?? mask, { channel: this.channel, invert: invert ?? false });
     return plate(monitors(result, { image, mask: cut }), field("invert"), field("channel", { label: "" }));
   }

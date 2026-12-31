@@ -17,7 +17,6 @@ pub(super) enum Command {
     Step,
     Reset,
     Rehearse {
-        item: usize,
         until: Duration,
         busy: Option<String>,
     },
@@ -560,10 +559,9 @@ impl Playback {
                 self.restart(now);
                 self.ferry.rerun();
             }
-            Command::Rehearse { item, until, busy } => {
+            Command::Rehearse { until, busy } => {
                 self.status.running = false;
                 live.perform(false).map_err(|e| e.to_string())?;
-                live.pick(vec![item]);
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
                 self.ferry.rerun();
@@ -950,7 +948,7 @@ mod tests {
                 r#"export default class {
                     n = 0;
                     static test = 'out n:number';
-                    execute() { performance.now(); return [{ n: ++this.n }]; }
+                    execute() { performance.now(); return { n: ++this.n }; }
                 }"#,
             )
             .unwrap();
@@ -996,12 +994,12 @@ mod tests {
                 export default class {
                     n = 1;
                     static test = 'fields n:number; in n; out n:number';
-                    async execute([{ n }]) {
+                    async execute({ n }) {
                         await Bun.sleep(30);
                         report({done:n});
                         if (n === 0) await Promise.withResolvers().promise;
                         await Bun.sleep(30);
-                        return [{ n: n === null ? null : n + 1 }];
+                        return { n: n === null ? null : n + 1 };
                     } }",
             )
             .unwrap();
@@ -1018,22 +1016,17 @@ mod tests {
         assert!(live.settle(Duration::ZERO).unwrap());
         for ms in [0, 2, 90] {
             let until = Duration::from_millis(ms);
-            let rehearse = Command::Rehearse {
-                item: 0,
-                until,
-                busy: None,
-            };
+            let rehearse = Command::Rehearse { until, busy: None };
             clock.command(&mut live, rehearse, Instant::now()).unwrap();
             assert_eq!(clock.progress.tick, Some(ms));
             live.refresh_at(&["b".into()], until).unwrap();
-            assert_eq!(live.results()["b"]["n"], serde_json::json!([3]));
+            assert_eq!(live.results()["b"]["n"], serde_json::json!(3));
         }
         live.update(
             &serde_json::from_str(r#"{"nodes":{"c":{"kind":"slow","values":{"n":0}}}}"#).unwrap(),
         )
         .unwrap();
         let rehearse = Command::Rehearse {
-            item: 0,
             until: Duration::ZERO,
             busy: Some("c".into()),
         };
@@ -1053,9 +1046,9 @@ mod tests {
                     level = 0;
                     log = [];
                     static test = 'fields level:number; in level; out log:vector2[]';
-                    execute([{ level }]) {
+                    execute({ level }) {
                         this.log.push([performance.now(), level]);
-                        return [{ log: [...this.log] }];
+                        return { log: [...this.log] };
                     }
                 }"#,
             )
@@ -1084,7 +1077,7 @@ mod tests {
         assert!(shown.errors.is_empty());
         live.refresh_at(&["t".into()], Duration::from_secs(5))
             .unwrap();
-        let log = live.results()["t"]["log"][0].as_array().unwrap();
+        let log = live.results()["t"]["log"].as_array().unwrap();
         assert_eq!(
             log,
             serde_json::json!([[0, 0], [3.5, 0], [5000, 1]])

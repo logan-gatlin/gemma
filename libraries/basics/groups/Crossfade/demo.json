@@ -18,58 +18,36 @@
         "each": {
           "kind": "@gemma/basics#number-series",
           "values": { "count": 2 },
-          "inputs": { "count": "in.Count" }
+          "inputs": { "count": "in.Count", "to": "last.result" }
         },
-        "nth": {
-          "kind": "@gemma/basics#total",
-          "values": { "way": "Count" },
-          "inputs": { "list": "each.numbers" }
-        },
-        "places": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Subtract", "b": 1 },
-          "inputs": { "a": "nth.soFar" }
-        },
-        "gap": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Subtract", "b": 0 },
-          "inputs": { "a": "places.result", "b": "in.Index" }
-        },
-        "whole": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Ceil" },
-          "inputs": { "a": "gap.result" }
-        },
-        "away": {
-          "kind": "@gemma/math#math",
-          "values": { "op": "Abs" },
-          "inputs": { "a": "whole.result" }
-        },
-        "chosen": {
-          "kind": "@gemma/math#compare",
-          "values": { "op": "<", "b": 1 },
-          "inputs": { "a": "away.result" }
-        },
+        "whole": { "kind": "@gemma/math#math", "inputs": { "a": "in.Index" }, "values": { "op": "Floor", "a": 0 } },
         "fade": {
           "kind": "@gemma/motion#spring",
           "values": { "settle": 2, "bounce": 0 },
-          "inputs": { "value": "chosen.result", "settle": "in.Fade" }
+          "inputs": { "value": "targets.list", "settle": "in.Fade" }
+        },
+        "last": { "kind": "@gemma/math#math", "inputs": { "a": "in.Count" }, "values": { "op": "Subtract", "a": 2, "b": 1 } },
+        "targets": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "each.numbers" },
+          "slots": { "step": { "node": "choice", "inputs": { "item": "Item" }, "outputs": { "result": "Result" } } }
+        },
+        "choice": {
+          "name": "Selected picture",
+          "inputs": { "Item": null, "Selected": "whole.result" },
+          "outputs": { "Result": "level.selected" },
+          "nodes": {
+            "chosen": { "kind": "@gemma/math#equals", "inputs": { "a": "in.Item", "b": "in.Selected" } },
+            "level": { "kind": "@gemma/signals#switch", "inputs": { "index": "chosen.result" }, "values": { "case0": 0, "case1": 1 } }
+          }
         }
       }
     },
-    "seconds": { "kind": "@gemma/basics#number", "values": {"value": 1.3} },
-    "turn": {
-      "kind": "@gemma/math#math",
-      "values": { "op": "Mod" },
-      "inputs": { "a": "steps.result", "b": "many.value" }
-    },
-    "steps": {
-      "kind": "@gemma/math#math",
-      "values": { "op": "Divide" },
-      "inputs": { "a": "clock.elapsed", "b": "every.value" }
-    },
+    "seconds": { "kind": "@gemma/basics#number", "values": { "value": 1.3 } },
+    "turn": { "kind": "@gemma/math#math", "values": { "op": "Mod" }, "inputs": { "a": "steps.result", "b": "many.value" } },
+    "steps": { "kind": "@gemma/math#math", "values": { "op": "Divide" }, "inputs": { "a": "clock.elapsed", "b": "every.value" } },
     "clock": { "kind": "@gemma/motion#clock" },
-    "every": { "kind": "@gemma/basics#number", "values": {"value": 1.5} },
-    "many": { "kind": "@gemma/basics#number", "values": {"value": 4} }
+    "every": { "kind": "@gemma/basics#number", "values": { "value": 1.5 } },
+    "many": { "kind": "@gemma/basics#number", "values": { "value": 4 } }
   }
 }

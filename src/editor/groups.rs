@@ -618,7 +618,7 @@ impl Editor {
         self.order
             .iter()
             .map(String::as_str)
-            .filter(|id| self.here(id))
+            .filter(|id| self.here(id) && !self.worker.snapshot.parents.contains_key(*id))
     }
 
     pub(super) fn canvas_bounds(&self) -> Vec<Bounds<Pixels>> {
@@ -627,7 +627,7 @@ impl Editor {
     }
 
     pub(super) fn card_extent(&self, id: &str) -> Option<Bounds<Pixels>> {
-        Some(self.layouts.get(id)?.bounds + *self.positions.get(id)?)
+        Some(self.pose(id)?.bounds(self.layouts.get(id)?.bounds))
     }
 
     pub(super) fn extent<'a>(
@@ -1024,6 +1024,7 @@ impl Editor {
         } else if self.empty_hand(cx).is_some() {
         } else if self.drag.is_some() {
             if self.carries() {
+                self.dock(None);
                 self.drag = None;
             }
             self.end_drag();

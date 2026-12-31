@@ -1,16 +1,16 @@
-import { all, read, type Kind } from "@gemma/core";
+import { read, type Kind } from "@gemma/core";
 import { received, typeOf } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
 import { script, valueOf } from "./spoken.ts";
 
 type Row<T> = {
   /** What comes out until the page sets a value of the same kind. */
-  otherwise: T | null;
+  otherwise: T;
 };
 
 type Result<T> = {
   /** The value that the page set last. */
-  value: T | null;
+  value: T;
 };
 
 export default class PageIn<T = number> {
@@ -26,14 +26,13 @@ export default class PageIn<T = number> {
   otherwise: unknown = 0;
   name = "value";
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    const value = this.name.trim() ? received("value", read<T>(valueOf(this.name))) : null;
-    return given.map(({ otherwise }) => ({ value: value ?? otherwise }));
+  execute({ otherwise }: Row<T>): Result<T> {
+    const value = this.name.trim() ? read<T>(valueOf(this.name)) : undefined;
+    return { value: value == null ? otherwise : received("value", value) };
   }
 
-  display() {
-    const view = all<PageIn<T>>(), { value } = view.outputs[view.index] ?? {};
+  display(_: Partial<Row<T>>, result?: Result<T>) {
     const type = typeOf<Kind>("otherwise");
-    return plate(script(value, this.name, "in", type), field("name"), field("otherwise"));
+    return plate(script(result?.value, this.name, "in", type), field("name"), field("otherwise"));
   }
 }

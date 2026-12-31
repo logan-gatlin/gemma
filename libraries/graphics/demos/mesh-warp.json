@@ -18,11 +18,7 @@
         "size": [1020, 680]
       }
     },
-    "mesh-warp": {
-      "kind": "mesh-warp",
-      "inputs": { "image": "flag.image", "points": "list.value" },
-      "values": { "grid": [7, 4] }
-    },
+    "mesh-warp": { "kind": "mesh-warp", "inputs": {"image": "flag.image", "points": "points.list"}, "values": {"grid": [7, 4]} },
     "flag": {
       "kind": "shader",
       "values": {
@@ -30,111 +26,40 @@
         "size": [1020, 680]
       }
     },
-    "list": {
-      "kind": "@gemma/basics#vector",
-      "inputs": { "in0": "math.result", "in1": "math-5.result" }
-    },
-    "math": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-2.result", "b": "b-4.value" },
-      "values": { "op": "Add" }
-    },
-    "math-2": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-3.result", "b": "b-3.value" },
-      "values": { "op": "Multiply" }
-    },
-    "math-3": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-4.result", "b": "b-2.value" },
-      "values": { "op": "Divide" }
-    },
-    "math-4": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "number-series.numbers", "b": "b.value" },
-      "values": { "op": "Mod" }
-    },
     "number-series": {
       "kind": "@gemma/basics#number-series",
       "values": { "from": 0, "to": 27, "count": 28 }
     },
-    "b": { "kind": "@gemma/basics#number", "values": { "value": 7 } },
-    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 6 } },
-    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 740 } },
-    "b-4": { "kind": "@gemma/basics#number", "values": { "value": -380 } },
-    "math-5": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-6.result", "b": "math-10.result" },
-      "values": { "op": "Add" }
-    },
-    "math-6": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "a.value", "b": "math-7.result" },
-      "values": { "op": "Subtract" }
-    },
-    "a": { "kind": "@gemma/basics#number", "values": { "value": 230 } },
-    "math-7": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-8.result", "b": "b-6.value" },
-      "values": { "op": "Multiply" }
-    },
-    "math-8": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-9.result" },
-      "values": { "op": "Floor" }
-    },
-    "math-9": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "number-series.numbers", "b": "b-5.value" },
-      "values": { "op": "Divide" }
-    },
-    "b-5": { "kind": "@gemma/basics#number", "values": { "value": 7 } },
-    "b-6": { "kind": "@gemma/basics#number", "values": { "value": 142 } },
-    "math-10": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-11.result", "b": "math-15.result" },
-      "values": { "op": "Multiply" }
-    },
-    "math-11": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "trig.result", "b": "b-9.value" },
-      "values": { "op": "Multiply" }
-    },
-    "trig": {
-      "kind": "@gemma/math#trig",
-      "inputs": { "angle": "math-12.result" },
-      "values": { "op": "Sin" }
-    },
-    "math-12": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-13.result", "b": "math-14.result" },
-      "values": { "op": "Subtract" }
-    },
-    "math-13": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-3.result", "b": "b-7.value" },
-      "values": { "op": "Multiply" }
-    },
-    "b-7": { "kind": "@gemma/basics#number", "values": { "value": 400 } },
-    "math-14": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "clock.elapsed", "b": "b-8.value" },
-      "values": { "op": "Multiply" }
-    },
+    "math-14": { "kind": "@gemma/math#math", "inputs": {"a": "clock.elapsed"}, "values": {"op": "Multiply", "b": 180} },
     "clock": { "kind": "@gemma/motion#clock" },
-    "b-8": { "kind": "@gemma/basics#number", "values": { "value": 180 } },
-    "b-9": { "kind": "@gemma/basics#number", "values": { "value": 46 } },
-    "math-15": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-16.result", "b": "b-11.value" },
-      "values": { "op": "Min" }
+    "wave": {
+      "name": "Wave Point",
+      "inputs": { "Item": null, "Phase": "math-14.result" },
+      "outputs": { "Result": "list.value" },
+      "nodes": {
+        "math-4": { "kind": "@gemma/math#math", "inputs": {"a": "in.Item"}, "values": {"op": "Mod", "b": 7} },
+        "math-3": { "kind": "@gemma/math#math", "inputs": {"a": "math-4.result"}, "values": {"op": "Divide", "b": 6} },
+        "math-2": { "kind": "@gemma/math#math", "inputs": {"a": "math-3.result"}, "values": {"op": "Multiply", "b": 740} },
+        "math": { "kind": "@gemma/math#math", "inputs": {"a": "math-2.result"}, "values": {"op": "Add", "b": -380} },
+        "math-9": { "kind": "@gemma/math#math", "inputs": {"a": "in.Item"}, "values": {"op": "Divide", "b": 7} },
+        "math-8": { "kind": "@gemma/math#math", "inputs": {"a": "math-9.result"}, "values": {"op": "Floor"} },
+        "math-7": { "kind": "@gemma/math#math", "inputs": {"a": "math-8.result"}, "values": {"op": "Multiply", "b": 142} },
+        "math-6": { "kind": "@gemma/math#math", "inputs": {"b": "math-7.result"}, "values": {"op": "Subtract", "a": 230} },
+        "math-13": { "kind": "@gemma/math#math", "inputs": {"a": "math-3.result"}, "values": {"op": "Multiply", "b": 400} },
+        "math-12": { "kind": "@gemma/math#math", "inputs": {"a": "math-13.result", "b": "in.Phase"}, "values": {"op": "Subtract"} },
+        "trig": { "kind": "@gemma/math#trig", "inputs": {"angle": "math-12.result"}, "values": {"op": "Sin"} },
+        "math-11": { "kind": "@gemma/math#math", "inputs": {"a": "trig.result"}, "values": {"op": "Multiply", "b": 46} },
+        "math-16": { "kind": "@gemma/math#math", "inputs": {"a": "math-3.result"}, "values": {"op": "Multiply", "b": 3} },
+        "math-15": { "kind": "@gemma/math#math", "inputs": {"a": "math-16.result"}, "values": {"op": "Min", "b": 1} },
+        "math-10": { "kind": "@gemma/math#math", "inputs": {"a": "math-11.result", "b": "math-15.result"}, "values": {"op": "Multiply"} },
+        "math-5": { "kind": "@gemma/math#math", "inputs": {"a": "math-6.result", "b": "math-10.result"}, "values": {"op": "Add"} },
+        "list": { "kind": "@gemma/basics#vector", "inputs": {"in0": "math.result", "in1": "math-5.result"} }
+      }
     },
-    "math-16": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-3.result", "b": "b-10.value" },
-      "values": { "op": "Multiply" }
-    },
-    "b-10": { "kind": "@gemma/basics#number", "values": { "value": 3 } },
-    "b-11": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
+    "points": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "number-series.numbers" },
+      "slots": { "step": {"node": "wave", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
+    }
   }
 }

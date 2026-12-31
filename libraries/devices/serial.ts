@@ -1,12 +1,11 @@
-import { all, read, write, type Address, type Range, type Step } from "@gemma/core";
+import { read, write, type Address, type Range, type Step } from "@gemma/core";
 import { connection } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
-import { Changes } from "./arrivals.ts";
 import { destination } from "./learn.ts";
-import { words } from "./osc-message.ts";
+import { words, type Argument } from "./osc-message.ts";
 
-const line = (speed: number | null) => speed === null ? null : `Line at ${Math.round(speed)}`;
-const spelled = (value: unknown): string => Array.isArray(value) ? value.map(spelled).join(",") : typeof value === "boolean" ? String(Number(value)) : String(value ?? "");
+const line = (speed: number | undefined) => speed === undefined ? null : `Line at ${Math.round(speed)}`;
+const spelled = (value: unknown): string => Array.isArray(value) ? value.map(spelled).join(",") : typeof value === "boolean" ? String(Number(value)) : String(value);
 
 function lines(bytes: Buffer, arrived: unknown[]) {
   let start = 0;
@@ -22,16 +21,16 @@ function lines(bytes: Buffer, arrived: unknown[]) {
 
 type Row = {
   /** What to send to the board. */
-  value?: readonly (number | boolean | string | readonly (number | boolean | string | null)[] | null)[] | null;
+  value?: Argument | readonly Argument[];
   /** How fast the two talk, in baud; the board needs the same number. */
-  speed: Range<50, 4000000> & Step<1> | null;
+  speed: Range<50, 4000000> & Step<1>;
 };
 
 type Result = {
   /** The last line that the board sent. */
   value: unknown;
   /** Every complete line since the last picture, in order. */
-  arrived: readonly unknown[] | null;
+  arrived: readonly unknown[];
 };
 
 export default class Serial {
@@ -47,36 +46,26 @@ export default class Serial {
   device: Address<"serial:", "save"> = "";
 
   speed: Range<50, 4000000> & Step<1> = 9600;
-  private lines: { wire: string; session: number; rest: number[]; value: unknown }[] = [];
+  private line?: { wire: string; session: number; rest: number[]; value: unknown };
 
-  execute(given: readonly Row[]): Result[] {
-    const { device } = this;
-    const wires = given.map(({ speed }) => device && speed !== null ? `${device}?${Math.round(speed)}` as const : null);
-    const active = new Set<string | null>(wires);
-    for (const line of this.lines) if (line && !active.has(line.wire)) write(line.wire, null);
-    this.lines.length = given.length;
-    const changes = new Changes();
-    const rows = given.map(({ value }, i) => {
-      const before = this.lines[i], wire = wires[i];
-      const arrived: unknown[] = [];
-      if (!wire) {
-        delete this.lines[i];
-        return { value: null, arrived };
-      }
-      write(wire, value == null ? null : spelled(value).replace(/[\r\n]+/g, " ") + "\n");
-      const bytes = read(wire), session = connection(wire), same = before?.wire === wire && before.session === session;
-      const tail = same ? before.rest : [];
-      const rest = bytes?.length ? lines(Buffer.concat([Buffer.from(tail), bytes]), arrived) : tail;
-      arrived.forEach((value, at) => changes.add(at, i, { value }));
-      const received = arrived.at(-1) ?? (same ? before.value : null);
-      this.lines[i] = { wire, session, rest, value: received };
-      return { arrived, value: received };
-    });
-    return changes.send(rows, "value");
+  execute({ value, speed }: Row): Result {
+    const before = this.line, wire = this.device && `${this.device}?${Math.round(speed)}` as const;
+    if (before && before.wire !== wire) write(before.wire, null);
+    if (!wire) {
+      this.line = undefined;
+      return { value: undefined, arrived: [] };
+    }
+    write(wire, value === undefined ? null : spelled(value).replace(/[\r\n]+/g, " ") + "\n");
+    const bytes = read(wire), session = connection(wire), same = before?.wire === wire && before.session === session;
+    const arrived: unknown[] = [], tail = same ? before.rest : [];
+    const rest = bytes?.length ? lines(Buffer.concat([Buffer.from(tail), bytes]), arrived) : tail;
+    const received = arrived.at(-1) ?? (same ? before.value : undefined);
+    this.line = { wire, session, rest, value: received };
+    return { arrived, value: received };
   }
 
-  display({ value, speed }: Row) {
-    const view = all<Serial>(), { value: reply } = view.outputs[view.index] ?? {};
+  display({ value, speed }: Partial<Row>, result?: Result) {
+    const reply = result?.value;
     const width = 236, height = 92;
     const lines = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");

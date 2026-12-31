@@ -191,7 +191,9 @@ impl Editor {
             course,
             look,
             flow: Flow::new(source.unwrap_or(&wire.from)),
-            afloat: self.floats(&wire.from.node) || self.floats(&wire.to.node),
+            afloat: [&wire.from.node, &wire.to.node]
+                .into_iter()
+                .any(|id| self.floats(id) || self.worker.snapshot.parents.contains_key(id)),
             gathers: false,
             sway: None,
             ends: Rc::new([wire.from.clone(), wire.to.clone()]),

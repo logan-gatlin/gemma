@@ -1,12 +1,12 @@
-import { all, type Kind } from "@gemma/core";
+import type { Kind } from "@gemma/core";
 import { itemOf, mustMatch, plugged, typeOf } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 import { chip } from "./lists.ts";
 
 const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 23 + 47, pit: 101 };
 
-type Keep = readonly (boolean | null)[] | null | undefined;
-const kept = (list: readonly unknown[], keep: Keep) => (i: number) => list[i] !== null && (!keep || keep[i] === true);
+type Keep = readonly (boolean | null)[];
+const kept = (list: readonly unknown[], keep?: Keep) => (i: number) => list[i] != null && (!keep || keep[i] === true);
 interface Diagram { readonly count: number; readonly kept: number; readonly shares: readonly number[] }
 
 function portions(count: number, passes: (i: number) => boolean): Diagram {
@@ -23,14 +23,14 @@ function portions(count: number, passes: (i: number) => boolean): Diagram {
 
 type Row<T> = {
   /** The list to choose from. */
-  list: readonly (T | null)[] | null;
+  list: readonly (T | null | undefined)[];
   /** For each item, whether it stays. */
-  keep?: readonly (boolean | null)[] | null;
+  keep?: Keep;
 };
 
 type Result<T> = {
   /** The items that stay. */
-  kept: readonly (T | null)[] | null;
+  kept: readonly T[];
 };
 
 export default class Filter<T> {
@@ -44,16 +44,13 @@ export default class Filter<T> {
     </svg>`,
   };
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(({ list, keep }) => {
-      if (!list || keep === null) return { kept: null };
-      if (keep) mustMatch(["List", "Keep"], list, keep);
-      return { kept: list.filter((value, i) => value !== null && (!keep || keep[i] === true)) };
-    });
+  execute({ list, keep }: Row<T>): Result<T> {
+    if (keep) mustMatch(["List", "Keep"], list, keep);
+    return { kept: list.filter((value, i): value is T => value != null && (!keep || keep[i] === true)) };
   }
 
-  display({ list, keep }: Row<T>) {
-    const view = all<Filter<T>>(), result = view.outputs[view.index]?.kept;
+  display({ list, keep }: Partial<Row<T>>, output?: Result<T>) {
+    const result = output?.kept;
     const kind = itemOf(typeOf<Kind>("list")), preview = !plugged("list") && keep === undefined, values = preview ? [3, null, 2] : list, count = values?.length ?? 0;
     const passes = values && (preview || result) ? kept(values, keep) : null;
     return plate(canvas(width, height, p => {

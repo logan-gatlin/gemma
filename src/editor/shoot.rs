@@ -615,10 +615,10 @@ mod tests {
                     static [internal] = {{ starts: 'start' }};
                     start = false;
                     static test = 'fields start:boolean; in start; out value:number';
-                    execute([{{ start }}]) {{
+                    execute({{ start }}) {{
                         const value = Number(start);
                         write('channel:loud', value);
-                        return [{{ value }}];
+                        return {{ value }};
                     }}
                 }}"
             )
@@ -627,7 +627,7 @@ mod tests {
             export default class {
                 static meta = { name: 'Hear' };
                 static test = 'out value:number';
-                execute() { return [{ value: read('channel:loud') ?? 0 }]; }
+                execute() { return { value: read('channel:loud') ?? 0 }; }
             }";
         std::fs::write(folder.path().join("nodes/rise.ts"), source("One")).unwrap();
         std::fs::write(folder.path().join("nodes/hear.ts"), hear).unwrap();

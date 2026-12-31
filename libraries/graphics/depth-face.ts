@@ -5,7 +5,7 @@ import { farthest, nearest, type Eye, type Seen } from "./depth.ts";
 import { work, type Working } from "./model-card.ts";
 import { shaded } from "./shading.ts";
 
-interface Given { readonly image: Picture | null; readonly view: Vector2 }
+interface Given { readonly image?: Picture; readonly view: Vector2 }
 const width = 300, height = 216, sharp = 2;
 export const home: Vector2 = [-28, 16];
 const code = `input map: texture;

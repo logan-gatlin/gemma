@@ -260,7 +260,7 @@ fn held(editor: &Editor) -> Option<Pose> {
             _ => None,
         },
         Some(Drag::Marquee { .. }) => Some(Pose::Press),
-        Some(Drag::Wire { .. } | Drag::Jack { .. } | Drag::Item { .. }) => Some(Pose::Pinch),
+        Some(Drag::Wire { .. } | Drag::Jack { .. } | Drag::Clip(_)) => Some(Pose::Pinch),
         None if editor.wire_source.is_some() => Some(Pose::Pinch),
         None => {
             let socket = editor.hovered_port.as_ref()?;

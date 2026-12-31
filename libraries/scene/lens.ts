@@ -7,7 +7,7 @@ import { lenses, optics, type Lens as Optics } from "./view.ts";
 const least = 1e-4, width = 186, height = 66, pad = 78, share = { format: "percentage", step: 0.05 } as const;
 const ordered = ([near, far]: Vector2): Vector2 => [Math.max(least, near), Math.max(least * (1 + 1e-9), near * (1 + 1e-9), far)];
 
-function barrel(key: "viewHeight" | "viewAngle", value: number | null) {
+function barrel(key: "viewHeight" | "viewAngle", value: number | undefined) {
   const locked = plugged(key), angle = key === "viewAngle", ink = locked ? "cable" : "bright", free = loose(key);
   const step = angle ? 10 : roundUp(Math.max(0.1, (value ?? 0) / 5)), radius = 82, turn = 0.55;
   const limits = angle ? { min: 1, max: 179 } : { min: 0.1 };
@@ -22,7 +22,7 @@ function barrel(key: "viewHeight" | "viewAngle", value: number | null) {
       if (Math.abs(a) > 1.45) continue;
       const w = 7.4 * Math.cos(a);
       p.rect(x - w / 2, 35, w, 24, { fill: ["#929c9b", "#242c2e", 90], opacity: free });
-      if (n <= 0 || angle && n >= 180 || value === null) continue;
+      if (n <= 0 || angle && n >= 180 || value === undefined) continue;
       p.path([[x, 32], [x, tick % 5 ? 29 : 25]], { stroke: ink, width: 1 });
       if (!(tick % 5) && Math.abs(a) < 1.05) p.show(n, x - 16, 9, 32, 16, { color: ink, unit: angle ? "°" : "", size: 11 });
     }
@@ -31,7 +31,7 @@ function barrel(key: "viewHeight" | "viewAngle", value: number | null) {
   }).ports({ output: "lens" });
 }
 
-function slide(value: Vector2 | null, size: Vector2 | null) {
+function slide(value: Vector2 | undefined, size: Vector2 | undefined) {
   const { scale } = gp.fit(size ?? optics.frame, { width: 58, height: 30 }), [w, h] = (size ?? optics.frame).map(n => Math.max(4, n * scale));
   const [x, y] = value ?? [0, 0], ink = plugged("shift") ? "cable" : "bright", middle = [width / 2, pad / 2 + 8];
   const left = clamp(middle[0] + (x - 0.5) * w, 4, width - 4 - w), top = clamp(middle[1] - (y + 0.5) * h, 4, pad - 4 - h);
@@ -49,20 +49,20 @@ function slide(value: Vector2 | null, size: Vector2 | null) {
 
 type Row = {
   /** How wide the view is, in degrees; more shows more of the scene. */
-  viewAngle: Degrees<1, 179> | null;
+  viewAngle: Degrees<1, 179>;
   /** How much of the scene fits in the picture from bottom to top. */
-  viewHeight: Range<0.1> | null;
+  viewHeight: Range<0.1>;
   /** The width and height of the new picture, in pixels, or a picture to take them from. */
-  size: Dimensions | Picture | null;
+  size: Dimensions | Picture;
   /** The nearest and the farthest distance that is drawn. */
-  clipping: Vector2 | null;
+  clipping: Vector2;
   /** How far the picture slides right and up without the camera turning, in parts of its width and height. */
-  shift: Vector2 & Names<["Across", "Up"]> | null;
+  shift: Vector2 & Names<["Across", "Up"]>;
 };
 
 type Result = {
   /** The lens, for Camera. */
-  lens: Optics | null;
+  lens: Optics;
 };
 
 export default class Lens {
@@ -82,20 +82,13 @@ export default class Lens {
   clipping = optics.clip;
   shift: Vector2 & Names<["Across", "Up"]> = optics.shift;
 
-  execute(rows: readonly Row[]): Result[] {
-    return rows.map(given => {
-      const { size, clipping, shift } = given;
-      const angle = this.projection === "Perspective" ? given.viewAngle : optics.angle;
-      const height = this.projection === "Orthographic" ? given.viewHeight : optics.height;
-      if (angle === null || height === null || !size || !clipping || !shift) return { lens: null };
-      return { lens: {
-        lens: this.projection, angle, height,
-        frame: pixels(size), clip: ordered(clipping), shift,
-      } };
-    });
+  execute({ size, clipping, shift, viewAngle, viewHeight }: Row): Result {
+    const angle = this.projection === "Perspective" ? viewAngle : optics.angle;
+    const height = this.projection === "Orthographic" ? viewHeight : optics.height;
+    return { lens: { lens: this.projection, angle, height, frame: pixels(size), clip: ordered(clipping), shift } };
   }
 
-  display({ clipping, shift, size, viewAngle, viewHeight }: Row) {
+  display({ clipping, shift, size, viewAngle, viewHeight }: Partial<Row>) {
     const [near, far] = ordered(clipping ?? optics.clip), angle = this.projection === "Perspective", key = angle ? "viewAngle" : "viewHeight";
     return plate(
       field("projection", { label: "" }),

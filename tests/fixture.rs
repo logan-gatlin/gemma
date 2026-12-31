@@ -57,8 +57,7 @@ fn value(text: &str, variables: &mut Vec<TypeVariable>) -> ValueType {
             .collect();
         Union { union }
     } else if let Some(item) = text.strip_suffix("[]") {
-        let mut item = value(item, variables);
-        item.nullable = true;
+        let item = value(item, variables);
         Array {
             items: Box::new(item),
             length: None,
@@ -129,6 +128,10 @@ fn value(text: &str, variables: &mut Vec<TypeVariable>) -> ValueType {
             "boolean" => Boolean,
             "string" => String,
             "unknown" => Any,
+            "null" => Literal {
+                literal: gemma::Literal::Null,
+            },
+            "undefined" => Undefined,
             "texture" => Texture,
             "sound" => Sound,
             "color" => {
@@ -152,6 +155,7 @@ fn value(text: &str, variables: &mut Vec<TypeVariable>) -> ValueType {
                         variables.push(TypeVariable {
                             name: name.into(),
                             bound: None,
+                            fallback: None,
                         });
                         variables.len() - 1
                     });
@@ -180,12 +184,8 @@ pub fn signature(source: &str) -> Option<NodeSignature> {
         Execution::None
     };
     let mut node = NodeSignature {
-        args: Default::default(),
-        fields: Default::default(),
-        inputs: Default::default(),
-        outputs: Default::default(),
         execute,
-        variables: Vec::new(),
+        ..Default::default()
     };
     for section in ports.split(';') {
         let mut parts = section.split_whitespace();
@@ -197,6 +197,7 @@ pub fn signature(source: &str) -> Option<NodeSignature> {
                 node.variables.push(TypeVariable {
                     name: name.to_owned(),
                     bound: Some(bound),
+                    fallback: None,
                 });
                 continue;
             }
@@ -206,13 +207,14 @@ pub fn signature(source: &str) -> Option<NodeSignature> {
                 Some((key, n)) => (
                     key,
                     Some(Several {
+                        id: None,
                         min: if n.is_empty() { 0 } else { n.parse().unwrap() },
                     }),
                 ),
                 None => (name, None),
             };
             let field = (side == "in").then(|| node.fields.get(key)).flatten();
-            let mut kind = if spec.is_empty() {
+            let kind = if spec.is_empty() {
                 field
                     .unwrap_or_else(|| panic!("Missing type for {part}"))
                     .kind
@@ -220,7 +222,6 @@ pub fn signature(source: &str) -> Option<NodeSignature> {
             } else {
                 value(spec, &mut node.variables)
             };
-            kind.nullable |= matches!(side, "in" | "out");
             let decl = Declaration {
                 kind,
                 optional,

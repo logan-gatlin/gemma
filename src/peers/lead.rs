@@ -1983,7 +1983,6 @@ impl Fleet {
         view: u64,
         ids: &[String],
         inspect: Option<&gemma::Connection>,
-        picks: &[usize],
         screen: &gemma::PreviewView,
     ) {
         let mut cards = gemma::RemoteCards::default();
@@ -2013,8 +2012,7 @@ impl Fleet {
                     .lens
                     .gesture(request)
             });
-            line.lens
-                .look(visible, inside, wire, picks, screen, &mut cards);
+            line.lens.look(visible, inside, wire, screen, &mut cards);
         }
         live.borrow_cards(cards);
     }

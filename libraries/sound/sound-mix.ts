@@ -1,4 +1,4 @@
-import { all, warn, type Several, type Sound, type Table } from "@gemma/core";
+import { warn, type Several, type Sound, type Table } from "@gemma/core";
 import { combine, format, overflow, stereo, type Channels } from "@gemma/core/blocks.ts";
 import { loose, mustMatch, number, period, rowKeys, soundSpan, sourceTitle } from "@gemma/core/internal.ts";
 import { silence, strips, unplugged, type Sounds } from "./samples.ts";
@@ -10,9 +10,9 @@ const steps = 30, span = 180, rim = 14, width = 322, height = 54, step = span / 
 const { log10, max, min, round, sqrt } = Math;
 const levelAt = (t: number) => 2 * t * t, placeOf = (level: number) => sqrt(max(0, min(2, level)) / 2), whole = placeOf(1);
 
-function levelsOf(names: readonly string[], faders: Table<number>, weights?: readonly (number | null)[] | null) {
+function levelsOf(names: readonly string[], faders: Table<number>, weights?: readonly number[]) {
   if (weights) mustMatch(["Weights", "Sound"], weights, names);
-  return Object.fromEntries(names.map((name, i) => [name, weights ? max(0, min(1e300, weights[i] ?? 0)) : faders[name] ?? 1]));
+  return Object.fromEntries(names.map((name, i) => [name, weights ? max(0, min(1e300, weights[i])) : faders[name] ?? 1]));
 }
 
 function strip(name: string, index: number, lit: number, solo: string, level?: number, faders?: Table<number>) {
@@ -62,12 +62,12 @@ type Row = {
   /** A sound to mix in. */
   sound: Several<Sounds>;
   /** How loud each sound is, instead of the faders. */
-  weights?: readonly (number | null)[] | null;
+  weights?: readonly number[];
 };
 
 type Result = {
   /** All sounds together. */
-  mixed: Sound | null;
+  mixed: Sound;
 };
 
 export default class SoundMix {
@@ -81,53 +81,50 @@ export default class SoundMix {
   };
   solo = "";
   faders: Table<number> = {};
-  private channels: Channels[] = [];
-  private meters: Table<Peaks>[] = [];
+  private channels: Channels = {};
+  private meters: Table<Peaks> = {};
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ sound, weights }: Row): Result | undefined {
     const { faders, solo } = this, names = rowKeys("sound");
-    this.channels.length = this.meters.length = given.length;
-    return given.map(({ sound, weights }, i) => {
-      const previous = this.channels[i], history = this.meters[i];
-      const levels = levelsOf(names, faders, weights);
-      if (solo && Object.hasOwn(levels, solo)) for (const name in levels) if (name !== solo) levels[name] = 0;
-      const inputs = weights === null ? [] : strips(sound, names, levels).filter(({ parts }) => parts.length);
-      const channels: Channels = {}, heard: Record<string, Peaks> = {};
-      this.channels[i] = channels;
-      this.meters[i] = heard;
-      if (!inputs.length) {
-        const ending = previous && Object.values(previous).find(channel => channel.end);
-        const mixed = ending ? silence(ending.rate) : null;
-        if (mixed) unplugged(mixed, channels, previous);
-        return { mixed };
-      }
-      const layout = { ...format(inputs.flatMap(input => input.parts), previous, soundSpan), fadeEdges: true };
-      const { rate, count } = layout, samples = stereo(count);
-      const mixed = { rate, samples }, light = (name: string, block: Sound) => {
-        heard[name] = peaks(block, history?.[name], min(round(rate * 0.05), 9600));
-      };
-      for (const { name, parts } of inputs) {
-        const block = combine(parts, channels, previous, period(), layout);
-        for (let i = 0; i < samples.length; i++) samples[i] += block.samples[i];
-        light(name, block);
-      }
+    const previous = this.channels, history = this.meters;
+    const levels = levelsOf(names, faders, weights);
+    if (solo && Object.hasOwn(levels, solo)) for (const name in levels) if (name !== solo) levels[name] = 0;
+    const inputs = strips(sound, names, levels).filter(({ parts }) => parts.length);
+    const channels: Channels = {}, heard: Record<string, Peaks> = {};
+    this.channels = channels;
+    this.meters = heard;
+    if (!inputs.length) {
+      const ending = Object.values(previous).find(channel => channel.end);
+      if (!ending) return;
+      const mixed = silence(ending.rate);
       unplugged(mixed, channels, previous);
-      light("mixed", mixed);
-      const error = overflow(channels);
-      if (error) warn(error);
       return { mixed };
-    });
+    }
+    const layout = { ...format(inputs.flatMap(input => input.parts), previous, soundSpan), fadeEdges: true };
+    const { rate, count } = layout, samples = stereo(count);
+    const mixed = { rate, samples }, light = (name: string, block: Sound) => {
+      heard[name] = peaks(block, history[name], min(round(rate * 0.05), 9600));
+    };
+    for (const { name, parts } of inputs) {
+      const block = combine(parts, channels, previous, period(), layout);
+      for (let i = 0; i < samples.length; i++) samples[i] += block.samples[i];
+      light(name, block);
+    }
+    unplugged(mixed, channels, previous);
+    light("mixed", mixed);
+    const error = overflow(channels);
+    if (error) warn(error);
+    return { mixed };
   }
 
-  display({ weights }: Row) {
-    const { faders, solo } = this;
-    const meters = this.meters[all<SoundMix>().index];
+  display({ weights }: Partial<Row>) {
+    const { faders, solo, meters } = this;
     const light = (name: string) => {
-      const meter = meters?.[name];
+      const meter = meters[name];
       return meter ? round(loudness(max(meter.left.at(-1) ?? 0, meter.right.at(-1) ?? 0)) * steps) : 0;
     };
     const names = rowKeys("sound"), wired = weights !== undefined;
-    const levels = !wired || weights?.length === names.length ? levelsOf(names, faders, weights) : {};
+    const levels = !wired || weights.length === names.length ? levelsOf(names, faders, weights) : {};
     const sum = canvas(width, 42, p => {
       const step = (width - 2 * rim) / steps;
       p.rect(0, 1, width, 40, "glass");

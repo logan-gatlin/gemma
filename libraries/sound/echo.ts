@@ -8,17 +8,17 @@ import { seconds, viewOf } from "./timeline.ts";
 const width = 288, height = 112, rim = 14, top = 14, foot = height - 24, span = width - 2 * rim, tall = foot - top;
 const shortest = 0.001, longest = 60, most = 0.98;
 
-function scope(time: number | null, feedback: number | null, sounding: boolean) {
+function scope(time: number | undefined, feedback: number | undefined, sounding: boolean) {
   const color = sounding ? "cable" : "quiet", view = steady(viewOf(time ?? 0, 2));
   const grip = { cursor: "grab", onDrag: controlDrag(["delay", "feedback"], ({ dx, dy }) => ({
-    delay: time === null ? undefined : moved(time, dx, view / span, { min: shortest, max: Math.min(longest, view) }),
-    feedback: feedback === null ? undefined : moved(feedback, -dy, 1 / tall, { min: 0, max: most }),
+    delay: time === undefined ? undefined : moved(time, dx, view / span, { min: shortest, max: Math.min(longest, view) }),
+    feedback: feedback === undefined ? undefined : moved(feedback, -dy, 1 / tall, { min: 0, max: most }),
   })) } satisfies Look;
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, { fill: "glass", ...grip });
     seconds(p, rim, foot, span, view);
     p.path([[rim, foot - 2], [rim, top]], { stroke: color, width: 5 });
-    if (time === null || feedback === null) return;
+    if (time === undefined || feedback === undefined) return;
     const step = span * time / view, weight = Math.max(1, Math.min(5, 0.6 * step));
     let bars = "";
     for (let k = 2; k * step <= span + 0.5 && k < 300; k++) {
@@ -80,16 +80,16 @@ function line(last: DelayLine | undefined, rate: number) {
 
 type Row = {
   /** The sound to repeat. */
-  sound: Sound | null;
+  sound: Sound | undefined;
   /** How long until the next repeat, in seconds. */
-  delay: Seconds<0.001, 60> | null;
+  delay: Seconds<0.001, 60>;
   /** How loud each repeat is next to the one before, from 0 to 1. */
-  feedback: Percent<0, 0.98> | null;
+  feedback: Percent<0, 0.98>;
 };
 
 type Result = {
   /** The sound with its repeats. */
-  sound: Sound | null;
+  sound: Sound;
 };
 
 export default class Echo {
@@ -101,45 +101,42 @@ export default class Echo {
       <path d="M2.5 15V3M7 15V6.5M11.5 15V9.8M16 15v-2.4"/>
     </svg>`,
   };
-  private echoes: (DelayLine | undefined)[] = [];
+  private echo?: DelayLine;
   delay: Seconds<0.001, 60> = 0.3;
   feedback: Percent<0, 0.98> = 0.5;
 
-  execute(given: readonly Row[]): Result[] {
-    this.echoes.length = given.length;
-    return given.map(({ sound, delay, feedback }, index) => {
-      const echo = this.echoes[index];
-      const input = incoming(sound, echo);
-      if (!input || delay === null || feedback === null) {
-        this.echoes[index] = undefined;
-        return { sound: null };
+  execute({ sound, delay, feedback }: Row): Result | undefined {
+    const echo = this.echo;
+    const input = incoming(sound, echo);
+    if (!input) {
+      this.echo = undefined;
+      return;
+    }
+    if (!sound && !echo) return { sound: input.sound };
+    const { rate, samples: dry } = input.sound, last = echo?.rate === rate ? echo : undefined;
+    const { frames, wait } = glide(rate, period(), dry.length / 2, soundSpan(rate).live);
+    const level = ramp(last?.level, feedback, frames, wait), goal = delay * rate;
+    const jump = last && last.time.goal !== goal && Math.abs(last.time.value - goal) > frames / 2;
+    const from = jump ? last.time.value : last?.from ?? goal, time = ramp(jump ? undefined : last?.time, goal, frames, wait);
+    const mix = ramp(jump ? ramp(undefined, 0, 0) : last?.mix, 1, Math.max(frames, Math.round(0.005 * rate)), wait);
+    const memory = line(last, rate), samples = stereo(dry.length / 2);
+    let quiet = last?.quiet ?? 0;
+    for (let i = 0; i < samples.length; i += 2) {
+      const distance = next(time), gain = next(level), share = next(mix);
+      for (let side = 0; side < 2; side++) {
+        let wet = memory.read(distance, side);
+        if (share < 1) wet = share * wet + (1 - share) * memory.read(from, side);
+        samples[i + side] = settle(dry[i + side] + gain * wet);
       }
-      if (!sound && !echo) return { sound: input.sound };
-      const { rate, samples: dry } = input.sound, last = echo?.rate === rate ? echo : undefined;
-      const { frames, wait } = glide(rate, period(), dry.length / 2, soundSpan(rate).live);
-      const level = ramp(last?.level, feedback, frames, wait), goal = delay * rate;
-      const jump = last && last.time.goal !== goal && Math.abs(last.time.value - goal) > frames / 2;
-      const from = jump ? last.time.value : last?.from ?? goal, time = ramp(jump ? undefined : last?.time, goal, frames, wait);
-      const mix = ramp(jump ? ramp(undefined, 0, 0) : last?.mix, 1, Math.max(frames, Math.round(0.005 * rate)), wait);
-      const memory = line(last, rate), samples = stereo(dry.length / 2);
-      let quiet = last?.quiet ?? 0;
-      for (let i = 0; i < samples.length; i += 2) {
-        const distance = next(time), gain = next(level), share = next(mix);
-        for (let side = 0; side < 2; side++) {
-          let wet = memory.read(distance, side);
-          if (share < 1) wet = share * wet + (1 - share) * memory.read(from, side);
-          samples[i + side] = settle(dry[i + side] + gain * wet);
-        }
-        memory.write(samples[i], samples[i + 1]);
-        quiet = samples[i] || samples[i + 1] ? 0 : quiet + 1;
-      }
-      const done = input.ended && !mix.left && !time.left && quiet > goal + 2;
-      this.echoes[index] = done ? undefined : { ...input.source, ...memory.save(), time, level, from, mix, quiet };
-      return { sound: { ...input.sound, samples } };
-    });
+      memory.write(samples[i], samples[i + 1]);
+      quiet = samples[i] || samples[i + 1] ? 0 : quiet + 1;
+    }
+    const done = input.ended && !mix.left && !time.left && quiet > goal + 2;
+    this.echo = done ? undefined : { ...input.source, ...memory.save(), time, level, from, mix, quiet };
+    return { sound: { ...input.sound, samples } };
   }
 
-  display({ sound, delay, feedback }: Row) {
-    return plate(scope(delay, feedback, sound !== null), field("delay"), field("feedback"));
+  display({ sound, delay, feedback }: Partial<Row>) {
+    return plate(scope(delay, feedback, sound !== undefined), field("delay"), field("feedback"));
   }
 }

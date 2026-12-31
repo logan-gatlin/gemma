@@ -1,5 +1,3 @@
-import { all } from "@gemma/core";
-import { mapColumn, mask } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const ops = ["AND", "OR", "XOR", "NOT"] as const;
@@ -46,14 +44,14 @@ function gate(a: Signal, b: Signal, result: Signal, op: typeof ops[number]) {
 
 type Row = {
   /** The first signal. */
-  a: boolean | null;
+  a: boolean;
   /** The second signal. */
-  b: boolean | null;
+  b: boolean | undefined;
 };
 
 type Result = {
   /** Whether the rule holds for the signals. */
-  result: boolean | null;
+  result: boolean;
 };
 
 export default class Logic {
@@ -67,23 +65,15 @@ export default class Logic {
   };
   op: typeof ops[number] = "AND";
 
-  execute(given: readonly Row[]): readonly Result[] {
-    const op = this.op;
-    const combine = (a: boolean, b?: boolean | null) => op === "AND" ? a && !!b : op === "OR" ? a || !!b : op === "XOR" ? a !== b : !a;
-    const mapped = mapColumn<Logic>(given, ["a", "b"], () => {
-      const a = mask("a"), b = op === "NOT" ? null : mask("b");
-      if (a?.length !== given.length || op !== "NOT" && b?.length !== given.length) return null;
-      return { result: a.map((value, i) => combine(value!, b?.[i])) };
-    });
-    if (mapped) return mapped;
-    return given.map(({ a, b }) => {
-      if (a === null || op !== "NOT" && b === null) return { result: null };
-      return { result: combine(a, b) };
-    });
+  execute({ a, b }: Row): Result | undefined {
+    const { op } = this;
+    if (op === "NOT") return { result: !a };
+    if (b === undefined) return;
+    return { result: op === "AND" ? a && b : op === "OR" ? a || b : a !== b };
   }
 
-  display({ a, b }: Row) {
-    const { outputs, index } = all<Logic>(), result = outputs[index]?.result;
+  display({ a, b }: Partial<Row>, output?: Result) {
+    const result = output?.result;
     return plate(gate(a, b, result, this.op), field("op", { label: "" }));
   }
 }

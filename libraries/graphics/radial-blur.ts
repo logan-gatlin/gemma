@@ -1,5 +1,5 @@
-import { all, gp, type Pull, type Vector2, type Picture, type Pixels, type Degrees, type Percent } from "@gemma/core";
-import { filled, plugged } from "@gemma/core/internal.ts";
+import { gp, type Pull, type Vector2, type Picture, type Pixels, type Degrees, type Percent } from "@gemma/core";
+import { plugged } from "@gemma/core/internal.ts";
 import { field, moved, plate } from "@gemma/ui";
 import { grip, guide, polar, preview } from "./ring.ts";
 import { smearer } from "./smear.ts";
@@ -18,18 +18,18 @@ const size = { width: 266, height: 166 }, rest = 44;
 
 type Row = {
   /** The picture to smear. */
-  image: Picture | null;
+  image: Picture;
   /** The point it smears around, in pixels right of and above the middle. */
-  position: readonly [Pixels, Pixels] | null;
+  position: readonly [Pixels, Pixels];
   /** How far it turns while it smears, in degrees. */
-  spin: Degrees | null;
+  spin: Degrees;
   /** How far it grows while it smears. */
-  zoom: Percent<0> | null;
+  zoom: Percent<0>;
 };
 
 type Result = {
   /** The smeared picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class RadialBlur {
@@ -46,19 +46,16 @@ export default class RadialBlur {
   spin: Degrees = 15;
   zoom: Percent<0> = 0;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(row => {
-      if (!filled(row)) return { image: null };
-      const { image, position, spin, zoom } = row, { width, height } = image, angle = spin / degrees, grown = log(1 + zoom);
-      const [x, y] = position, far = hypot(width / 2 + abs(x), height / 2 + abs(y));
-      return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + x, height / 2 - y], spin: angle, zoom: grown }) };
-    });
+  execute(row: Row): Result {
+    const { image, position, spin, zoom } = row, { width, height } = image, angle = spin / degrees, grown = log(1 + zoom);
+    const [x, y] = position, far = hypot(width / 2 + abs(x), height / 2 + abs(y));
+    return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + x, height / 2 - y], spin: angle, zoom: grown }) };
   }
 
-  display({ position, spin, zoom }: Row) {
-    const { outputs, index } = all<RadialBlur>(), { image } = outputs[index] ?? {};
+  display({ position, spin, zoom }: Partial<Row>, result?: Result) {
+    const { image } = result ?? {};
     const face = preview(image, (p, frame) => {
-      if (!position || spin === null || zoom === null) return;
+      if (!position || spin === undefined || zoom === undefined) return;
       const center = gp.within(frame.at(position), size, 13), [x, y] = center;
       const long = rest * (1 + zoom), angle = spin % 360 / degrees, unit = 1 / frame.scale;
       const at = (a: number, r = long): Vector2 => [x + r * cos(a), y - r * sin(a)];

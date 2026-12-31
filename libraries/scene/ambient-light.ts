@@ -8,10 +8,10 @@ const shape = (...points: readonly Vector2[]) => gp.trail(points, true);
 const creases = "M66 3V44L3 80M66 44L129 80", foot = shape([42, 86], [66, 72], [90, 86], [66, 100]);
 const block = [shape([42, 58], [66, 44], [90, 58], [66, 72]), shape([42, 58], [66, 72], [66, 100], [42, 86]), shape([90, 58], [66, 72], [66, 100], [90, 86])];
 
-function room({ color, intensity, corners }: { readonly color: Color | null; readonly intensity: number | null; readonly corners: boolean | null }) {
+function room({ color, intensity, corners }: { readonly color: Color | undefined; readonly intensity: number | undefined; readonly corners: boolean | undefined }) {
   return canvas(side, side, p => {
     p.rect(0, 0, side, side, "glass");
-    if (!color || intensity === null) return;
+    if (!color || intensity === undefined) return;
     p.rect(3, 3, side - 6, side - 6, { fill: rgb(color, intensity * 0.55), radius: 4 });
     if (corners) for (let width = 28; width > 1; width -= 3) {
       p.path(creases, { stroke: "#000000", width, opacity: 0.055 });
@@ -25,18 +25,18 @@ function room({ color, intensity, corners }: { readonly color: Color | null; rea
 
 type Row = {
   /** How bright the light is, where 1 is normal. */
-  intensity: Percent<0> | null;
+  intensity: Percent<0>;
   /** The color of the light. */
-  color: Color | null;
+  color: Color;
   /** The surroundings that shine and are mirrored, as a picture all around. @label Sky image */
-  image?: Picture | null;
+  image?: Picture;
   /** Whether less of this light gets into corners and gaps. */
-  corners: boolean & Names<["Even","Dark corners"]> | null;
+  corners: boolean & Names<["Even","Dark corners"]>;
 };
 
 type Result = {
   /** The light, for Render. */
-  light: Light | null;
+  light: Light;
 };
 
 export default class AmbientLight {
@@ -53,14 +53,11 @@ export default class AmbientLight {
   color: Color = rgba(1, 1, 1);
   corners: boolean & Names<["Even","Dark corners"]> = true;
 
-  execute(rows: readonly Row[]): Result[] {
-    return rows.map(({ intensity, color, image, corners }) => ({
-      light: intensity === null || !color || corners === null || image === null ? null
-        : lights.from({ color, intensity, corners, ...(image && { image }) }),
-    }));
+  execute(row: Row): Result {
+    return { light: lights.from(row) };
   }
 
-  display({ image, color, intensity, corners }: Row) {
+  display({ image, color, intensity, corners }: Partial<Row>) {
     return plate(
       row(column(field("intensity").width(137).height(57)), room({ color, intensity, corners }).ports({ output: "light" })),
       field("color"), field("corners"),

@@ -43,7 +43,6 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.ts";
         import * as settling from "{ROOT}/libraries/scene/places.ts";
         import {{ posed }} from "{ROOT}/libraries/scene/posed.ts";
-        import {{ between }} from "{ROOT}/libraries/scene/between.ts";
         import {{ carried }} from "{ROOT}/libraries/scene/carried.ts";
         import {{ middlesOf, snugOf, tableOf, told }} from "{ROOT}/libraries/scene/dots.ts";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.ts";
@@ -75,12 +74,12 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         const expect = (condition, ...about) => {{ if (!condition) throw Error("unexpected: " + JSON.stringify(about)); }};
         export default class {{
             static test = 'in items?:unknown|unknown[]; out result:unknown';
-            execute() {{ return [{{ result: (() => {{ {code} }})() ?? true }}]; }}
+            execute() {{ return {{ result: (() => {{ {code} }})() ?? true }}; }}
         }};"#
     );
     engine.fixture("probe", source).unwrap();
     let found = engine.execute("probe", &Values::new(), &values(inputs));
-    found.unwrap()["result"][0].clone()
+    found.unwrap()["result"].clone()
 }
 
 fn spans(live: &mut LiveGraph, id: &str, axis: usize) -> Vec<[f64; 2]> {
@@ -110,7 +109,7 @@ fn each(elements: &Value, key: &str) -> Value {
 
 fn distribute(engine: &mut Engine, config: Value, inputs: Value) -> Value {
     let out = engine.execute("distribute", &values(config), &values(inputs));
-    out.unwrap()["places"][0].clone()
+    out.unwrap()["places"].clone()
 }
 
 #[tokio::test]
@@ -335,24 +334,6 @@ async fn a_layout_without_an_answer_says_why() {
         let refused = engine.execute("distribute", &values(config), &Values::new());
         assert!(refused.unwrap_err().to_string().contains(told), "{told}");
     }
-    for (config, inputs) in [
-        (json!({"layout":"Path"}), json!({"guide":null})),
-        (json!({}), json!({"count":null})),
-        (json!({}), json!({"items":null})),
-        (json!({}), json!({"position":null})),
-    ] {
-        let elements = distribute(&mut engine, config.clone(), inputs);
-        assert_eq!(elements, Value::Null, "{config}");
-    }
-    for (layout, key) in [
-        ("Line", "radius"),
-        ("Line", "rows"),
-        ("Ring", "spacing"),
-        ("Grid", "radius"),
-    ] {
-        let out = distribute(&mut engine, json!({"layout":layout}), json!({(key):null}));
-        assert!(out.is_array(), "{layout} {key}");
-    }
 }
 
 #[tokio::test]
@@ -363,9 +344,9 @@ async fn a_guide_decides_a_layout_that_takes_none() {
         import {{ polyline }} from "{ROOT}/libraries/graphics/index.ts";
         import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.ts";
         export default class extends Distribute {{
-            execute(rows) {{
-                return super.execute(rows.map(input => ({{ ...input, guide: input.guide === "line"
-                    ? polyline([[0, 5], [20, 5]]) : surfaceOf("Sphere", [2, 2, 2], 16) }})));
+            execute(input) {{
+                return super.execute({{ ...input, guide: input.guide === "line"
+                    ? polyline([[0, 5], [20, 5]]) : surfaceOf("Sphere", [2, 2, 2], 16) }});
             }}
         }}"#,
         node_file("distribute")
@@ -575,7 +556,8 @@ async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
 
 #[tokio::test]
 async fn a_pose_goes_as_far_as_its_strength() {
-    let posed = "const node = new pose(); const posed = values => node.execute([{ ...node, ...values }])[0];";
+    let posed =
+        "const node = new pose(); const posed = values => node.execute({ ...node, ...values });";
     let area = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [20, 0, 0, 0, 0, 0]]}]},"fill":[0, 0, 0, 1]}]});
     probe_fed(
         "pose", json!({"items": [{"position": [0, 0, 0]}]}), &format!("{posed}{}", r#"
@@ -639,8 +621,8 @@ async fn places_change_on_the_graphics_card_as_they_do_elsewhere() {
             @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { made[id.x] = given[id.x]; }`;
         const lifted = data => computeColumns({ code, groups: Math.ceil(data.length / 64), tables: [Float32Array.from(data)], columns: { made: data.length } }).made;
         const onCard = places => settling.changed(places, { position: told(lifted(places.position), { loose: 1 }) });
-        const given = [some(0), some(1)], [low, high] = given.map(settling.placesOf), [plain, bare, leaning] = [given[0].map(({ position, scale }) => ({ position, scale })), given[1].map(({ position }) => position), given[0].map(place => ({ ...place, rotation: place.rotation.map(n => n / 5) }))].map(settling.placesOf);
-        const shares = Array.from({ length: count }, (_, i) => Math.fround(i % 6 ? 1.6 * any(i, 2) - 0.3 : i % 12 / 6)), names = ["At 0", "At 1", "Progress"], cases = [];
+        const given = [some(0), some(1)], low = settling.placesOf(given[0]), [plain, bare] = [given[0].map(({ position, scale }) => ({ position, scale })), given[1].map(({ position }) => position)].map(settling.placesOf);
+        const shares = Array.from({ length: count }, (_, i) => Math.fround(i % 6 ? 1.6 * any(i, 2) - 0.3 : i % 12 / 6)), cases = [];
         const all = { position: [40, -70, 25], rotation: [30, -200, 75], scale: [1.6, 0.4, -2], color: [1, 0.2, 0, 1], opacity: 0.3 };
         for (const own of [low, plain]) for (const change of [...Object.entries(all).map(one => Object.fromEntries([one])), all, { ...all, color: [0.1, 0.2, 0.3, 0.5] }]) {
             const by = settling.placeOf({ position: [0, 0, 0], ...change });
@@ -649,11 +631,6 @@ async fn places_change_on_the_graphics_card_as_they_do_elsewhere() {
         }
         const many = { ...settling.placeOf(all), colors: Array.from({ length: count }, (_, i) => [any(i, 1), any(i, 2), any(i, 3), any(i, 4)]) };
         cases.push([posed(low, many, 0.7), posed(onCard(low), many, 0.7), "colors"]);
-        for (const [from, to] of [[low, high], [high, low], [low, bare], [low, [30, -600, 5]]]) cases.push([between(from, to, shares, names), between(from, to, lifted(shares), names), "between"]);
-        for (const own of [leaning, bare]) for (const way of [{ rotation: [30, -20, 75] }, { scale: [1, -1, 1], rotation: [0, 0, 0] }, { scale: [2, 0.5, -1.5], rotation: [10, 40, 100] }, { scale: 3 }, { scale: [4, 0, 1], rotation: [0, 0, 0] }]) {
-            const by = transforms.from({ position: [40, -70, 25], ...way });
-            cases.push([carried(own, by), carried(onCard(own), by), way]);
-        }
         for (const [here, there, ...about] of cases) {
             for (const [name, size] of Object.entries(wide)) {
                 const [one, two] = [here, there].map(places => columnOf(places, name)), data = two.read?.() ?? two, turns = name === "rotation";
@@ -682,40 +659,17 @@ async fn places_change_on_the_graphics_card_as_they_do_elsewhere() {
 }
 
 #[tokio::test]
-async fn places_go_the_short_way_from_one_end_to_the_other() {
-    probe(
-        "", r#"
-        const names = ["At 0", "At 1", "Progress"], go = (low, high, share) => between(settling.placesOf(low), high.length === 3 && !high[0].position ? high : settling.placesOf(high), share, names);
-        const low = [{ position: [0, 0], rotation: 170, color: [1, 0, 0, 1], opacity: 0.5 }, { position: [10, 0], scale: 3 }], high = [{ position: [100, 40], rotation: -170, color: [0, 1, 0, 1] }, { position: [30, 0], scale: 1 }];
-        const same = (a, b) => near(a.flat(), b.flat());
-        const seen = (share, to = high) => items(go(low, to, share)).map(({ position, rotation, scale, color, opacity }) => [...position, abs(rotation[2]), scale[0], ...color, opacity]);
-        expect(near(seen(0).flat(), [0, 0, 0, 170, 1, 1, 0, 0, 1, 0.5, 10, 0, 0, 0, 3, 0, 0, 0, 0, 1]), seen(0));
-        expect(near(seen(0.5)[0], [50, 20, 0, 180, 1, 0.5, 0.5, 0, 1, 0.5], 1e-5) && near(seen(0.5)[1], [20, 0, 0, 0, 2, 0, 0, 0, 0, 1]), seen(0.5));
-        expect(near(seen(1)[0], [100, 40, 0, 170, 1, 0, 1, 0, 1, 0.5]) && same(seen([0, 1]), [seen(0)[0], seen(1)[1]]), seen([0, 1]));
-        expect(near(seen(0.25, [40, 0, 8])[1], [17.5, 0, 2, 0, 3, 0, 0, 0, 0, 1]), seen(0.25, [40, 0, 8]));
-        expect(same([...seatsOf(go(low, high, [0.5, null]))], [0]) && same([...seatsOf(go([null, low[1]], high, 1))], [1]));
-        let trouble = "";
-        try { go(low, [...high, ...high], 0.5); } catch (error) { trouble = error; }
-        expect(trouble === "At 0 has 2 items, but At 1 has 4", trouble);
-        "#,
-    )
-    .await;
-}
-
-#[tokio::test]
 async fn places_go_through_a_transform_and_back_and_into_a_mirror() {
     probe(
         "", r#"
-        const own = settling.placesOf([{ position: [10, 20, 30], rotation: [20, 30, 40], scale: [1, 2, 3], color: [1, 0, 0, 1], opacity: 0.5 }, { position: [-5, 0, 0], rotation: 90 }]);
+        const own = { position: [10, 20, 30], rotation: [20, 30, 40], scale: [1, 2, 3], color: [1, 0, 0, 1], opacity: 0.5, id: 7 };
         const by = transforms.from({ position: [100, -50, 7], rotation: [-70, 25, 130], scale: 2 }), solid = ({ position, rotation, scale }) => transforms.from({ position, rotation, scale });
         const there = carried(own, by), back = carried(there, transforms.inverse(by)), flat = way => Object.values(way).flat();
-        for (const [i, place] of items(own).entries()) {
-            expect(near(flat(solid(items(there)[i])), flat(transforms.join(by, solid(place)))), items(there)[i]);
-            expect(near(flat(solid(items(back)[i])), flat(solid(place))) && near([...items(there)[i].color, items(there)[i].opacity], [...place.color, place.opacity]), items(back)[i]);
-        }
-        const mirror = transforms.from({ rotation: [0, 0, 0], scale: [1, -1, 1] }), [one, two] = items(carried(own, mirror));
-        expect(near(flat(solid(one)), flat(transforms.join(mirror, solid(items(own)[0])))) && near(one.scale, [1, -2, 3]) && near(two.position, [-5, 0, 0]), one, two);
-        const [plain] = items(carried(settling.placesOf([[3, 4, 5]]), mirror));
+        expect(near(flat(solid(there)), flat(transforms.join(by, solid(own)))), there);
+        expect(near(flat(solid(back)), flat(solid(own))) && near([...there.color, there.opacity, there.id], [...own.color, own.opacity, own.id]), back);
+        const mirror = transforms.from({ rotation: [0, 0, 0], scale: [1, -1, 1] }), one = carried(own, mirror);
+        expect(near(flat(solid(one)), flat(transforms.join(mirror, solid(own)))) && near(one.scale, [1, -2, 3]), one);
+        const plain = carried({ position: [3, 4, 5] }, mirror);
         expect(near([...plain.position, ...plain.rotation, ...plain.scale], [3, -4, 5, 0, 0, 0, 1, -1, 1]), plain);
         "#,
     )
@@ -1024,26 +978,20 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
 }
 
 #[tokio::test]
-async fn a_missing_value_leaves_no_copies() {
+async fn each_place_gets_one_copy() {
     let mut engine = library("instance").await;
     let drawing = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]]}]},"fill":[1, 1, 1, 1]}]});
     let all = json!({"original":drawing,"places":[[1, 2], [3, 4]]});
     let mut copies = |inputs: &Value| {
         let out = engine.execute("instance", &Values::new(), &values(inputs.clone()));
-        out.unwrap()["copies"][0].clone()
+        out.unwrap()["copies"].clone()
     };
     assert_eq!(copies(&all)["layers"].as_array().unwrap().len(), 2);
-    for key in all.as_object().unwrap().keys() {
-        let mut inputs = all.clone();
-        inputs[key] = Value::Null;
-        assert!(copies(&inputs).is_null(), "{key}");
-    }
-
     let config = json!({"held":"Top"});
     assert_ne!(refused(&mut engine, "instance", &config), "", "{config}");
 }
 
-const TAKER: &str = "export default class { static test = 'in value:unknown[]; out value:unknown[]'; execute(rows) { return rows; } }";
+const TAKER: &str = "export default class { static test = 'in value:unknown[]; out value:unknown[]'; execute(row) { return row; } }";
 
 #[tokio::test]
 async fn a_place_takes_the_color_of_the_picture_under_it() {
@@ -1059,11 +1007,11 @@ async fn a_place_takes_the_color_of_the_picture_under_it() {
             return quarters[2 * Math.floor(2 * y / side) + Math.floor(2 * x / side)][i % 4];
         });
         export default class {
-            static test = 'out image:texture places:record(position:vector2,id:number,scale:number,opacity?:number)[]';
-            execute() { return [{
+            static test = 'out image:texture places:(record(position:vector2,id:number,scale:number,opacity?:number)|null)[]';
+            execute() { return {
                 image: fromRecord(texture(), { width: side, height: side, data }),
                 places: [[-10, 10], [10, 10], null, [-10, -10], [10, -10], [21, 0]].map((position, i) => position && { position, id: 7 * i, scale: 2, ...(i === 1 && { opacity: 0.5 }) }),
-            }]; }
+            }; }
         };"#;
     let mut engine = library("color-from-picture").await;
     for (kind, source) in [("source", source), ("taker", TAKER)] {
@@ -1084,8 +1032,8 @@ async fn a_place_takes_the_color_of_the_picture_under_it() {
     live.refresh(&ids[..2]).unwrap();
     assert_eq!(live.errors().len(), 0, "{:?}", live.errors());
     let results = live.results();
-    assert_eq!(results["sample"]["colors"][0], Value::Null);
-    let places = results["places"]["value"][0].clone();
+    assert!(!results["sample"].contains_key("colors"));
+    let places = results["places"]["value"].clone();
     assert_eq!(each(&places, "id"), json!([0, 7, null, 21, 28, 35]));
     assert_eq!(places[2], Value::Null);
 
@@ -1113,9 +1061,9 @@ async fn a_place_takes_the_color_of_the_picture_under_it() {
         1,
         0
     ]);
-    close(&results["colors"]["value"][0], &colors, 1e-3);
-    close(&results["brightness"]["value"][0], &brightness, 1e-3);
-    let places = &results["places"]["value"][0];
+    close(&results["colors"]["value"], &colors, 1e-3);
+    close(&results["brightness"]["value"], &brightness, 1e-3);
+    let places = &results["places"]["value"];
     let mut tints = colors;
     tints[3][3] = json!(1);
     close(&each(places, "color"), &tints, 1e-3);
@@ -1134,10 +1082,10 @@ async fn a_picture_shines_on_the_colors_that_places_have() {
         const colors = [[0.5, 0.5, 0.5, 1], [1, 0, 0, 1], undefined, [1, 0, 0, 0.5], [0, 0, 0, 0]];
         export default class {
             static test = 'out image:texture places:record(position:vector2,color?:vector4,opacity?:number)[]';
-            execute() { return [{
+            execute() { return {
                 image: fromRecord(texture(), { width: 8, height: 8, data: Uint8Array.from({ length: 256 }, (_, i) => [255, 255, 0, 255][i % 4]) }),
                 places: colors.map((color, i) => ({ position: [i - 2, 0], opacity: 0.5, ...color && { color } })),
-            }]; }
+            }; }
         };"#;
     let mut engine = library("color-from-picture").await;
     for (kind, source) in [("source", source), ("taker", TAKER)] {
@@ -1155,7 +1103,7 @@ async fn a_picture_shines_on_the_colors_that_places_have() {
         .unwrap();
     assert_eq!(live.errors().len(), 0, "{:?}", live.errors());
     let results = live.results();
-    let places = &results["places"]["value"][0];
+    let places = &results["places"]["value"];
     let yellow = [1, 1, 0, 1];
     let shone = json!([
         [0.5, 0.5, 0, 1],
@@ -1171,7 +1119,7 @@ async fn a_picture_shines_on_the_colors_that_places_have() {
         1e-3,
     );
     close(
-        &results["colors"]["value"][0],
+        &results["colors"]["value"],
         &json!([yellow, yellow, yellow, yellow, yellow]),
         1e-3,
     );
@@ -1188,7 +1136,7 @@ async fn equal_instances_do_not_share_their_faults() {
         export default class {{
             slow = false;
             static test = 'fields slow:boolean; in slow; out original:@graphics/paint.drawing|mesh(position:vector3) places:points(position:vector3)';
-            execute(rows) {{ return rows.map(({{ slow }}) => ({{ original: slow ? heavy : triangle, places: slow ? many : few }})); }}
+            execute({{ slow }}) {{ return {{ original: slow ? heavy : triangle, places: slow ? many : few }}; }}
         }};"#
     );
     for busy in ["a", "b"] {
@@ -1240,8 +1188,8 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     let balls = r#"export default class {
             at = [];
             static test = 'fields at:unknown[]; in at; out balls:points(position:vector3,scale:vector3)';
-            execute(rows) {
-                return rows.map(({ at }) => ({ balls: at.map(x => x === null ? null : { position: [x, 0, 0], scale: [8, 8, 8] }) }));
+            execute({ at }) {
+                return { balls: at.map(x => x === null ? null : { position: [x, 0, 0], scale: [8, 8, 8] }) };
             }
         }"#;
     engine.fixture("balls", balls).unwrap();
@@ -1256,7 +1204,7 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
         let step = |_| {
             live.step().unwrap();
             live.refresh(&["rigid".into()]).unwrap();
-            live.results()["rigid"]["places"][0].clone()
+            live.results()["rigid"]["places"].clone()
         };
         (0..ticks).map(step).collect()
     };
@@ -1293,8 +1241,8 @@ async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
             ids = [];
             x = 0;
             static test = 'fields ids:unknown[] x:number; in ids x; out balls:points(position:vector3,scale:vector3,id:number)';
-            execute(rows) {
-                return rows.map(({ ids, x }) => ({ balls: ids.map(id => ({ position: [x, 0, 90 * id], scale: [8, 8, 8], id })) }));
+            execute({ ids, x }) {
+                return { balls: ids.map(id => ({ position: [x, 0, 90 * id], scale: [8, 8, 8], id })) };
             }
         }"#;
     engine.fixture("balls", balls).unwrap();
@@ -1325,23 +1273,20 @@ async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
         live.update(&scene(ids)).unwrap();
         live.step().unwrap();
         live.refresh(&["rigid".into()]).unwrap();
-        assert_eq!(each(&live.results()["rigid"]["places"][0], "id"), kept);
+        assert_eq!(each(&live.results()["rigid"]["places"], "id"), kept);
     }
 }
 
 #[tokio::test]
-async fn bodies_wait_for_an_obstacle_but_not_for_each_other_and_may_have_names() {
+async fn bodies_keep_their_place_and_may_have_names() {
     let mut engine = library("rigid-bodies").await;
     let ball = json!([{"position":[0, 0, 0],"scale":[8, 8, 8]}]);
     let mut places = |inputs: Value| {
         let out = engine.execute("rigid-bodies", &Values::new(), &values(inputs));
-        out.unwrap()["places"][0].clone()
+        out.unwrap()["places"].clone()
     };
     let both = json!({"object0":ball,"object1":ball,"obstacle0":ball});
     assert_eq!(each(&places(both), "id"), json!([0, 1]));
-    let gap = json!({"object0":null,"object1":ball});
-    assert_eq!(each(&places(gap), "id"), json!([null, 0]));
-    assert!(places(json!({"object0":ball,"obstacle0":null})).is_null());
     let part = json!({"object0":[{"name":"Ball","geometry":ball}]});
     assert_eq!(each(&places(part), "id"), json!([0]));
 }
@@ -1354,7 +1299,7 @@ async fn stitched_rings_share_normals_but_split_the_texture_at_the_seam() {
         &r#"
         const surface = new mesh();
         surface.shape = "Stitch";
-        const stitch = row => surface.execute([row])[0].mesh;
+        const stitch = row => surface.execute(row).mesh;
         const patch = stitch({ points: [[0,0],[1,0],[0,1],[1,1],null], columns: 2, closed: false });
         expect(about(patch).vertices === 6 && near(row(patch.normal, 0), [0,0,1]));
         const ring = [[1,0], [0,1], [-1,0], [0,-1]];

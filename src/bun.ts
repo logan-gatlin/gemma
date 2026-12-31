@@ -251,7 +251,7 @@ function limit<T>(fn: () => T, timeout = budget, again = watch.again): T {
   }
 }
 
-function heartbeat(): Pick<Watch, "beat" | "ending"> {
+function heartbeat(): Pick<Watch, "beat" | "at" | "ending"> {
   const path = process.argv.at(-1);
   if (!Bun.isMainThread || !path?.endsWith(".beat")) return { beat() {} };
   let cells: Uint32Array, file: number | undefined;
@@ -262,6 +262,10 @@ function heartbeat(): Pick<Watch, "beat" | "ending"> {
     file = openSync(path, "r+");
   }
   return {
+    at(node) {
+      cells[1] = node;
+      if (file !== undefined) writeSync(file, cells, 4, 4, 4);
+    },
     beat(node = cells[1], wait = cells[2]) {
       cells[1] = node;
       cells[2] = wait;

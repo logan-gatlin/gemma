@@ -19,58 +19,46 @@
     },
     "cel": {
       "kind": "@gemma/graphics#cel",
-      "inputs": { "drawing0": "text-layout.drawing", "drawing1": "text-layout-2.drawing" },
+      "inputs": { "drawing0": "labels.list", "drawing1": "text-layout-2.drawing" },
       "values": { "size": [1020, 680] }
     },
-    "text-layout": {
-      "kind": "@gemma/graphics#text-layout",
-      "inputs": { "position": "list.value", "text": "words.value" },
-      "values": { "size": 140, "weight": "Bold", "color": [1, 0.98, 0.95, 1] }
-    },
-    "words": {
-      "kind": "list",
-      "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" }
-    },
+    "words": { "kind": "list", "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" } },
     "text": { "kind": "text", "values": { "text": "sun" } },
     "text-2": { "kind": "text", "values": { "text": "sea" } },
     "text-3": { "kind": "text", "values": { "text": "sky" } },
-    "list": {
-      "kind": "list",
-      "inputs": { "in0": "list-2.value", "in1": "list-3.value", "in2": "list-4.value" }
-    },
-    "list-2": {
-      "kind": "vector",
-      "inputs": { "in0": "number.value", "in1": "number-2.value" }
-    },
+    "list": { "kind": "list", "inputs": { "in0": "list-2.value", "in1": "list-3.value", "in2": "list-4.value" } },
+    "list-2": { "kind": "vector", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
     "number": { "kind": "number", "values": { "value": -320 } },
     "number-2": { "kind": "number", "values": { "value": 150 } },
-    "list-3": {
-      "kind": "vector",
-      "inputs": { "in0": "number-3.value", "in1": "number-4.value" }
-    },
+    "list-3": { "kind": "vector", "inputs": { "in0": "number-3.value", "in1": "number-4.value" } },
     "number-3": { "kind": "number", "values": { "value": 0 } },
     "number-4": { "kind": "number", "values": { "value": 150 } },
-    "list-4": {
-      "kind": "vector",
-      "inputs": { "in0": "number-5.value", "in1": "number-6.value" }
-    },
+    "list-4": { "kind": "vector", "inputs": { "in0": "number-5.value", "in1": "number-6.value" } },
     "number-5": { "kind": "number", "values": { "value": 320 } },
     "number-6": { "kind": "number", "values": { "value": 150 } },
     "text-layout-2": {
       "kind": "@gemma/graphics#text-layout",
       "inputs": { "text": "join-text.text" },
-      "values": {
-        "size": 118,
-        "weight": "Bold",
-        "align": "Center",
-        "color": [1, 0.98, 0.95, 1],
-        "position": [0, -150]
-      }
+      "values": { "size": 118, "weight": "Bold", "align": "Center", "color": [1, 0.98, 0.95, 1], "position": [0, -150] }
     },
-    "join-text": {
-      "kind": "join-text",
-      "inputs": { "parts": "words.value" },
-      "values": { "mark": " + " }
+    "join-text": { "kind": "join-text", "inputs": { "parts": "words.value" }, "values": { "mark": " + " } },
+    "labels": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "words.value" },
+      "slots": { "step": { "node": "label", "inputs": { "item": "Item", "index": "Index" }, "outputs": { "result": "Result" } } }
+    },
+    "label": {
+      "name": "Place word",
+      "inputs": { "Item": null, "Index": null, "Positions": "list.value" },
+      "outputs": { "Result": "text-layout.drawing" },
+      "nodes": {
+        "position": { "kind": "@gemma/basics#item", "inputs": { "list": "in.Positions", "index": "in.Index" } },
+        "text-layout": {
+          "kind": "@gemma/graphics#text-layout",
+          "inputs": { "text": "in.Item", "position": "position.item" },
+          "values": { "size": 140, "weight": "Bold", "color": [1, 0.98, 0.95, 1] }
+        }
+      }
     }
   }
 }

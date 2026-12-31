@@ -24,11 +24,11 @@ function gain(pass: Pass, hz: number, frequency: number, resonance: number) {
   return passes[pass](w, k) / sqrt((1 - w * w) ** 2 + (k * w) ** 2);
 }
 
-function scope(pass: Pass, frequency: number | null, resonance: number | null, sounding: boolean) {
+function scope(pass: Pass, frequency: number | undefined, resonance: number | undefined, sounding: boolean) {
   const zero = heightOf(1), at = clamp(place(max(1, frequency ?? 1)));
   const grip = { cursor: "grab", onDrag: controlDrag(["frequency", "resonance"], ({ dx, dy }) => {
     const hz = dx ? Number(pitch(moved(at, dx, 1 / span, { min: 0, max: 1 })).toPrecision(5)) : frequency;
-    if (!dy || resonance === null) return { frequency: hz, resonance };
+    if (!dy || resonance === undefined) return { frequency: hz, resonance };
     const db = moved(20 * log10(resonance), -dy, range / (foot - top));
     return { frequency: hz, resonance: clamp(Number((10 ** (db / 20)).toPrecision(4)), least, most) };
   }) } satisfies Look;
@@ -36,7 +36,7 @@ function scope(pass: Pass, frequency: number | null, resonance: number | null, s
     p.rect(0, 0, width, height, { fill: "glass", ...grip });
     p.path([[rim, zero], [width - rim, zero]], { stroke: "faint" });
     axis(p, rim, foot, span);
-    if (frequency === null || resonance === null) return;
+    if (frequency === undefined || resonance === undefined) return;
     const around = Array.from({ length: 41 }, (_, i) => at + (i - 20) / 400);
     const steps = [...Array.from({ length: 90 }, (_, i) => i / 89), ...around.filter(t => t >= 0 && t <= 1)].sort((a, b) => a - b);
     const point = (t: number): Vector2 => [rim + span * t, heightOf(gain(pass, pitch(t), frequency, resonance))];
@@ -51,16 +51,16 @@ interface Filter extends Source { hz: Ramp; q: Ramp; held: number[]; pass: Pass 
 
 type Row = {
   /** The sound to filter. */
-  sound: Sound | null;
+  sound: Sound | undefined;
   /** The pitch where the filter takes hold, in hertz. */
-  frequency: Hertz<0> | null;
+  frequency: Hertz<0>;
   /** How strongly the pitches around Frequency stand out. */
-  resonance: Range<0.1, 20> & Step<0.1> | null;
+  resonance: Range<0.1, 20> & Step<0.1>;
 };
 
 type Result = {
   /** The filtered sound. */
-  sound: Sound | null;
+  sound: Sound;
 };
 
 export default class SoundFilter {
@@ -73,45 +73,42 @@ export default class SoundFilter {
     </svg>`,
   };
   pass: "Low" | "High" | "Band" | "Notch" = "Low";
-  private filters: (Filter | undefined)[] = [];
+  private filter?: Filter;
   frequency: Hertz<0> = 1000;
   resonance: Range<0.1, 20> & Step<0.1> = 0.7;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ sound, frequency, resonance }: Row): Result | undefined {
     const { pass } = this;
-    this.filters.length = given.length;
-    return given.map(({ sound, frequency, resonance }, index) => {
-      const filter = this.filters[index];
-      const input = incoming(sound, filter);
-      if (!input || frequency === null || resonance === null) {
-        this.filters[index] = undefined;
-        return { sound: null };
+    const filter = this.filter;
+    const input = incoming(sound, filter);
+    if (!input) {
+      this.filter = undefined;
+      return;
+    }
+    if (!sound && !filter) return { sound: input.sound };
+    const { rate, samples: dry } = input.sound, last = filter?.rate === rate ? filter : undefined;
+    const { frames, wait } = glide(rate, period(), dry.length / 2, soundSpan(rate).live), samples = stereo(dry.length / 2);
+    const hz = ramp(last?.hz, clamp(frequency, 10, 0.49 * rate), frames, wait), q = ramp(last?.q, resonance, frames, wait);
+    const held = last?.held ?? [0, 0, 0, 0];
+    for (let i = 0; i < samples.length; i += 2) {
+      const kind = i < 2 * wait ? last?.pass ?? pass : pass;
+      const g = tan(PI * next(hz) / rate), k = 1 / max(0.05, next(q)), denominator = 1 + g * (g + k);
+      for (let side = 0; side < 2; side++) {
+        const x = dry[i + side], u = held[side], v = held[side + 2];
+        const band = (u + g * (x - v)) / denominator, low = v + g * band;
+        held[side] = settle(2 * band - u);
+        held[side + 2] = settle(2 * low - v);
+        samples[i + side] = kind === "Low" ? low : kind === "High" ? x - k * band - low : kind === "Band" ? k * band : x - k * band;
       }
-      if (!sound && !filter) return { sound: input.sound };
-      const { rate, samples: dry } = input.sound, last = filter?.rate === rate ? filter : undefined;
-      const { frames, wait } = glide(rate, period(), dry.length / 2, soundSpan(rate).live), samples = stereo(dry.length / 2);
-      const hz = ramp(last?.hz, clamp(frequency, 10, 0.49 * rate), frames, wait), q = ramp(last?.q, resonance, frames, wait);
-      const held = last?.held ?? [0, 0, 0, 0];
-      for (let i = 0; i < samples.length; i += 2) {
-        const kind = i < 2 * wait ? last?.pass ?? pass : pass;
-        const g = tan(PI * next(hz) / rate), k = 1 / max(0.05, next(q)), denominator = 1 + g * (g + k);
-        for (let side = 0; side < 2; side++) {
-          const x = dry[i + side], u = held[side], v = held[side + 2];
-          const band = (u + g * (x - v)) / denominator, low = v + g * band;
-          held[side] = settle(2 * band - u);
-          held[side + 2] = settle(2 * low - v);
-          samples[i + side] = kind === "Low" ? low : kind === "High" ? x - k * band - low : kind === "Band" ? k * band : x - k * band;
-        }
-      }
-      const done = input.ended && !held.some(Boolean);
-      this.filters[index] = done ? undefined : { ...input.source, hz, q, held, pass };
-      return { sound: { ...input.sound, samples } };
-    });
+    }
+    const done = input.ended && !held.some(Boolean);
+    this.filter = done ? undefined : { ...input.source, hz, q, held, pass };
+    return { sound: { ...input.sound, samples } };
   }
 
-  display({ sound, frequency, resonance }: Row) {
+  display({ sound, frequency, resonance }: Partial<Row>) {
     return plate(
-      scope(this.pass, frequency, resonance, sound !== null),
+      scope(this.pass, frequency, resonance, sound !== undefined),
       field("frequency", { step: 1 }), field("resonance"), field("pass", { label: "" }),
     );
   }

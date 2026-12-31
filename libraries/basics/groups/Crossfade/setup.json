@@ -24,55 +24,42 @@
       "name": "Crossfade",
       "inputs": { "Index": null, "Count": null, "Fade": null },
       "outputs": { "Weights": "fade.result" },
-      "ends": [[-480, 240], [3840, 120]],
+      "ends": [[-480, 220], [2130, 120]],
       "nodes": {
         "each": {
           "kind": "@gemma/basics#number-series",
-          "at": [0, 480],
+          "at": [480, 0],
           "values": { "count": 2 },
-          "inputs": { "count": "in.Count" }
+          "inputs": { "count": "in.Count", "to": "last.result" }
         },
-        "nth": {
-          "kind": "@gemma/basics#total",
-          "at": [480, 480],
-          "values": { "way": "Count" },
-          "inputs": { "list": "each.numbers" }
-        },
-        "places": {
-          "kind": "@gemma/math#math",
-          "at": [960, 480],
-          "values": { "op": "Subtract", "b": 1 },
-          "inputs": { "a": "nth.soFar" }
-        },
-        "gap": {
-          "kind": "@gemma/math#math",
-          "at": [1440, 0],
-          "values": { "op": "Subtract", "b": 0 },
-          "inputs": { "a": "places.result", "b": "in.Index" }
-        },
-        "whole": {
-          "kind": "@gemma/math#math",
-          "at": [1920, 0],
-          "values": { "op": "Ceil" },
-          "inputs": { "a": "gap.result" }
-        },
-        "away": {
-          "kind": "@gemma/math#math",
-          "at": [2400, 0],
-          "values": { "op": "Abs" },
-          "inputs": { "a": "whole.result" }
-        },
-        "chosen": {
-          "kind": "@gemma/math#compare",
-          "at": [2880, 0],
-          "values": { "op": "<", "b": 1 },
-          "inputs": { "a": "away.result" }
-        },
+        "whole": { "kind": "@gemma/math#math", "inputs": { "a": "in.Index" }, "values": { "op": "Floor", "a": 0 }, "at": [480, 520] },
         "fade": {
           "kind": "@gemma/motion#spring",
-          "at": [3360, 0],
+          "at": [1640, 0],
           "values": { "settle": 2, "bounce": 0 },
-          "inputs": { "value": "chosen.result", "settle": "in.Fade" }
+          "inputs": { "value": "targets.list", "settle": "in.Fade" }
+        },
+        "last": { "kind": "@gemma/math#math", "inputs": { "a": "in.Count" }, "values": { "op": "Subtract", "a": 2, "b": 1 }, "at": [0, 0] },
+        "targets": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "each.numbers" },
+          "slots": { "step": { "node": "choice", "inputs": { "item": "Item" }, "outputs": { "result": "Result" } } },
+          "at": [980, 0]
+        },
+        "choice": {
+          "name": "Selected picture",
+          "inputs": { "Item": null, "Selected": "whole.result" },
+          "outputs": { "Result": "level.selected" },
+          "nodes": {
+            "chosen": { "kind": "@gemma/math#equals", "inputs": { "a": "in.Item", "b": "in.Selected" }, "at": [0, 0] },
+            "level": {
+              "kind": "@gemma/signals#switch",
+              "inputs": { "index": "chosen.result" },
+              "values": { "case0": 0, "case1": 1 },
+              "at": [480, 0]
+            }
+          },
+          "ends": [[-480, 220], [960, 120]]
         }
       },
       "at": [0, 0]

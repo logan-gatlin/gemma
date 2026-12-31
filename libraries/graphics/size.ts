@@ -3,8 +3,8 @@ import { isPicture, most, widest } from "./pass.ts";
 
 const less: ((kind: string, said: string) => void) | undefined = Reflect.get(globalThis, Symbol.for("gemma.less"));
 export function pixels(size: Picture | Vector2): Vector2;
-export function pixels(size: Picture | Vector2 | null): Vector2 | null;
-export function pixels(size: Picture | Vector2 | null): Vector2 | null {
+export function pixels(size: Picture | Vector2 | null | undefined): Vector2 | null;
+export function pixels(size: Picture | Vector2 | null | undefined): Vector2 | null {
   if (!size) return null;
   if (isPicture(size)) return [size.width, size.height];
   const [width, height] = size.map(Math.round), side = widest(), share = side / Math.max(width, height);

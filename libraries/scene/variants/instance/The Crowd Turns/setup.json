@@ -13,20 +13,12 @@
     "blobs"
   ],
   "nodes": {
-    "instance": {
-      "kind": "instance",
-      "at": [0, 0],
-      "inputs": { "original": "model.objects", "places": "look-at.transforms" }
-    },
-    "model": { "kind": "model", "at": [-528, -396], "values": { "file": "files/figure.glb" } },
-    "look-at": {
-      "kind": "look-at",
-      "at": [-572, 308],
-      "inputs": { "places": "distribute.places", "target": "apply-transform.result" }
-    },
+    "instance": { "kind": "instance", "at": [0, 0], "inputs": {"original": "model.objects", "places": "facing.list"} },
+    "model": { "kind": "model", "at": [-630, -400], "values": {"file": "files/figure.glb"} },
+    "look-at": { "kind": "look-at", "inputs": {"target": "targets.list"} },
     "distribute": {
       "kind": "distribute",
-      "at": [-1408, -264],
+      "at": [-1460, -330],
       "values": {
         "plane": "Floor",
         "turn": "Upright",
@@ -35,30 +27,30 @@
         "spacing": [120, 120]
       }
     },
-    "apply-transform": {
-      "kind": "apply-transform",
-      "at": [-1144, 484],
-      "inputs": { "point": "find-blobs.blobs", "transform": "transform-3d.transform" }
-    },
-    "transform-3d": {
-      "kind": "transform-3d",
-      "at": [-1716, 836],
-      "values": { "position": [0, 0, 900], "scale": [4, 0, 1] }
-    },
-    "find-blobs": {
-      "kind": "@gemma/graphics#find-blobs",
-      "at": [-1672, 308],
-      "inputs": { "image": "shader.image" }
-    },
+    "apply-transform": { "kind": "apply-transform", "inputs": {"transform": "transform-3d.transform"} },
+    "transform-3d": { "kind": "transform-3d", "at": [-2030, 930], "values": {"position": [0, 0, 900], "scale": [4, 0, 1]} },
+    "find-blobs": { "kind": "@gemma/graphics#find-blobs", "at": [-1990, 300], "inputs": {"image": "shader.image"} },
     "shader": {
       "kind": "@gemma/graphics#shader",
-      "at": [-2332, 308],
+      "at": [-2630, 320],
       "inputs": { "time": "clock.elapsed" },
       "values": {
         "source": "name Wandering Light;\ninput time: f32, \"The time in seconds.\";\ninput wide: f32 = 60, 10 to 200 px, \"How wide the light is.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let middle = 0.38 * size * vec2f(sin(time), 0.4 * sin(1.7 * time));\n  let light = saturate(0.5 * wide - length(fromMiddle(at) - middle));\n  return vec4f(vec3f(light), 1);\n}\n",
         "size": [640, 360]
       }
     },
-    "clock": { "kind": "@gemma/motion#clock", "at": [-2772, 308] }
+    "clock": { "kind": "@gemma/motion#clock", "at": [-3110, 320] },
+    "facing": {
+      "kind": "@gemma/basics#map",
+      "at": [-680, 330],
+      "inputs": { "list": "distribute.places" },
+      "slots": { "step": {"node": "look-at", "inputs": {"item": "place"}, "outputs": {"result": "transform"}} }
+    },
+    "targets": {
+      "kind": "@gemma/basics#map",
+      "at": [-1350, 510],
+      "inputs": { "list": "find-blobs.blobs" },
+      "slots": { "step": {"node": "apply-transform", "inputs": {"item": "point"}, "outputs": {"result": "result"}} }
+    }
   }
 }

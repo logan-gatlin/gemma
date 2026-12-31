@@ -364,9 +364,21 @@ impl Live {
             if build.is_some() {
                 owner = Some(editor.worker.owner);
             }
-            let card = editor.card(id, Cut::Whole, cx);
+            let card = if self.stand.scale == editor.camera.scale() {
+                editor.card(id, Cut::Whole, cx)
+            } else {
+                editor.at_scale(self.stand.scale, |editor| editor.card(id, Cut::Whole, cx))
+            };
             let at = editor.seen_at(id).expect("a card");
-            let seat = editor.seat(editor.shown(id).expect("a card").bounds + at);
+            let seat = editor.seat(Bounds::new(
+                at,
+                editor
+                    .shown(id)
+                    .expect("a card")
+                    .bounds
+                    .size
+                    .map(|v| v * editor.card_scale(id)),
+            ));
             let places = targets::Places::default();
             if let Some(shown) = editor.canvas.cards.get_mut(id) {
                 shown.places = Some((seat, places.clone()));
@@ -1277,6 +1289,7 @@ impl Editor {
             if flying.as_ref() == Some(id) {
                 continue;
             }
+            let scale = scale * self.card_scale(id);
             let used = !used.is_empty() && used.contains(id);
             let (deck, moved) = match calm {
                 true => (None, None),
@@ -1295,7 +1308,7 @@ impl Editor {
             if calm && !used && !near && !mounts.fresh(spot) {
                 let due = aged.contains(id) || stale.contains_key(id);
                 let stand = Stand {
-                    room: card.extent.size,
+                    room: self.shown(id).expect("a card").bounds.size,
                     scale,
                     legend,
                     glide: 1.,
@@ -1578,9 +1591,19 @@ impl Editor {
         let plan = self.plan();
         let cards = plan.cards.iter();
         let cards = cards.map(|card| (card, &self.order[card.card]));
-        let casts = cards.filter(|(_, id)| self.floats(id) && !self.shifts.holds(id));
+        let casts = cards.filter(|(_, id)| self.afloat.contains_key(*id) && !self.shifts.holds(id));
         let casts = casts.map(|(card, id)| {
-            let shadows = instruments::lifted(scale, self.height_of(id));
+            let lift = self.height_of(id);
+            let nested = self.worker.snapshot.parents.contains_key(id);
+            let shadows = if nested || self.dock.is_some() || self.clamps.landing.is_some() {
+                let level = scale * lift * if nested { 1.55 } else { 1.1 };
+                [
+                    instruments::shadow(level, 3., 4., 0x0000009c),
+                    instruments::shadow(level, 9., 15., 0x00000070),
+                ]
+            } else {
+                instruments::lifted(scale, lift)
+            };
             (self.seat(card.extent), self.layouts[id].corner, shadows)
         });
         let casts: Vec<_> = casts.collect();

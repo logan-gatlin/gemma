@@ -3,16 +3,13 @@ import { ellipse } from "@gemma/graphics";
 import { field, plate } from "@gemma/ui";
 import { byte } from "../byte.ts";
 
-type Row = { total?: number | null; image?: Picture | null; map?: Picture | null };
+type Row = { total: number; image: Picture; map: Picture };
 
 export default class Proof {
   static meta = { name: "Proof" };
 
-  execute(given: readonly Row[]) {
-    return given.map(({ total, image, map }) => {
-      if (total && image && map && typeof ellipse === "function") write("proof.txt", String(byte(total)));
-      return {};
-    });
+  execute({ total, image, map }: Row) {
+    if (total && image && map && typeof ellipse === "function") write("proof.txt", String(byte(total)));
   }
 
   display() { return plate(field("total")); }

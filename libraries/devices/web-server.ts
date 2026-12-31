@@ -1,4 +1,4 @@
-import { all, read, warn, write, type Address, type Range, type Step } from "@gemma/core";
+import { read, warn, write, type Address, type Range, type Step } from "@gemma/core";
 import { choice, equalValues, networks, plural, soon } from "@gemma/core/internal.ts";
 import { canvas, field, plate, row } from "@gemma/ui";
 import { ports } from "./network.ts";
@@ -7,20 +7,19 @@ interface Reply { readonly id: number; readonly value: unknown }
 const width = 308, height = 106, slots = 12, line = 30;
 const simple = new URL("./message.html", import.meta.url).href;
 const loopback = "127.0.0.1";
-const reply = (item: unknown): item is Reply => !!item && typeof item === "object" && "id" in item && Number.isSafeInteger(item.id) && Number(item.id) > 0 && "value" in item;
 
 type Row<T> = {
   /** Send a value to everyone, including future visitors. */
-  broadcast?: T | null;
+  broadcast?: T;
   /** Send a list of { id, value } replies to individual visitors. */
-  replies?: readonly unknown[] | null;
+  replies?: readonly Reply[];
 };
 
 type Result = {
   /** Each connected visitor’s id and the last value they sent. */
-  visitors: readonly ({ id: number; value: unknown } | null)[] | null;
+  visitors: readonly Reply[];
   /** The local address to open in a browser or connect to QR Code. */
-  link: string | null;
+  link: string | undefined;
 };
 
 export default class WebServer<T = unknown> {
@@ -38,28 +37,27 @@ export default class WebServer<T = unknown> {
   folder: Address<"/"> = "";
   port: Range<1, 65535> & Step<1> = 8080;
   broadcast?: T;
-  replies?: readonly unknown[];
+  replies?: readonly Reply[];
   address = "";
   bank: Range<0> & Step<1> = 0;
   serving = "";
   ways: ReturnType<typeof networks> = [];
   private lit: Record<number, number> = {};
-  private sent: Map<number, Reply[]>[] = [];
+  private sent = new Map<number, Reply[]>();
 
-  execute(given: readonly Row<T>[]): Result[] {
+  execute({ broadcast, replies = [] }: Row<T>): Result {
     const { address, port } = this;
     const path = this.serve === "Page" ? this.page || simple : this.folder;
     const server = `server:${address ? address + ":" : ""}${port}` as const;
-    const serving = given.length && path ? `${server}?${path}` as const : "";
+    const serving = path ? `${server}?${path}` as const : "";
     if (this.serving !== serving) {
-      this.sent = [];
+      this.sent.clear();
       this.lit = {};
       this.serving = serving;
     }
-    this.sent.length = given.length;
-    const ways = this.ways = given.length ? networks(port) : [];
+    const ways = this.ways = networks(port);
     const shut = (address ? ways?.find(way => way.address === address) : ways?.[0])?.shut;
-    const door = serving ? read(serving) : null, link = door?.link ?? null;
+    const door = serving ? read(serving) : undefined, link = door?.link ?? undefined;
     const visitors = door?.visitors.map(({ id, value }) => ({ id, value })) ?? [];
     const lit: Record<number, number> = {}, now = performance.now();
     for (const { id, sent } of door?.visitors ?? []) {
@@ -68,22 +66,20 @@ export default class WebServer<T = unknown> {
     }
     this.lit = lit;
     if (Object.keys(lit).length) soon();
-    return given.map(({ broadcast, replies }, i) => {
-      let error = shut ? `The firewall holds back port ${port}` : null;
-      if (door && broadcast != null) write(server, broadcast);
-      const sent = Map.groupBy(replies?.every(reply) ? replies : [], item => item.id);
-      if (replies?.length && !sent.size) error = "Each reply needs a positive visitor id and a value";
-      if (door) for (const [id, list] of sent) {
-        if (!equalValues(this.sent[i]?.get(id), list)) for (const { value } of list) write(`${server}/${id}`, value);
-      }
-      this.sent[i] = sent;
-      if (error) warn(error);
-      return { visitors, link };
-    });
+    if (door && broadcast !== undefined) write(server, broadcast);
+    const valid = replies.every(({ id }) => Number.isSafeInteger(id) && id > 0);
+    const sent = Map.groupBy(valid ? replies : [], item => item.id);
+    if (!valid) warn("Each reply needs a positive visitor id and a value");
+    else if (shut) warn(`The firewall holds back port ${port}`);
+    if (door) for (const [id, list] of sent) {
+      if (!equalValues(this.sent.get(id), list)) for (const { value } of list) write(`${server}/${id}`, value);
+    }
+    this.sent = sent;
+    return { visitors, link };
   }
 
-  display() {
-    const { bank, serve, address: network } = this, view = all<WebServer<T>>(), { link, visitors } = view.outputs[view.index] ?? {};
+  display(_: Partial<Row<T>>, result?: Result) {
+    const { bank, serve, address: network } = this, { link, visitors } = result ?? {};
     const ways = this.ways ?? [];
     const options = new Map([["All networks", ""], ["This computer", loopback]]);
     for (const way of ways) options.set(ways.some(other => other !== way && other.name === way.name) ? way.address : way.name, way.address);

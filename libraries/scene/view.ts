@@ -1,5 +1,5 @@
 import type { Size, ValueOf, Vector2, Vector3 } from "@gemma/core";
-import { choice, memo, number, struct, vector, vectors } from "@gemma/core/internal.ts";
+import { choice, number, struct, vector, vectors } from "@gemma/core/internal.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 export type Camera = ValueOf<typeof cameraShape>;
@@ -50,8 +50,15 @@ function seenBy(camera: Camera) {
   if (fault) throw fault;
   return { eye, ...pose, ...lens === "Perspective" ? { angle, height: 2 * pose.distance * tangent(angle) } : { angle: 0, height }, frame, near, far, shift };
 }
-const known = memo(seenBy);
-export const viewOf = (camera: Camera): View => Object.isFrozen(camera) && Object.values(camera).every(Object.isFrozen) ? known(camera) : seenBy(camera);
+
+const known = new WeakMap<Camera, View>();
+export function viewOf(camera: Camera): View {
+  const found = known.get(camera);
+  if (found) return found;
+  const view = seenBy(camera);
+  if (Object.isFrozen(camera) && Object.values(camera).every(Object.isFrozen)) known.set(camera, view);
+  return view;
+}
 
 export function depthMatrix(camera: View, from: Vector3, near: number, far: number) {
   const { eye, right, up, forward, angle, frame, shift } = camera, scale = 2 * scaleAt(camera, 1), away = minus(from, eye);

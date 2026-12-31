@@ -10,14 +10,14 @@ const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, ga
 
 type Row<T> = {
   /** The list whose items are repeated. */
-  list: readonly (T | null)[] | null;
+  list: readonly T[];
   /** How many times each item appears. */
-  count: Range<0, 4294967295> & Step<1> | null;
+  count: Range<0, 4294967295> & Step<1>;
 };
 
 type Result<T> = {
   /** The list with every item repeated. */
-  repeated: readonly (T | null)[] | null;
+  repeated: readonly T[];
 };
 
 export default class Repeat<T> {
@@ -33,22 +33,18 @@ export default class Repeat<T> {
   };
   count: Range<0, 4294967295> & Step<1> = 2;
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    return given.map(({ list, count }) => {
-      if (list === null || count === null) return { repeated: null };
-      const copies = countOf(count);
-      if (copies === 1) return { repeated: list };
-      atMost(list.length * copies, maxItems, "items");
-      const repeated = new Array<T | null>(list.length * copies);
-      for (let i = 0; i < list.length; ++i)
-        repeated.fill(list[i], i * copies, (i + 1) * copies);
-      return { repeated };
-    });
+  execute({ list, count }: Row<T>): Result<T> {
+    const copies = countOf(count);
+    if (copies === 1) return { repeated: list };
+    atMost(list.length * copies, maxItems, "items");
+    const repeated = new Array<T>(list.length * copies);
+    for (let i = 0; i < list.length; ++i) repeated.fill(list[i], i * copies, (i + 1) * copies);
+    return { repeated };
   }
 
-  display({ list, count }: Row<T>) {
-    const error = list && count !== null && list.length * countOf(count) > maxItems;
-    const kind = itemOf(typeOf<Kind>("list")), preview = !plugged("list") && list === null;
+  display({ list, count }: Partial<Row<T>>) {
+    const error = list && count !== undefined && list.length * countOf(count) > maxItems;
+    const kind = itemOf(typeOf<Kind>("list")), preview = !plugged("list") && list === undefined;
     const values = preview ? example : list, opacity = preview ? 0.48 : 1;
     const panel = canvas(width, height, p => {
       p.rect(0, 0, width, error ? height : 2 * rows.list, "glass");
@@ -57,7 +53,7 @@ export default class Repeat<T> {
       p.rect(3, 53, slit, 33, { fill: ["#f3dfa6", "#e6cb84"], lift: 1 });
       p.rect(slit - 5, 47, 9, 46, { fill: "steel", radius: 2, lift: 1 });
       for (const y of [51, 89]) p.circle(slit - 0.5, y, 2.5, "screw");
-      if (!values?.length || count === null) return p.show(null, 0, 0, width, 40);
+      if (!values?.length || count === undefined) return p.show(null, 0, 0, width, 40);
       const copies = countOf(count), places = Math.max(1, copies), n = values.length;
       const fitted = (room - (n - 1) * apart - n * (places - 1) * gap) / (n * places);
       const widthOf = chipWidth(kind, values[0]), card = fitted < 18 ? widthOf : Math.min(widthOf, fitted);

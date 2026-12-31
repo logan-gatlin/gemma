@@ -14,10 +14,14 @@
       "outputs": {"Brightness": "mean.value"},
       "nodes": {
         "size": {"kind": "image-size", "inputs": {"image": "in.Picture"}},
-        "step": {"kind": "@gemma/math#math", "values": { "op": "Divide", "b": 32 }, "inputs": {"a": "size.size"}},
+        "step": {
+          "kind": "@gemma/math#linear-interpolate",
+          "inputs": { "toHigh": "size.size", "progress": "unit.value" }
+        },
         "grid": {"kind": "@gemma/scene#distribute", "values": { "layout": "Grid", "count": 32, "rows": 32 }, "inputs": {"spacing": "step.result"}},
         "read": {"kind": "@gemma/scene#color-from-picture", "inputs": {"image": "in.Picture", "places": "grid.places"}},
-        "mean": {"kind": "@gemma/basics#total", "values": {"way": "Mean"}, "inputs": {"list": "read.brightness"}}
+        "mean": {"kind": "@gemma/basics#total", "values": {"way": "Mean"}, "inputs": {"list": "read.brightness"}},
+        "unit": { "kind": "@gemma/basics#number", "values": {"value": 0.03125} }
       }
     },
     "view": {

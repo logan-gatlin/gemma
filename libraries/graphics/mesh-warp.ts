@@ -1,4 +1,4 @@
-import { all, gp, type Picture, type Pull, type Handler, type Size, type Vector2, type Vector3, type Pixels, type Range, type Step } from "@gemma/core";
+import { gp, type Picture, type Pull, type Handler, type Size, type Vector2, type Vector3, type Pixels, type Range, type Step } from "@gemma/core";
 import { loose, number, plugged, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { chosen as ringed, handle } from "./board.ts";
@@ -7,7 +7,7 @@ import { copies, edgeKinds, foreseeCopies, layered, scaled } from "./resample.ts
 import { shaded } from "./shading.ts";
 
 type Points = readonly Vector2[];
-type Held = readonly (Vector2 | Vector3 | { readonly position: Vector2 | Vector3 } | null)[];
+type Held = readonly (Vector2 | Vector3 | { readonly position: Vector2 | Vector3 })[];
 const { abs, ceil, floor, hypot, max, min } = Math, { minus } = vectors;
 const most = 32, across = 8;
 const countOf = (n: number) => max(2, min(most, floor(n) || 2));
@@ -76,12 +76,10 @@ const own = ({ width, height }: Size, [columns, rows]: Vector2): Points => Array
   [width * (i % columns / (columns - 1) - 0.5), height * (0.5 - floor(i / columns) / (rows - 1))]);
 
 function pointsOf(points: Held, size: Size, grid: Vector2): Points {
-  const home = own(size, grid);
-  if (!points.length) return home;
+  if (!points.length) return own(size, grid);
   const [columns, rows] = grid, count = columns * rows;
   if (points.length !== count) throw `A grid of ${columns} × ${rows} takes ${count} points, not ${points.length}`;
-  return points.map((point, i) => {
-    if (!point) return home[i];
+  return points.map(point => {
     const [x, y] = "position" in point ? point.position : point;
     return [x, y];
   });
@@ -147,14 +145,14 @@ const line = (count: number, steps: number, place: (at: number) => Vector2) => g
 
 type Row = {
   /** The picture to bend. */
-  image: Picture | null;
+  image: Picture;
   /** Where each point of the grid goes, row by row. */
-  points: readonly (readonly [Pixels, Pixels] | readonly [Pixels, Pixels, Pixels] | { position: readonly [Pixels, Pixels] | readonly [Pixels, Pixels, Pixels] } | null)[] | null;
+  points: readonly (readonly [Pixels, Pixels] | readonly [Pixels, Pixels, Pixels] | { position: readonly [Pixels, Pixels] | readonly [Pixels, Pixels, Pixels] })[];
 };
 
 type Result = {
   /** The bent picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class MeshWarp {
@@ -172,18 +170,14 @@ export default class MeshWarp {
   edges: "Clear" | "Held" | "Repeated" | "Mirrored" = "Clear";
   selected: Range<0> & Step<1> = 5;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ image, points }: Row): Result {
     const { edges } = this, grid = gridOf(this.grid);
     foreseeCopies(count => code(edges, count), { net });
-    return given.map(({ image, points }) => {
-      if (!image || !points) return { image: null };
-      const at = pointsOf(points, image, grid);
-      return { image: `${at}` === `${own(image, grid)}` ? image : warped(image, at, grid, edges) };
-    });
+    const at = pointsOf(points, image, grid);
+    return { image: `${at}` === `${own(image, grid)}` ? image : warped(image, at, grid, edges) };
   }
 
-  display({ image, points: given }: Row) {
-    const { outputs, index } = all<MeshWarp>(), result = outputs[index];
+  display({ image, points: given }: Partial<Row>, result?: Result) {
     const size = this.grid, grid = gridOf(size), [columns, rows] = grid, count = columns * rows, chosen = min(floor(this.selected), count - 1), locked = plugged("points");
     const points = image && given && (!given.length || given.length === count) ? pointsOf(given, image, grid) : null;
     const replace = (i: number, to: Vector2) => ((given?.length ? given : points) as Held | null)?.with(i, placed(given?.[i], to));

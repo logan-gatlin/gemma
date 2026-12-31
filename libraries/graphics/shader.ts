@@ -1,5 +1,5 @@
 import { internal, plugged, sentence } from "@gemma/core/internal.ts";
-import { all, type Picture, type Several, type Text } from "@gemma/core";
+import { type Picture, type Several, type Text } from "@gemma/core";
 import { field, plate, readout, screen } from "@gemma/ui";
 import { foresee } from "./foresee.ts";
 import { isPicture } from "./pass.ts";
@@ -14,18 +14,18 @@ fn draw(at: vec2f) -> vec4f {
 
 type Row = {
   /** The texture named image, or the first texture if none has that name. */
-  image?: Picture | null;
+  image?: Picture;
   /** Values for the remaining inputs, in declaration order. */
   parameters: Several<unknown>;
   /** The width and height of the new picture, in pixels, or a picture to take them from. */
-  size: Dimensions | Picture | null;
+  size: Dimensions | Picture;
 };
 
 type Result = {
   /** The texture that the code makes. */
-  image: Picture | null;
+  image: Picture;
   /** Additional pictures in the order of the output lines. */
-  extras: Several<Picture | null>;
+  extras: Several<Picture>;
 };
 
 export default class Shader {
@@ -53,29 +53,27 @@ export default class Shader {
   size: Dimensions = [1920, 1080];
   resize = false;
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ image, size, parameters }: Row): Result | undefined {
     const { source } = this, made = running(source, codeOf);
     foresee(() => [codeOf(made)]);
-    return rows.map(({ image, size, parameters }, index) => {
-      const result = withParameters(made, parameters, index, values => {
-        const given = { ...values, ...made.image && { [made.image.name]: image } };
-        const own = plugged("size") || this.resize || !made.textures.some(({ name }) => isPicture(given[name]));
-        return shaded(source, { ...given, size: own ? pixels(size) : undefined } as Uniforms);
-      });
-      return { image: result?.image ?? null, extras: made.outputs.map(({ name }) => result?.[name] ?? null) };
+    const result = withParameters(made, parameters, values => {
+      const given = { ...values, ...made.image && { [made.image.name]: image } };
+      const own = plugged("size") || this.resize || !made.textures.some(({ name }) => isPicture(given[name]));
+      return shaded(source, { ...given, size: own ? pixels(size) : undefined } as Uniforms);
     });
+    if (result) return { image: result.image, extras: made.outputs.map(({ name }) => result[name]) };
   }
 
-  display({ image, parameters }: Row) {
-    const { source, resize } = this, { outputs: results, index } = all<Shader>(), now = results[index];
+  display({ image, parameters }: Partial<Row>, result?: Result) {
+    const { source, resize } = this;
     const { inputs, outputs, textures, key } = program(source), [lead] = inputs, main = lead?.type === "texture" ? lead.name : undefined;
     const first = textures.length && (isPicture(image) || parameters?.some(isPicture));
-    const preview = screen(now?.image ?? null, { width: 266, height: 154 }).ports({ output: "image" });
+    const preview = screen(result?.image, { width: 266, height: 154 }).ports({ output: "image" });
     if (main) preview.ports({ input: key(lead), label: sentence(main) });
     const card = plate(
       preview,
       ...controls(inputs, main, key),
-      ...outputs.map(({ name }, i) => readout(extent(now?.extras[i]), { color: "cable" }).ports({ output: "extras" + i, label: sentence(name) })),
+      ...outputs.map(({ name }, i) => readout(extent(result?.extras[i]), { color: "cable" }).ports({ output: "extras" + i, label: sentence(name) })),
       textures.some(entry => plugged(key(entry))) && !plugged("size") && field("resize", { label: "", names: ["Image size", "Own size"] }).ports({ input: "size" }),
       (resize || !first || plugged("size")) && field("size"),
       field("source", sourceOptions),

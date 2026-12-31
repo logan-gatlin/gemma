@@ -1,4 +1,4 @@
-import { type Picture, type Size, type Vector2, all, type Pixels, type Range, type Step } from "@gemma/core";
+import { type Picture, type Size, type Vector2, type Pixels, type Range, type Step } from "@gemma/core";
 import { nodeError, plugged } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { own, sideOf, through, type Points } from "./quad.ts";
@@ -23,10 +23,10 @@ fn draw(at: vec2f) -> vec4f {
 const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
 const { hypot, max } = Math;
 
-function cornersOf(points: readonly (Vector2 | null)[], size: Size): Points {
+function cornersOf(points: readonly Vector2[], size: Size): Points {
   if (!points.length) return own(size);
   if (points.length < 4) throw `Corner Pin needs four corners, not ${points.length}`;
-  return own(size).map((home, i) => points[i] ?? home);
+  return points.slice(0, 4);
 }
 
 function pinned(image: Picture, points: Points) {
@@ -47,14 +47,14 @@ function pinned(image: Picture, points: Points) {
 
 type Row = {
   /** The picture to pull into place. */
-  image: Picture | null;
+  image: Picture;
   /** Where the four corners go, in pixels right of and above the middle. */
-  corners: readonly (readonly [Pixels, Pixels] | null)[] | null;
+  corners: readonly (readonly [Pixels, Pixels])[];
 };
 
 type Result = {
   /** The pulled picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class CornerPin {
@@ -71,18 +71,15 @@ export default class CornerPin {
   selected: Range<0, 3> & Step<1> = 0;
   corners: (readonly [Pixels, Pixels])[] = [];
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ image, corners }: Row): Result {
     foreseePass(() => [nothing]);
     foreseeCopies(code);
-    return rows.map(({ image, corners }) => {
-      if (!image || !corners) return { image: null };
-      const points = cornersOf(corners, image);
-      return { image: `${points}` === `${own(image)}` ? image : pinned(image, points) };
-    });
+    const points = cornersOf(corners, image);
+    return { image: `${points}` === `${own(image)}` ? image : pinned(image, points) };
   }
 
-  display({ image, corners }: Row) {
-    const { outputs, index } = all<CornerPin>(), result = outputs[index]?.image;
+  display({ image, corners }: Partial<Row>, made?: Result) {
+    const result = made?.image;
     const chosen = this.selected, locked = plugged("corners");
     const points = image && corners && (!corners.length || corners.length >= 4) ? cornersOf(corners, image) : null;
     const replace = (i: number, point: Vector2) => (corners?.length ? corners : points)?.with(i, point);

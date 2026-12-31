@@ -1,4 +1,4 @@
-import { delta, type Pull, type Sound, type Vector2, all, type Hertz } from "@gemma/core";
+import { delta, type Pull, type Sound, type Vector2, type Hertz } from "@gemma/core";
 import { past } from "@gemma/core/blocks.ts";
 import { controlDrag, clamp, plugged } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row } from "@gemma/ui";
@@ -46,11 +46,11 @@ function scope(band: Vector2 | null, shown: readonly number[]) {
   });
 }
 
-function gauge(level: number | null) {
+function gauge(level: number | undefined) {
   const { width, height, steps, room } = meter, step = room / steps;
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
-    if (level === null) return void p.show(null, 0, 0, width, height);
+    if (level === undefined) return void p.show(null, 0, 0, width, height);
     const on = round(level * steps);
     lamps(p, steps, i => i < on, i => `M${(12 + (i + 0.5) * step).toFixed(1)} 11v${height - 22}`, step - 2.4);
     p.show(level, room + 14, 0, width - room - 25, height, { unit: "%", align: "end", size: 16 });
@@ -59,16 +59,16 @@ function gauge(level: number | null) {
 
 type Row = {
   /** The sound to measure. */
-  sound: Sound | null;
+  sound: Sound;
   /** The lowest pitch that counts, in hertz. */
-  low: Hertz<0> | null;
+  low: Hertz<0>;
   /** The highest pitch that counts, in hertz. */
-  high: Hertz<0> | null;
+  high: Hertz<0>;
 };
 
 type Result = {
   /** How loud it is at this moment, from 0 to 1. */
-  level: number | null;
+  level: number;
 };
 
 export default class SoundLevel {
@@ -80,24 +80,19 @@ export default class SoundLevel {
       <path d="M3 15v-2.5M7 15V9M11 15V5.5M15 15V3"/>
     </svg>`,
   };
-  private heard: (Sound | undefined)[] = [];
+  private heard?: Sound;
   low: Hertz<0> = lowest;
   high: Hertz<0> = highest;
 
-  execute(given: readonly Row[]): Result[] {
-    this.heard.length = given.length;
-    return given.map(({ sound, low, high }, i) => {
-      if (sound) delta();
-      const heard = sound && past(this.heard[i], sound, 4096);
-      this.heard[i] = heard ?? undefined;
-      return { level: !heard || low === null || high === null ? null : levels(heard, [min(low, high), max(low, high)])[0] };
-    });
+  execute({ sound, low, high }: Row): Result {
+    delta();
+    this.heard = past(this.heard, sound, 4096);
+    return { level: levels(this.heard, [min(low, high), max(low, high)])[0] };
   }
 
-  display({ low, high }: Row) {
-    const { outputs, index } = all<SoundLevel>(), level = outputs[index]?.level ?? null;
-    const heard = this.heard[index], columns = heard && levels(heard, edges).map(level => round(level * (room.h - 2)));
+  display({ low, high }: Partial<Row>, result?: Result) {
+    const heard = this.heard, columns = result && heard && levels(heard, edges).map(level => round(level * (room.h - 2)));
     const limits = keys.map(key => field(key).width(rail).height(43));
-    return plate(gauge(level), row(column(...limits), scope(low === null || high === null ? null : [low, high], columns ?? [])));
+    return plate(gauge(result?.level), row(column(...limits), scope(low === undefined || high === undefined ? null : [low, high], columns ?? [])));
   }
 }

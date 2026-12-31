@@ -29,22 +29,22 @@ const INK: &str = "
             const { image: cut } = pass(`input image: texture;
                 input mask: texture;
                 fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * select(0, textureLoad(mask, vec2i(0), 0).a, i32(at.x) == 1); }`, { image, mask: front });
-            return [{ painted, image, cut }];
+            return { painted, image, cut };
         }
     };";
 const TRAIL: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default class {
-        static test = 'in before:texture; out image:texture';
-        execute([{ before }]) {
+        static test = 'in before?:texture; out image:texture';
+        execute({ before }) {
             const tick = Math.round(performance.now());
             const ink = { width: 1, height: 1, data: () => {
                 if (tick === 3) throw Error('out of ink');
                 return Uint8Array.of(255, 255, 255, 1);
             } };
-            return [pass(`input ink: texture;
+            return pass(`input ink: texture;
                 input before: texture;
-                fn draw(at: vec2f) -> vec4f { return textureLoad(ink, vec2i(0), 0) + textureLoad(before, vec2i(0), 0); }`, { ink, before })];
+                fn draw(at: vec2f) -> vec4f { return textureLoad(ink, vec2i(0), 0) + textureLoad(before, vec2i(0), 0); }`, { ink, before });
         }
     };";
 
@@ -85,7 +85,7 @@ async fn an_animation_paints_only_the_pictures_in_use() {
     let cards = ["n".to_owned()];
     for (tick, frames) in [(100, 1), (150, 2), (150, 2), (210, 3)] {
         play(&mut live, tick);
-        assert_eq!(live.results()["n"]["painted"][0], 2 * (frames - 1));
+        assert_eq!(live.results()["n"]["painted"], 2 * (frames - 1));
         let frame = live.prepare_preview(&cards, None, false)(&mut presenter).unwrap();
         for (id, display) in &frame.displays {
             assert_eq!(display["error"], Value::Null, "{id}");
@@ -112,7 +112,7 @@ async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over
         play(&mut live, tick);
         if tick == 3 {
             assert!(live.errors()["n"].contains("out of ink"));
-            assert_eq!(live.results()["n"]["image"][0], Value::Null);
+            assert!(!live.results()["n"].contains_key("image"));
             continue;
         }
         assert!(live.errors().is_empty(), "{tick}: {:?}", live.errors());

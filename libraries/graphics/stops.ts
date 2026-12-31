@@ -6,7 +6,7 @@ export type Stop = readonly [at: number, r: number, g: number, b: number, a: num
 type Held = Readonly<Record<string, number>>;
 const { abs, hypot, max } = Math;
 
-type Colors = readonly (Color | null | undefined)[];
+type Colors = readonly (Color | undefined)[];
 
 export const boundedColor = (color: Color): Color => color[3] < 0 || color[3] > 1 ? [color[0], color[1], color[2], clamp(color[3])] : color;
 export const opaque = ([r, g, b]: Color) => rgba(r, g, b);
@@ -21,9 +21,8 @@ export function places(stops: Held, names: readonly string[], { ends = false }: 
   return names.map((name, i) => reached = i && i < last || ends ? max(reached, stops[name] ?? i / last) : i ? 1 : 0);
 }
 
-export type Listed = readonly (number | null)[] | null | undefined;
+export type Listed = readonly number[] | undefined;
 export function ramp(values: Colors, names: readonly string[], handles: Held, listed: Listed, { ends, title }: { readonly ends?: boolean; readonly title?: string } = {}) {
-  if (listed === null) return null;
   if (listed && title) mustMatch(["Stops", title], listed, values);
   const known = names.flatMap((name, i) => {
     const color = values[i], at = listed ? listed[i] : 0;

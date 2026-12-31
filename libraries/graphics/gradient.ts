@@ -1,4 +1,4 @@
-import { all, gp, type Color, type Degrees, type Percent, type Picture, type Pixels, type Pull, type Several, type Vector2 } from "@gemma/core";
+import { gp, type Color, type Degrees, type Percent, type Picture, type Pixels, type Pull, type Several, type Vector2 } from "@gemma/core";
 import { controlDrag, internal, loose, plugged, rowKeys, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, readout } from "@gemma/ui";
 import { gripLook } from "./board.ts";
@@ -40,22 +40,22 @@ const turn = (angle: number) => angle - 2 * PI * round(angle / (2 * PI));
 
 type Row = {
   /** One color of the gradient. */
-  color: Several<Color | null, 2>;
+  color: Several<Color | undefined, 2>;
   /** Where each color lies from 0 to 1, instead of the handles. */
-  stops?: readonly (number | null)[] | null;
+  stops?: readonly number[];
   /** Where the middle lies, in pixels right of and above the middle of the picture. */
-  position: readonly [Pixels, Pixels] | null;
+  position: readonly [Pixels, Pixels];
   /** How far the gradient is turned, in degrees. */
-  rotation: Degrees | null;
+  rotation: Degrees;
   /** How large the gradient is, where 1 fills the picture. */
-  scale: Percent<0> | null;
+  scale: Percent<0>;
   /** The width and height of the new picture, in pixels, or a picture to take them from. */
-  size: Dimensions | Picture | null;
+  size: Dimensions | Picture;
 };
 
 type Result = {
   /** The picture of the gradient. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Gradient {
@@ -77,24 +77,21 @@ export default class Gradient {
   scale: Percent<0> = 1;
   size: Dimensions = [1920, 1080];
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ stops, color, size: wide, position, rotation: angle, scale: factor }: Row): Result | undefined {
     const { shape, handles } = this, names = rowKeys("color");
     foreseePass(() => [code(shape)]);
-    return given.map(({ stops, color, size: wide, position, rotation: angle, scale: factor }) => {
-      const shade = ramp(color, names, handles, shape === "Corners" ? undefined : stops, { title: "Color" }), size = pixels(wide);
-      if (!shade || !size) return { image: null };
-      const { colors } = shade, drawn = (inputs: Uniforms) => pass(code(shape), { ...inputs, size }) ?? { image: null };
-      if (shape === "Corners") return drawn(inked(corners.map((_, i) => colors[i % colors.length]), [0, 0, 0, 0]));
-      const rotation = shape === "Radial" ? 0 : angle, scale = shape === "Angular" ? 1 : factor;
-      if (!position || rotation === null || scale === null) return { image: null };
-      const way = wayOf(rotation);
-      return drawn({ ...inked(colors, shade.stops), position, way, long: max(1e-6, spanOf(size, shape, way) * scale) });
-    });
+    const shade = ramp(color, names, handles, shape === "Corners" ? undefined : stops, { title: "Color" }), size = pixels(wide);
+    if (!shade) return;
+    const { colors } = shade, drawn = (inputs: Uniforms) => pass(code(shape), { ...inputs, size });
+    if (shape === "Corners") return drawn(inked(corners.map((_, i) => colors[i % colors.length]), [0, 0, 0, 0]));
+    const rotation = shape === "Radial" ? 0 : angle, scale = shape === "Angular" ? 1 : factor;
+    const way = wayOf(rotation);
+    return drawn({ ...inked(colors, shade.stops), position, way, long: max(1e-6, spanOf(size, shape, way) * scale) });
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Gradient>(), image = outputs[index]?.image;
-    const { shape, handles } = this, { color, size: wide, position } = given;
+  display(given: Partial<Row>, result?: Result) {
+    const image = result?.image;
+    const { shape, handles } = this, { color = [], size: wide, position } = given;
     const size = pixels(wide), shade = ramp(color, rowKeys("color"), handles, shape === "Corners" ? undefined : given.stops);
     const radial = shape === "Radial", angular = shape === "Angular", plain = shape === "Corners";
     const rotation = radial ? 0 : given.rotation, scale = angular ? 1 : given.scale;

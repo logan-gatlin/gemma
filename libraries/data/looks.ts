@@ -1,4 +1,4 @@
-import { all, gp, type Kind, type Pull, type Table, type Step, type Range } from "@gemma/core";
+import { gp, type Kind, type Pull, type Table, type Step, type Range } from "@gemma/core";
 import { internal, cellEdit, clamp, isColor, isRecord, kindOf, kindsOf, memo, played, playPress, rises, take } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
 import { tintAt } from "./records.ts";
@@ -9,7 +9,7 @@ type Value = number | boolean | string | readonly number[];
 interface Look { readonly values: Table<Value>; readonly colors: readonly string[] }
 interface Slot extends Look { readonly id: Range<0> & Step<1>; readonly name: string }
 type Bank = readonly Slot[];
-type Memory = { chosen: number; select?: number | null; next?: boolean | null };
+type Memory = { chosen: number; select?: number; next?: boolean };
 
 function issue(values: unknown, shape?: Kind) {
   if (!isRecord(values) || !Object.keys(values).length) return "Connect a record";
@@ -79,16 +79,16 @@ function marks(p: Pen, live: Look, slots: Bank) {
 
 type Row<T> = {
   /** The live numbers, colors, vectors, switches and texts to store. */
-  record: T | null;
+  record: T;
   /** Change to a row number counted from 0 to recall it, or −1 for live. */
-  select?: Step<1> | null;
+  select?: Step<1>;
   /** Each time this turns on, recall the next matching look, starting over after the last. */
-  next?: boolean | null;
+  next?: boolean;
 };
 
 type Result<T> = {
   /** The chosen record, or the incoming record while live. */
-  look: T | null;
+  look: T;
 };
 
 export default class Looks<T extends Record<string, unknown>> {
@@ -105,53 +105,35 @@ export default class Looks<T extends Record<string, unknown>> {
   next = false;
   slots: Bank = [];
   landing: Step<1> = -1;
-  private memories: Memory[] = [];
-  known = new Map<string | number, Memory>();
+  private state: Memory = { chosen: -1 };
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    const ids = new Map<string | number, Memory>();
-    for (const { record } of given) {
-      const id = record && "id" in record ? record.id : null;
-      if (typeof id !== "number" && typeof id !== "string" || ids.has(id)) {
-        ids.clear();
-        break;
-      }
-      const before = this.known.size ? this.known.get(id) : this.memories[ids.size];
-      ids.set(id, before ?? { chosen: -1 });
-    }
-    this.known = ids;
-    if (ids.size) this.memories = [...ids.values()];
-    this.memories.length = given.length;
-    const { slots } = this, press = played();
-    return given.map((row, i) => {
-      const state = this.memories[i] ??= { chosen: -1 };
-      const { record, select } = row, live = capture(record, kindOf("look"));
-      const fits = (slot: Slot): slot is Slot & { values: T } => typeof live !== "string" && difference(slot, live) === undefined;
-      const advance = rises(row, state, "next");
-      let { chosen } = state;
-      if (press !== undefined) chosen = press;
-      else if (select != null && select !== state.select && (select === -1 || slots[select])) chosen = select === -1 ? -1 : slots[select].id;
-      else if (advance) {
-        const from = slots.findIndex(slot => slot.id === chosen);
-        for (let i = 1; i <= slots.length; i++) {
-          const slot = slots[(from + i) % slots.length];
-          if (fits(slot)) {
-            chosen = slot.id;
-            break;
-          }
+  execute(row: Row<T>): Result<T> | undefined {
+    const { slots, state } = this, press = played();
+    const { record, select } = row, live = capture(record, kindOf("look"));
+    const fits = (slot: Slot): slot is Slot & { values: T } => typeof live !== "string" && difference(slot, live) === undefined;
+    const advance = rises(row, state, "next");
+    let { chosen } = state;
+    if (press !== undefined) chosen = press;
+    else if (select != null && select !== state.select && (select === -1 || slots[select])) chosen = select === -1 ? -1 : slots[select].id;
+    else if (advance) {
+      const from = slots.findIndex(slot => slot.id === chosen);
+      for (let i = 1; i <= slots.length; i++) {
+        const slot = slots[(from + i) % slots.length];
+        if (fits(slot)) {
+          chosen = slot.id;
+          break;
         }
       }
-      const slot = slots.find(slot => slot.id === chosen);
-      const look = chosen === -1 ? typeof live === "string" ? null : record : slot && fits(slot) ? slot.values : null;
-      state.chosen = chosen;
-      state.select = select;
-      state.next = row.next;
-      return { look };
-    });
+    }
+    const slot = slots.find(slot => slot.id === chosen);
+    this.state = { chosen, select, next: row.next };
+    if (typeof live === "string") return;
+    if (chosen === -1) return { look: record };
+    if (slot && fits(slot)) return { look: slot.values };
   }
 
-  display({ record }: Row<T>) {
-    const { landing, slots } = this, chosen = this.memories[all().index]?.chosen ?? -1;
+  display({ record }: Partial<Row<T>>) {
+    const { landing, slots } = this, { chosen } = this.state;
     const live = capture(record, kindOf("look")), count = slots.length;
     const height = Math.max(144, head + (count + 1) * pitch), face = gp.div().relative().size(width, height);
     const missing = chosen !== -1 && !slots.some(slot => slot.id === chosen);

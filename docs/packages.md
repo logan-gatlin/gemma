@@ -76,8 +76,8 @@ Amount 0 preserves the original color and Amount 1 gives orange.
 ```ts drawn
 import type { Color, Percent } from "@gemma/core";
 
-type Row = { ink: Color | null; amount: Percent | null };
-type Result = { result: Color | null };
+type Row = { ink: Color; amount: Percent };
+type Result = { result: Color };
 
 export default class Warmer {
   static meta = {
@@ -87,13 +87,10 @@ export default class Warmer {
   };
   ink: Color = [1, 1, 1, 1];
   amount = 0.5;
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ ink, amount }) => {
-      if (ink === null || amount === null) return { result: null };
-      const [r, g, b, a] = ink;
-      const toward = (n: number, warm: number) => n + (warm - n) * amount;
-      return { result: [toward(r, 1), toward(g, 0.5), toward(b, 0), a] as const };
-    });
+  execute({ ink, amount }: Row): Result {
+    const [r, g, b, a] = ink;
+    const toward = (n: number, warm: number) => n + (warm - n) * amount;
+    return { result: [toward(r, 1), toward(g, 0.5), toward(b, 0), a] };
   }
 }
 ```

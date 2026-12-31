@@ -43,16 +43,6 @@
             "in4": "down.transform"
           }
         },
-        "turned": {
-          "kind": "parent",
-          "at": [1276, 0],
-          "inputs": { "parent": "middle.transform", "child": "ways.value" }
-        },
-        "cameras": {
-          "kind": "camera",
-          "at": [1804, 0],
-          "inputs": { "position": "turned.transform", "lens": "lens.lens" }
-        },
         "sharp": { "kind": "@gemma/basics#number", "at": [552, 1100], "values": { "value": 0.7 } },
         "share": {
           "kind": "@gemma/math#math",
@@ -60,58 +50,19 @@
           "inputs": { "a": "sharp.value", "b": "in.Size" },
           "values": { "op": "Multiply", "b": 2048 }
         },
-        "square": {
-          "kind": "@gemma/basics#vector",
-          "at": [1276, 968],
-          "inputs": { "in0": "share.result", "in1": "share.result" }
-        },
+        "square": { "kind": "@gemma/basics#vector", "at": [1280, 1050], "inputs": {"in0": "share.result", "in1": "share.result"} },
         "whole": {
           "kind": "@gemma/basics#vector",
           "at": [2904, 1804],
           "inputs": { "in0": "in.Size", "in1": "in.Size" },
           "values": { "in0": 2048, "in1": 2048 }
         },
-        "lens": {
-          "kind": "lens",
-          "at": [1276, 572],
-          "inputs": { "size": "square.value" },
-          "values": { "viewAngle": 92 }
-        },
-        "pictures": {
-          "kind": "render",
-          "at": [2332, 0],
-          "inputs": { "camera": "cameras.camera", "object0": "in.Object", "light0": "in.Light" }
-        },
-        "ahead-picture": {
-          "kind": "@gemma/basics#item",
-          "at": [2904, 0],
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 0 }
-        },
-        "left-picture": {
-          "kind": "@gemma/basics#item",
-          "at": [2904, 352],
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 1 }
-        },
-        "right-picture": {
-          "kind": "@gemma/basics#item",
-          "at": [2904, 704],
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 2 }
-        },
-        "up-picture": {
-          "kind": "@gemma/basics#item",
-          "at": [2904, 1056],
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 3 }
-        },
-        "down-picture": {
-          "kind": "@gemma/basics#item",
-          "at": [2904, 1408],
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 4 }
-        },
+        "lens": { "kind": "lens", "at": [1680, 1050], "inputs": {"size": "square.value"}, "values": {"viewAngle": 92} },
+        "ahead-picture": { "kind": "@gemma/basics#item", "at": [2904, 0], "inputs": {"list": "views.list"}, "values": {"index": 0} },
+        "left-picture": { "kind": "@gemma/basics#item", "at": [2904, 352], "inputs": {"list": "views.list"}, "values": {"index": 1} },
+        "right-picture": { "kind": "@gemma/basics#item", "at": [2904, 704], "inputs": {"list": "views.list"}, "values": {"index": 2} },
+        "up-picture": { "kind": "@gemma/basics#item", "at": [2904, 1056], "inputs": {"list": "views.list"}, "values": {"index": 3} },
+        "down-picture": { "kind": "@gemma/basics#item", "at": [2904, 1408], "inputs": {"list": "views.list"}, "values": {"index": 4} },
         "fisheye": {
           "kind": "@gemma/graphics#shader",
           "at": [3432, 352],
@@ -129,6 +80,23 @@
             "size": [2048, 2048],
             "resize": true
           }
+        },
+        "view": {
+          "name": "Render View",
+          "inputs": { "Item": null, "Parent": "middle.transform", "Lens": "lens.lens", "Object": "in.Object", "Light": "in.Light" },
+          "outputs": { "Result": "pictures.image" },
+          "ends": [[-480, 200], [1800, 200]],
+          "nodes": {
+            "turned": { "kind": "parent", "at": [0, 0], "inputs": {"parent": "in.Parent", "child": "in.Item"} },
+            "cameras": { "kind": "camera", "at": [600, 0], "inputs": {"position": "turned.transform", "lens": "in.Lens"} },
+            "pictures": { "kind": "render", "at": [1200, 0], "inputs": {"camera": "cameras.camera", "object0": "in.Object", "light0": "in.Light"} }
+          }
+        },
+        "views": {
+          "kind": "@gemma/basics#map",
+          "at": [2170, 300],
+          "inputs": { "list": "ways.value" },
+          "slots": { "step": {"node": "view", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
         }
       }
     }

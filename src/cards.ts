@@ -1,10 +1,10 @@
 import { keyboard, shades } from "../libraries/core/internal.ts";
 import { cost, gap, reach, type Pulled as Drag, type Reached, type Room } from "./aim.ts";
 import type { Color, Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/core/index.ts";
-import type { Act, Background, Body, Clock, Config, DisplayRows, Drawing, Entry, Everything, FaceRequest, Fail, Far, Gesture, Kinds, Line, Media, Plan, Results, Seen, Shared, Simulation, Source, State, Step, Steps, Toolkit, Values, Wants, Card } from "./types.ts";
+import type { Act, Background, Body, Clock, Config, Drawing, Entry, FaceRequest, Fail, Far, Gesture, Kinds, Line, Media, Plan, Results, Seen, Shared, Simulation, Source, State, Step, Steps, Toolkit, Values, Card } from "./types.ts";
 
 type Surroundings = Shared & Values & Kinds & Media & Steps & {
-  readonly radio: import("./types.ts").Radio; readonly groups: ReturnType<typeof import("./groups.ts").default>; readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
+  readonly radio: import("./types.ts").Radio; readonly groups: ReturnType<typeof import("./groups.ts").default>; readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined): Seen | undefined;
   tidy(sim: Simulation, state: State): void; faultOf(id: string): string | null | undefined; readWarnings(): boolean; works(step: Step | undefined, sample: Seen | undefined): boolean;
 }
 interface Shipped { readonly text?: string; readonly build?: (current: () => object) => Toolkit }
@@ -13,7 +13,7 @@ interface Viewport {
   readonly rate?: number; readonly peer?: number;
   readonly motion?: boolean; readonly windows?: Windows; readonly held?: string; readonly popup?: { readonly node: string; readonly key: string } | null; readonly faces?: Table<FaceRequest>;
 }
-interface Request { readonly view: Viewport; readonly checks?: readonly string[] | null; readonly channels: readonly string[]; readonly released: readonly number[]; readonly visible: readonly string[] | null; readonly later: readonly string[]; readonly again: readonly string[] | null; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly whole?: boolean }
+interface Request { readonly view: Viewport; readonly checks?: readonly string[] | null; readonly channels: readonly string[]; readonly released: readonly number[]; readonly visible: readonly string[] | null; readonly later: readonly string[]; readonly again: readonly string[] | null; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly fresh?: boolean; readonly whole?: boolean }
 interface Hand { readonly begin?: boolean; readonly gesture?: string; readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number; readonly binding?: string; path?: unknown; readonly data?: unknown; readonly rules?: { readonly words?: boolean }; [name: string]: unknown }
 interface Grab { readonly id: string; readonly config: Config; readonly start: Config; readonly from: object; readonly dx: number; readonly dy: number; readonly touched: Set<string> }
 interface Pulled { readonly id: string; readonly start: Config; readonly clock: Clock; readonly cache?: Seen; readonly sets: Gesture; readonly from: object; readonly grown: Record<string, string>; readonly base?: number; number?: number }
@@ -37,13 +37,13 @@ interface Sheet { readonly used: number[]; lives(number?: number): boolean; numb
 interface Told { readonly text: string; readonly used: readonly number[]; readonly looks: Table<Written>; readonly commands?: readonly Written[]; number?: number }
 interface Looks { readonly card?: Card; readonly surface?: Card; readonly lines?: readonly Line[] }
 interface Shown {
-  readonly live?: Step; readonly root?: Seen; readonly revision?: number; readonly picks?: readonly number[];
+  readonly live?: Step; readonly root?: Seen; readonly revision?: number;
   readonly step: Step; readonly cache?: Seen; readonly toolkit: Toolkit; readonly windows?: Windows; readonly pulled: boolean; readonly opened: string | null; readonly asked?: FaceRequest; readonly timeout: Step["displayTimeout"]; readonly text: string;
   readonly used: readonly number[]; readonly looks: Looks; readonly tracks: unknown; readonly views?: readonly unknown[]; readonly lines: Motion["lines"]; readonly until?: number; readonly moving: boolean;
 }
 interface Described {
   readonly code_error?: { readonly message: string; readonly place?: readonly number[] };
-  readonly card?: Card; readonly popup?: { readonly name: string; surface?: Card }; readonly error?: string | null; readonly busy?: boolean; readonly item?: Seen["item"]; readonly media_error?: string;
+  readonly card?: Card; readonly popup?: { readonly name: string; surface?: Card }; readonly error?: string | null; readonly busy?: boolean; readonly media_error?: string;
   readonly lines?: readonly Line[]; readonly driven?: Results; readonly limits?: Results; readonly counts?: readonly Table<number>[];
 }
 
@@ -53,7 +53,7 @@ export default (api: Surroundings) => {
     toolkit: shippedToolkit, toolkitText, lists, watch, probe, clocks, graph, enter,
     leave, Undrawn, isUnmade, each, retry, buffers, trace, troubleOf,
     reason, mapRecord, Print, settled, snapshot, sentence, resolveInputs, hand, limited, localValues, buildPlan, within, saidKind,
-    pictures, items, tidy, sameValue, faultOf, background, arriving, wireValue, works, seen, mold, models,
+    pictures, tidy, sameValue, faultOf, background, arriving, wireValue, works, seen, mold, models,
   } = api, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
   const { freezeTree } = lists;
   let toolkit: Toolkit & { locate(stack: string): string }, editorUi = false, motionFrame: Motion | undefined, cardNow: { at: string; count: number; refresh?: Drawing["refresh"]; readonly [fact: string]: unknown } | undefined, handNow: object | undefined, mediaErrors: Set<string> | undefined, cardError: (() => string | null) | undefined, cardWaits: typeof cardError;
@@ -125,7 +125,7 @@ export default (api: Surroundings) => {
     const error = failureOf(handle);
     if (error !== null) {
       const cache = watch.node?.cache;
-      pictures.find([cache?.inputs, cache?.value, cache?.all?.inputs, cache?.all?.outputs], part => {
+      pictures.find([cache?.inputs, cache?.value], part => {
         if (part === handle) mediaErrors!.add(error);
       });
     }
@@ -134,11 +134,10 @@ export default (api: Surroundings) => {
 
   const nodeError = () => cardError?.() ?? null, nodeWaits = () => cardWaits?.() ?? null;
   let lastFlow: readonly string[] | null = null;
-  const everything: Wants = { has: () => true, size: -1, *[Symbol.iterator]() {} };
 
   function memoryOf(step: Step, sample: Seen): Results {
     const report = background.job(step.id)?.report ?? sample.report;
-    const curve = sample.curve && (!step.spread.length || sample.curve.picks === items.picks);
+    const curve = sample.curve;
     return report || curve ? { ...report, ...curve && { curve: sample.curve } } : nothingHeld;
   }
   const nothingHeld: Results = Object.freeze({});
@@ -157,32 +156,19 @@ export default (api: Surroundings) => {
   function countsOf(step: Step, root?: Seen) {
     if (!root) return;
     const isList = ({ type, optional, union }: Kind): boolean => optional ? isList(optional) : union?.some(isList) ?? ["array", "points"].includes(type);
-    if (!step.listed) {
-      const listed = (key: string, kind: Kind, column: boolean, wire?: number) => {
-        const item = column && kind?.items || kind;
-        const list = item && isList(item) ? item.optional ?? item : undefined;
-        return column || list ? [{ key, wire, column, list }] : [];
-      };
-      step.listed = [
-        step.wires.flatMap(([key, from], wire) => {
-          const sender = graph.live.plan.get(from.node);
-          return listed(key, sender ? sender.outputs[from.port] : step.shapes[key], !!sender?.def.local, wire);
-        }),
-        Object.entries(step.outputs).flatMap(([key, kind]) => listed(key, kind, !!step.def.local)),
-      ];
-    }
+    step.listed ??= [step.shapes, step.outputs].map((ports, side) =>
+      Object.entries(ports).flatMap(([key, kind]) => {
+        const list = side === 0 && kind.type === "any" ? step.wants[key] : kind;
+        return isList(list) ? [{ key, list: list.optional ?? list }] : [];
+      }));
     let counts: Record<string, number>[] | undefined;
     for (const [side, ports] of step.listed.entries()) {
-      for (const { key, wire, column, list } of ports) {
-        let value = wire === undefined ? root.value?.[key] : (root.now ?? root.raw)?.[wire];
+      const values = side === 0 ? root.inputs : root.value;
+      for (const { key, list } of ports) {
+        if (side === 0 && !step.wired.has(key)) continue;
+        const value = values?.[key];
         if (!counted(value)) continue;
-        if (!column || value.length === 1) {
-          if (!list) continue;
-          if (column) value = lists.at(value, 0);
-          if (!counted(value)) continue;
-          const size = value.length;
-          if (list.union?.some(part => part.type === "vector" && (part.length === undefined || part.length === size)) && lists.asVector(value)) continue;
-        }
+        if (list.union?.some(part => part.type === "vector" && (part.length === undefined || part.length === value.length)) && lists.asVector(value)) continue;
         (counts ??= [Object.create(null), Object.create(null)])[side][key] = value.length;
       }
     }
@@ -190,7 +176,7 @@ export default (api: Surroundings) => {
   }
 
   function wantedIn(sample: Seen, facts: unknown) {
-    const wanted: (readonly [path: string, handle: Picture, room: Vector2, local: boolean])[] = [], rooms = new Map<Picture, Vector2>(), sides = [["inputs.", sample.inputs, sample.all?.inputs], ["outputs.", sample.value, sample.all?.outputs]] as const;
+    const wanted: (readonly [path: string, handle: Picture, room: Vector2, local: boolean])[] = [], rooms = new Map<Picture, Vector2>(), sides = [["inputs.", sample.inputs], ["outputs.", sample.value]] as const;
     const add = (path: string, room: Vector2, local = false) => {
       if (api.groups.away("")) room = [Math.min(room[0], 160), Math.min(room[1], 96)];
       const seen = new Set<Picture>();
@@ -205,8 +191,6 @@ export default (api: Surroundings) => {
     };
     for (const [side, ports] of sides) for (const port in ports)
       pictures.find(ports[port], add(side + port + " ", pictures.ROOM));
-    for (const [side, , every] of sides) for (const port in every)
-      pictures.find(every[port], add("all " + side + port + " ", pictures.roomFor(every[port].length)));
     let count = 0;
     pictures.find(facts, handle => { if (pictures.isPicture(handle) || models.has(handle)) count++; });
     pictures.find(facts, add("facts ", pictures.roomFor(count), true));
@@ -231,7 +215,7 @@ export default (api: Surroundings) => {
     const { samples, previews = samples, observed = previews } = graph.live.state;
     pictures.sweep();
     if (whole) each(visible, id => {
-      const step = graph.live.plan.get(id), sample = seen(step, observed.get(id), everything);
+      const step = graph.live.plan.get(id), sample = seen(step, observed.get(id));
       if (!step || !sample) return;
       const memory = memoryOf(step, sample);
       pictures.follow(id, wantedIn(sample, Object.values(memory)), true, () => {});
@@ -243,15 +227,15 @@ export default (api: Surroundings) => {
 
   function carried({ from, to, late }: NonNullable<Request["inspect"]>, samples: ReadonlyMap<string, Seen>) {
     const { plan, state } = graph.live, step = plan.get(to.node);
-    const value = late ? state.late.get(from.node)?.[from.port] ?? null : samples.get(from.node)?.value?.[from.port];
+    const value = late ? state.late.get(from.node)?.[from.port] : samples.get(from.node)?.value?.[from.port];
     const [given, taken] = [value, step ? arriving(step, to.port, value) : value].map(column =>
-      wireValue((Array.isArray(column) || lists.isPacked(column)) && column.length === 1 ? lists.at(column, 0) : column, plan.get(from.node)?.outputs[from.port]));
+      wireValue(column, plan.get(from.node)?.outputs[from.port]));
     return taken === given ? given : `${given} → ${taken}`;
   }
 
   const offered = new Map<number, Offered>(), pressed = new Map<string, number>();
   let latest = 0;
-  function previewSnapshot({view, checks, visible, again, later, inspect, channels, layout, picks, fresh, whole, released}: Request) {
+  function previewSnapshot({view, checks, visible, again, later, inspect, channels, layout, fresh, whole, released}: Request) {
     const { state, plan } = graph.live, source = state.observed ?? state.previews, samples = source ?? state.samples;
     for (const key of released) offered.delete(key);
     if (visible) audience = visible;
@@ -261,7 +245,6 @@ export default (api: Surroundings) => {
     const near = following?.near ?? new Set(audience), active = following?.active ?? new Map<string, Set<string>>();
     const faults: Record<string, string> = following?.faults ?? Object.create(null), blaming = following?.blaming ?? new Set<string>();
     const repaint = new Set(again), skipped = new Set(later), pending = state.changed = new Changes();
-    items.pick(picks);
     let steps: readonly Step[], now: readonly string[];
     if (following) {
       const selected = following.pending, visits: Step[] = [], ids: string[] = [];
@@ -278,7 +261,7 @@ export default (api: Surroundings) => {
       now = ids;
     } else {
       const ids = inspect ? [...audience, inspect.from.node] : audience;
-      steps = layout ? [] : checks ? [...new Set([...ids, ...checks])].map(id => plan.get(id)).filter(step => step !== undefined) : graph.live.demand(ids);
+      steps = layout ? [] : checks ? [...new Set([...ids, ...checks])].map(id => plan.get(id)).filter(step => step !== undefined) : graph.live.visible(ids);
       now = skipped.size ? audience.filter(id => !skipped.has(id)) : audience;
       drawPictures(now, whole);
     }
@@ -292,11 +275,10 @@ export default (api: Surroundings) => {
       const error = views ? complaintOf(step, sample, views) : sample?.error ?? faultOf(id);
       if (error) faults[id] = error;
       else delete faults[id];
-      if (error || step.spread.length || step.timeout || sample?.late || sample?.passing) pending.watch(id);
+      if (error || step.timeout || sample?.late || sample?.passing) pending.watch(id);
       const ports = active.get(id) ?? new Set<string>();
       for (const port in step.outputs) {
-        const column = value?.[port];
-        const open = Array.isArray(column) ? column.some(item => item != null) : lists.isPacked(column) ? column.length > 0 : column != null;
+        const open = value?.[port] !== undefined;
         if (ports.has(port) === open) continue;
         if (open) ports.add(port);
         else ports.delete(port);
@@ -444,7 +426,7 @@ export default (api: Surroundings) => {
     if (!screen) return;
     const { clock, sample } = face;
     const basis: Step = { ...(again ? step : face.step), layout: undefined, clockTick: undefined };
-    const { state } = graph.live, current = again && !api.groups.away(step.entry.owner) && api.groups.clock(step.entry.owner).tick === clock.tick ? seen(step, (state.observed ?? state.samples).get(step.id), everything) : undefined;
+    const { state } = graph.live, current = again && !api.groups.away(step.entry.owner) && api.groups.clock(step.entry.owner).tick === clock.tick ? seen(step, (state.observed ?? state.samples).get(step.id)) : undefined;
     const cache = sample && {
       ...sample, memory: current ? memoryOf(step, current) : face.memory,
       inputs: again ? localValues(sample.inputs ?? {}, step.locals, step.wired) : sample.inputs,
@@ -702,7 +684,7 @@ export default (api: Surroundings) => {
   function startDrawing(live: Step, view: Viewport) {
     const { state } = graph.live, { id } = live, old = shown.displays.get(id);
     const root = (state.observed ?? state.previews ?? state.samples).get(id);
-    const sample = seen(live, root, everything), views = pictures.shownIn(id);
+    const sample = seen(live, root), views = pictures.shownIn(id);
     const clock = api.groups.clock(live.entry.owner), memory = sample && memoryOf(live, sample);
     const cache: Seen | undefined = sample && {
       ...sample, memory, busy: works(live, sample), counts: countsOf(live, root),
@@ -713,7 +695,7 @@ export default (api: Surroundings) => {
     const step = { ...live }, pulled = id === held, opened = popup?.node === id ? popup.key : null, asked = faces?.[id];
     const frame: Motion = { now: clocks.wall(), moving: false, still: !view.motion, tracks: old?.tracks, views: old?.views && [...old.views], lines: old?.lines };
     const draw = () => drawing(step, cache, clock, frame, windows, pulled, opened, asked, (view.peer || 2 ** 40) + ++serial, old?.looks);
-    return { live, step, root, revision: live.def.local?.revision, picks: items.picks, cache, clock, frame, draw, iterator: draw(), running: false };
+    return { live, step, root, revision: live.def.local?.revision, cache, clock, frame, draw, iterator: draw(), running: false };
   }
 
   function drawOne(id: string, deadline?: number) {
@@ -782,7 +764,7 @@ export default (api: Surroundings) => {
       if (!old || !live || old.live !== live || pictures.failures.has(old.step) || old.moving || old.until !== undefined || old.timeout || old.toolkit !== toolkit) return true;
       const root = samples.get(id);
       return old.root !== root || old.revision !== live.def.local?.revision || !!root?.files || !!old.cache?.busy || pictures.rows.has(id) ||
-        old.picks !== items.picks || old.pulled !== (view.held === id) || old.opened !== (view.popup?.node === id ? view.popup.key : null) ||
+        old.pulled !== (view.held === id) || old.opened !== (view.popup?.node === id ? view.popup.key : null) ||
         !sameValue(old.asked, view.faces?.[id]) || !sameValue(view.windows, old.windows);
     });
     if (view.rate) {
@@ -840,7 +822,7 @@ export default (api: Surroundings) => {
       if (step.displayTimeout?.waiting) animate = waits = true;
       const sheet: Sheet = { lives, number, used: [] }, text = (editorUi || peer) && !whole ? writeDisplay(display, old?.looks, sheet, step.layout) : JSON.stringify(display);
       painted.push([id, {
-        live: finished.live, root: finished.root, revision: finished.revision, picks: finished.picks,
+        live: finished.live, root: finished.root, revision: finished.revision,
         step, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used: sheet.used, looks: { card: display.card, surface: display.popup?.surface, lines: display.lines },
         tracks: frame.tracks, views: frame.views, lines: frame.lines, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined,
@@ -926,20 +908,19 @@ export default (api: Surroundings) => {
     const facts: Results & Pick<Seen, "error" | "busy"> & { readonly keys: string[] } = {
       get keys() { return Object.keys(cache?.memory ?? {}); },
       lengths: local?.lengths,
-      busy, item: cache?.all?.at ?? cache?.item?.[0]?.[0] ?? 0, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.late, diagram: cache?.diagram,
-      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened, turns: cache?.item?.map(([, count]) => count),
+      busy, answered: cache?.answered, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.late, diagram: cache?.diagram,
+      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened,
     };
     const popup: Described["popup"] = opened === null ? undefined : { name: opened };
-    const input = (name: string) => cache?.inputs?.[name] ?? null;
-    const result = (name: string) => cache?.value?.[name] ?? null;
+    const input = (name: string) => cache?.inputs?.[name];
+    const result = (name: string) => cache?.value?.[name];
     const recall = (name: string) => api.atKey(cache?.memory, name);
-    const whole = (side: keyof Omit<Everything, "at">, name: string) => cache?.all?.[side][name] ?? (cache?.item ? [] : [side === "inputs" ? input(name) : result(name)]);
     const { displayTimeout } = step;
     if (displayTimeout) {
       displayTimeout.cache ??= cache;
       const before = displayTimeout.cache;
       displayTimeout.waiting = displayTimeout.resume || !!displayTimeout.tries || before !== cache &&
-        (!sameValue(before?.inputs, cache?.inputs) || !sameValue(before?.all?.inputs, cache?.all?.inputs));
+        !sameValue(before?.inputs, cache?.inputs);
       if (!displayTimeout.waiting || clocks.wall() < displayTimeout.until) {
         step.clockTick = undefined;
         return { popup, error: displayTimeout.error, busy: busy || undefined };
@@ -949,8 +930,7 @@ export default (api: Surroundings) => {
     motionFrame = frame;
     let faults = mediaErrors = step.layout?.mediaErrors ?? new Set<string>();
     let { clockTick } = step;
-    let rows: (() => DisplayRows) | undefined;
-    const resume = () => { enter(step, undefined, { clock, display: true, cache, rows: () => rows!() });
+    const resume = () => { enter(step, undefined, { clock, display: true, cache });
     clocks.enter(clock); };
     resume();
     try {
@@ -966,26 +946,20 @@ export default (api: Surroundings) => {
       } else if (!step.layout || step.layout.refresh || reset || step.layout.until !== undefined && frame && step.layout.until <= frame.now ||
           step.layout.reads.some(([key, value]) => !sameValue(cache?.inputs?.[key], value)) ||
           step.layout.results.some(([key, value]) => !sameValue(result(key), value)) ||
-          step.layout.recalls.some(([key, value]) => !sameValue(recall(key), value)) ||
-          step.layout.wholes.some(([side, key, value]) => !sameValue(whole(side, key), value))) {
-        const reads = new Map<string, unknown>(), results = new Map<string, unknown>(), recalls = new Map<string, unknown>(), wholes: (readonly [keyof Omit<Everything, "at">, string, unknown])[] = [];
+          step.layout.recalls.some(([key, value]) => !sameValue(recall(key), value))) {
+        const reads = new Map<string, unknown>(), results = new Map<string, unknown>(), recalls = new Map<string, unknown>();
         const met = new Map<unknown, readonly [key: string, output: boolean]>(), noted = <T>(value: T, key: string, output: boolean) => {
           if (value !== null && typeof value === "object") met.set(value, [key, output]);
           return value;
         };
         let controls = true;
         const extra: Record<string, Kind> = Object.create(null);
-        const outputKind = (key: string) => outputs[key]?.items ?? extra[key];
+        const outputKind = (key: string) => outputs[key] ?? extra[key];
         const one = (key: string, control = false) => {
           controls &&= control;
           const value = result(key);
           results.set(key, value);
           return noted(hand(outputKind(key), value), key, true);
-        };
-        const everyItem = (side: keyof Omit<Everything, "at">, key: string) => {
-          const value = whole(side, key);
-          wholes.push([side, key, value]);
-          return value;
         };
         const readInput = (key: string, control = false) => {
           controls &&= control;
@@ -1027,7 +1001,6 @@ export default (api: Surroundings) => {
         const context = Object.freeze({
           config: ports.present(config),
           get busy() { return told.busy = facts.busy; },
-          get item() { return told.item = facts.item; },
           get error() { return told.error = facts.error; },
           get windows() { return told.windows = facts.windows; },
           keep(view: unknown, fits: (view: unknown) => boolean) {
@@ -1053,12 +1026,12 @@ export default (api: Surroundings) => {
         const taken = (name: string, read: (name: string) => unknown) => {
           if (!Object.hasOwn(bundles, name)) return Object.hasOwn(shapes, name) ? read(name) : undefined;
           const members = bundles[name];
-          return Object.freeze(step.def.signature.inputs[name].optional ? members.map(read) : members.map(key => read(key) ?? null));
+          return Object.freeze(members.map(read));
         };
         const arrived = (name: string) => {
           const value = readInput(name);
           if (!cache?.inputs || local?.changed?.has(name) && !step.wired.has(name)) return step.fixed[name];
-          return cache.inputs[name] === undefined && step.slots[name].free ? undefined : value;
+          return value;
         };
         const held = (name: string) => {
           const value = recall(name);
@@ -1075,44 +1048,19 @@ export default (api: Surroundings) => {
           getOwnPropertyDescriptor: (_, name) => typeof name === "string" && names().includes(name) ? { configurable: true, enumerable: true, value: read(name) } : undefined,
         });
         const known = new Set(inputNames);
-        let batch: DisplayRows | undefined;
-        rows = () => {
-          if (batch) return batch;
-          const records = (side: "inputs" | "outputs", keys: string[]) => {
-            if (side === "outputs" && !cache?.value) return Object.freeze([]);
-            const columns = Object.fromEntries(keys.map(key => [key, everyItem(side, key) as readonly unknown[]]));
-            const count = keys.length ? columns[keys[0]].length : side === "inputs" ? 1 : 0;
-            const record = (i: number) => {
-              const read = (key: string) => {
-                if (side === "inputs" && local?.changed?.has(key) && !step.wired.has(key)) return step.fixed[key];
-                const column = columns[key], value = lists.isPacked(column) ? column.at(i) : column[i];
-                if (side === "outputs") return noted(hand(outputKind(key), value), key, true);
-                if (value === undefined && step.slots[key]?.free) return;
-                return noted(hand(step.wants[key], step.parts.has(key) ? items.mend(step, key, value ?? null) : value ?? null), key, false);
-              };
-              const row = Object.fromEntries((side === "inputs" ? inputNames : keys).map(key => [key, side === "inputs" ? taken(key, read) : read(key)]));
-              if (side === "outputs" && outlets) for (const [key, { members }] of Object.entries(outlets)) {
-                const length = local?.lengths?.[key] ?? members.length;
-                row[key] = Object.freeze(Array.from({ length }, (_, i) => row[key + i]));
-                for (let i = 0; i < Math.max(length, members.length); i++) delete row[key + i];
-              }
-              return Object.freeze(row);
-            };
-            if (count < 128) return Object.freeze(Array.from({ length: count }, (_, i) => record(i)));
-            const rows = new Array<Results>(count);
-            const index = (key: PropertyKey) => typeof key === "string" && Number.isInteger(+key) && String(+key) === key && +key >= 0 && +key < count;
-            return new Proxy(rows, {
-              get: (target, key) => index(key) ? target[Number(key)] ??= record(Number(key)) : Reflect.get(target, key),
-              has: (target, key) => index(key) || Reflect.has(target, key),
-              set: () => false, deleteProperty: () => false, defineProperty: () => false,
-            });
-          };
-          let inputs: readonly Results[] | undefined, results: readonly Results[] | undefined;
-          return batch = Object.freeze({
-            get inputs() { return inputs ??= records("inputs", Object.keys(shapes)); },
-            get outputs() { return results ??= records("outputs", outputNames); },
-            index: context.item as number,
-          });
+        const answer = () => {
+          told.answered = facts.answered;
+          if (!cache?.answered) return;
+          const result = Object.create(null);
+          const grouped = new Set<string>();
+          for (const [key, { members }] of Object.entries(outlets ?? {})) {
+            const length = local?.lengths?.[key] ?? members.length;
+            for (let i = 0; i < Math.max(length, members.length); i++) grouped.add(members[i] ?? key + i);
+            Object.defineProperty(result, key, { enumerable: true, get: () => Object.freeze(Array.from({ length }, (_, i) => one(members[i] ?? key + i))) });
+          }
+          for (const key of outputNames) if (!grouped.has(key))
+            Object.defineProperty(result, key, { enumerable: true, get: () => one(key) });
+          return Object.freeze(result);
         };
         let places = 0;
         const stamp = ticket ?? ++serial, hands = new Map<string, Gesture>(), wired = (key: string) => step.wired.has(key);
@@ -1122,6 +1070,7 @@ export default (api: Surroundings) => {
         const gone = asked?.gone?.filter(name => !Object.hasOwn(outputs, name)) ?? [];
         const canvases: Generator<void, void>[] = [], waiting: (() => boolean)[] = [];
         const current = cardNow = {
+          slots: step.entry.interface.slots,
           hidden, sizeOutputs: sizeOutputs && (() => sizeOutputs(ends)),
           connected(key: string, input: boolean) {
             if (input) return wired(real(key));
@@ -1142,7 +1091,7 @@ export default (api: Surroundings) => {
           value(name: string, output: boolean, control?: boolean) {
             if (output) return one(name, control);
             const key = real(name);
-            return wired(key) ? readInput(key, control) : fieldValue(step, key, config) ?? null;
+            return wired(key) ? readInput(key, control) : fieldValue(step, key, config);
           },
           kind: (name: string, output: boolean) => output ? extra[name] ?? saidKind(step, name, true) : saidKind(step, real(name), false),
           label: (name: string, output: boolean) => (output ? step.entry.interface.labels.outputs?.[name] : step.labels[real(name)]) ?? sentence(name),
@@ -1163,7 +1112,8 @@ export default (api: Surroundings) => {
         };
         const given = Object.create(null);
         for (const name of known) Object.defineProperty(given, name, { enumerable: true, get: () => taken(name, arrived) });
-        const face = local?.display ? local.display(Object.freeze(given)) : toolkit.standard();
+        step.drawChild = toolkit.slotBox;
+        const face = local?.display ? local.display(Object.freeze(given), answer()) : toolkit.standard();
         function* pause() {
           const read = clocks.leave(), error: typeof cardError = cardError, waits: typeof cardWaits = cardWaits;
           leave(null);
@@ -1215,7 +1165,7 @@ export default (api: Surroundings) => {
         }
         function accepts(binding: string, type: "string" | "number") {
           const value = config[binding];
-          if (value !== null) return type === "number" ? Number.isFinite(value) : typeof value === type;
+          if (value != null) return type === "number" ? Number.isFinite(value) : typeof value === type;
           const kind = step.slots[binding].kind;
           return (kind.union ?? [kind]).some(part => part.type === type || typeof part.literal === type);
         }
@@ -1245,7 +1195,7 @@ export default (api: Surroundings) => {
             } else if (type !== "hand" && type !== "open") {
               bind(binding);
               const value = config[binding];
-              if (type === "channel" && value !== null && typeof value !== "string") fail("surface", "expected a channel");
+              if (type === "channel" && value != null && typeof value !== "string") fail("surface", "expected a channel");
               if (["file", "folder", "target", "device", "learn", "window"].includes(type) && !accepts(binding, "string"))
                 fail("surface","expected a text field");
               const drag = type === "slide" || type === "scrub";
@@ -1270,17 +1220,10 @@ export default (api: Surroundings) => {
           element.children?.forEach(openEdits);
         };
         const { wish } = cardNow as { readonly wish?: { readonly port: string; make(): Card } };
-        const manyOf = (side: "inputs" | "outputs", key: string) => {
-          told.turns = facts.turns;
-          if (!cache?.item || side === "inputs" && !step.parts.has(key)) return;
-          const { node, port } = step.entry.sources[key] ?? {}, source = side === "inputs" ? graph.live.plan.get(node) : undefined, kind = source && saidKind(source, port, true);
-          const count = cache.item.reduce((count, [, own]) => count * own, 1), value = items.isShort(cache.item) ? everyItem(side, key) : Array<unknown>(count);
-          return { value, kind: kind?.type === "vector" && kind.length === count ? kind : { type: "array", items: saidKind(step, key, side === "outputs") } as Kind };
-        };
         const lines = editorUi && (step.doors.length || wish) ? apart(frame, () => step.doors.flatMap((port, i) => {
           const output = port.startsWith(">"), key = output ? port.slice(1) || outputNames[0] : port;
           if (!Object.hasOwn(output ? outputs : shapes, key)) return [];
-          const many = () => manyOf(output ? "outputs" : "inputs", key), line = output ? toolkit.showing(key, one(key), many) : toolkit.lineIn(made, ports.slot(key), many);
+          const line = output ? toolkit.showing(key, one(key)) : toolkit.lineIn(made, ports.slot(key));
           if (!line) return [];
           const { plain = false, ...surface } = line, copy = snapshot(ports.store(surface), "display", false, was?.lines?.[i]?.surface);
           openEdits(copy.root);
@@ -1299,9 +1242,9 @@ export default (api: Surroundings) => {
           const current = Array.isArray(value) && gap(value, config[key]) < 1e-12 ? config[key] : value;
           limits[key] = { type: kind.type, length: kind.length, optional: !!slot.kind.optional || undefined, min, max, unit, step: increment, color: color || undefined, current, channels, driven: channels?.some(wired) || undefined };
         }
-        const refresh = controls && !ports.shifted && !lines && !hands.size && !surface && !recalls.size && !wholes.length && !frame?.moving
+        const refresh = controls && !ports.shifted && !lines && !hands.size && !surface && !recalls.size && !frame?.moving
           ? cardNow.refresh : undefined;
-        step.layout = { serial: stamp, revision, limits, hands, card, surface, asked, lines, refresh, mediaErrors: faults, facts: told, moving: frame?.moving, until: frame?.until, reads: [...reads], results: [...results], recalls: [...recalls], wholes };
+        step.layout = { serial: stamp, revision, limits, hands, card, surface, asked, lines, refresh, mediaErrors: faults, facts: told, moving: frame?.moving, until: frame?.until, reads: [...reads], results: [...results], recalls: [...recalls] };
         if (step.past?.displayTimeout) step.past.displayTimeout.over = true;
       } else if (frame) frame.until = step.layout.until;
       const driven: Record<string, unknown> = Object.create(null);
@@ -1316,16 +1259,15 @@ export default (api: Surroundings) => {
       const { card, lines } = step.layout;
       const code_error = cache?.error && (cache.place || step.entry.interface.wgsl)
         ? { message: cache.error, place: cache.place } : undefined;
-      return { card, popup, lines, driven, code_error, limits: step.layout.limits, counts, item: cache?.item, media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };
+      return { card, popup, lines, driven, code_error, limits: step.layout.limits, counts, media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       const late = troubleOf(error).passing === "late";
       if (frame) frame.late = late;
-      const place = cache?.item?.[0];
-      const prefix = step.def.local && place && place[1] > 1 ? "Item " + (place[0] + 1) + ": " : "";
-      return { popup, item: cache?.item, error: late ? undefined : prefix + trace(error),
+      return { popup, error: late ? undefined : trace(error),
         media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };
     } finally {
       motionFrame = cardNow = mediaErrors = cardError = cardWaits = undefined;
+      step.drawChild = undefined;
       step.clockTick = clocks.leave() ? clock.tick : clockTick;
       leave(null);
     }

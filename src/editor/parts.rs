@@ -235,7 +235,7 @@ mod tests {
                 r#"import { field, plate } from "@gemma/ui";
             export default class {
                 static test = 'out value:number';
-                execute() { return [{ value: performance.now() >= 50 ? 1 : 0 }]; }
+                execute() { return { value: performance.now() >= 50 ? 1 : 0 }; }
                 display() { return plate(field(">value")); }
             }"#,
             )
@@ -320,7 +320,7 @@ mod tests {
         engine.fixture("meter", r#"import { field, knob, plate, row } from "@gemma/ui";
             export default class {
                 static test = 'out time:{"type":"number","unit":"s"} angle:number';
-                execute() { return [{ time: performance.now() / 1000 + 0.9, angle: performance.now() / 200 }]; }
+                execute() { return { time: performance.now() / 1000 + 0.9, angle: performance.now() / 200 }; }
                 display() { return plate(row(field("time"), knob("angle"))); }
             }"#).unwrap();
         let graph = serde_json::from_value(json!({"nodes":{"n":{"kind":"meter"}}})).unwrap();

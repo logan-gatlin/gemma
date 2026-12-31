@@ -1,4 +1,4 @@
-import { all, type Vector3, type Transform, type Range } from "@gemma/core";
+import type { Vector3, Transform, Range } from "@gemma/core";
 import { placed } from "./placing.ts";
 import { column, field, plate, row } from "@gemma/ui";
 import { stage } from "./stage.ts";
@@ -9,20 +9,20 @@ function stack(input: string, unit = "") {
 
 type Row = {
   /** Where it goes. */
-  position: Vector3 | null;
+  position: Vector3;
   /** How far it is turned around each axis, in degrees. */
-  rotation: Vector3 | null;
+  rotation: Vector3;
   /** How large it is on each axis, where 1 is unchanged. */
-  scale: number | Vector3 | null;
+  scale: number | Vector3;
   /** The point it turns and scales around. */
-  pivot: Vector3 | null;
+  pivot: Vector3;
 };
 
 type Result = {
   /** Position, rotation and scale together. */
-  transform: Transform<3> | null;
+  transform: Transform<3>;
   /** Where the pivot ends up. */
-  position: Vector3 | null;
+  position: Vector3;
 };
 
 export default class Transform3D {
@@ -41,14 +41,13 @@ export default class Transform3D {
   scale: number | Vector3 = [1, 1, 1];
   pivot: Vector3 = [0, 0, 0];
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(row => placed<Vector3>(row) ?? { transform: null, position: null });
+  execute(row: Row): Result {
+    return placed<Vector3>(row);
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Transform3D>();
+  display(given: Partial<Row>, result?: Result) {
     return plate(
-      row(column(stack("position"), stack("rotation", "°")), stage(given, outputs[index] ?? {}, this.square, square => { this.square = square; })),
+      row(column(stack("position"), stack("rotation", "°")), stage(given, result ?? {}, this.square, square => { this.square = square; })),
       field("scale", { step: 0.01 }), field("pivot", { step: 1 }), field(">position").ports({ output: "position" }),
     );
   }

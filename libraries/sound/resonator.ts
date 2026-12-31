@@ -18,11 +18,11 @@ const bronze = [
   { frequency: 4325, gain: 0.0015, decay: 0.32 },
 ];
 
-type Modes = readonly (Tone | null)[];
+type Modes = readonly Tone[];
 interface Bank extends Source { modes: Modes; pitch: number; ring: number; poles: Float64Array }
 const stride = 8;
 
-function same(a: Tone | null, b: Tone | null) {
+function same(a: Tone | undefined, b: Tone | undefined) {
   return a === b || a?.frequency === b?.frequency && a?.decay === b?.decay && a?.gain === b?.gain;
 }
 
@@ -103,8 +103,8 @@ function resonate(dry: Float32Array, wet: Float32Array, rate: number, modes: Mod
 const width = 296, height = 151, foot = height - 23, rim = 14, span = width - 2 * rim, reach = foot - 22;
 const precise = (n: number) => Number(n.toPrecision(5));
 
-function bars(modes: readonly (Tone | null)[], selected: number, scale: number, ring: number, select: (i: number) => void) {
-  const view = steady(viewOf(modes.reduce((n, mode) => max(n, (mode?.decay ?? 0) * ring), 0), 4));
+function bars(modes: Modes, selected: number, scale: number, ring: number, select: (i: number) => void) {
+  const view = steady(viewOf(modes.reduce((n, mode) => max(n, mode.decay * ring), 0), 4));
   const at = (x: number, y: number) => ({
     frequency: precise(max(1, pitch(clamp((x - rim) / span)) / scale)),
     decay: precise(clamp(view * clamp((foot - 9 - y) / reach) ** 2 / ring, 0.01, 60)),
@@ -122,7 +122,6 @@ function bars(modes: readonly (Tone | null)[], selected: number, scale: number, 
       p.show(view * fraction ** 2, rim - 5, y, undefined, undefined, { align: "start", size: 10, unit: "s", color: "quiet" });
     }
     modes.forEach((mode, i) => {
-      if (!mode) return;
       const x = rim + span * clamp(place(mode.frequency * scale)), y = foot - 9 - reach * sqrt(clamp(mode.decay * ring / view));
       const color = mode.gain < 0 ? "#88c9ff" : "#ffc875", w = 1 + min(5, 50 * sqrt(abs(mode.gain)));
       p.rect(x - w / 2, y, w, foot - y, { fill: color, radius: w / 2, opacity: mode.gain ? 1 : 0.25 });
@@ -134,7 +133,7 @@ function bars(modes: readonly (Tone | null)[], selected: number, scale: number, 
         return;
       }
       function shift({ dx, dy }: Pull) {
-        if (!mode || !dx && !dy) return modes;
+        if (!dx && !dy) return modes;
         const point = at(moved(x, dx, 1), moved(y, dy, 1));
         return modes.with(i, { frequency: dx ? point.frequency : mode.frequency, decay: dy ? point.decay : mode.decay, gain: mode.gain });
       }
@@ -147,18 +146,18 @@ function bars(modes: readonly (Tone | null)[], selected: number, scale: number, 
 
 type Row = {
   /** A tap or other sound to set the tones ringing. */
-  strike: Sound | null;
+  strike: Sound | undefined;
   /** Click to add, drag to tune and right-click to remove tones (Hz, signed gain, seconds to −60 dB). */
-  modes: readonly (Tone | null)[] | null;
+  modes: Modes;
   /** Multiply every frequency by this much. */
-  pitch: Range<0.01, 16> & Step<0.01> & Unit<"×"> | null;
+  pitch: Range<0.01, 16> & Step<0.01> & Unit<"×">;
   /** Multiply every decay time by this much. */
-  ring: Range<0.01, 16> & Step<0.01> & Unit<"×"> | null;
+  ring: Range<0.01, 16> & Step<0.01> & Unit<"×">;
 };
 
 type Result = {
   /** The ringing alone, without the original strike. */
-  sound: Sound | null;
+  sound: Sound;
 };
 
 export default class Resonator {
@@ -171,33 +170,30 @@ export default class Resonator {
     </svg>`,
   };
   selected: Range<0> & Step<1> = 0;
-  private banks: (Bank | undefined)[] = [];
-  modes: readonly (Tone)[] = bronze;
+  private bank?: Bank;
+  modes: Modes = bronze;
   pitch: Range<0.01, 16> & Step<0.01> & Unit<"×"> = 1;
   ring: Range<0.01, 16> & Step<0.01> & Unit<"×"> = 1;
 
-  execute(given: readonly Row[]): Result[] {
-    this.banks.length = given.length;
-    return given.map(({ strike, modes, pitch, ring }, index) => {
-      const bank = this.banks[index];
-      const input = incoming(strike, bank, "strike");
-      if (!input || pitch === null || ring === null || modes === null) {
-        this.banks[index] = undefined;
-        return { sound: null };
-      }
-      if (!strike && !bank) return { sound: input.sound };
-      const { rate, samples: dry } = input.sound, samples = stereo(dry.length / 2);
-      const state = resonate(dry, samples, rate, modes, pitch, ring, bank?.rate === rate ? bank : undefined);
-      const done = input.ended && !state.poles.some((v, i) => i % stride < 4 && v !== 0);
-      this.banks[index] = done ? undefined : { ...input.source, ...state };
-      return { sound: { ...input.sound, samples } };
-    });
+  execute({ strike, modes, pitch, ring }: Row): Result | undefined {
+    const bank = this.bank;
+    const input = incoming(strike, bank, "strike");
+    if (!input) {
+      this.bank = undefined;
+      return;
+    }
+    if (!strike && !bank) return { sound: input.sound };
+    const { rate, samples: dry } = input.sound, samples = stereo(dry.length / 2);
+    const state = resonate(dry, samples, rate, modes, pitch, ring, bank?.rate === rate ? bank : undefined);
+    const done = input.ended && !state.poles.some((v, i) => i % stride < 4 && v !== 0);
+    this.bank = done ? undefined : { ...input.source, ...state };
+    return { sound: { ...input.sound, samples } };
   }
 
-  display({ modes, pitch, ring }: Row) {
+  display({ modes, pitch, ring }: Partial<Row>) {
     const i = min(this.selected, (modes?.length ?? 0) - 1), mode = modes?.[i];
     const values = canvas(width, 31, p => {
-      if (!mode || !modes || pitch === null || ring === null) return p.show(null, 0, 0, width, 31);
+      if (!mode || !modes || pitch === undefined || ring === undefined) return p.show(null, 0, 0, width, 31);
       const wired = plugged("modes");
       p.show(precise(mode.frequency * pitch), 0, 0, 102, 31, wired ? { unit: "Hz", color: "cable" } : {
         id: "frequency", type: number({ unit: "Hz", min: pitch, step: 1 }),

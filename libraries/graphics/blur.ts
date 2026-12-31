@@ -1,4 +1,4 @@
-import { type Numbers, type Picture, type Table, type Vector2, all, type Names, type Pixels } from "@gemma/core";
+import { type Numbers, type Picture, type Table, type Vector2, type Names, type Pixels } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { foreseePass, pass } from "./shading.ts";
 import { ring } from "./ring.ts";
@@ -80,14 +80,14 @@ const sides = (radius: number | Vector2): Vector2 => typeof radius === "number" 
 
 type Row = {
   /** The picture to soften. */
-  image: Picture | null;
+  image: Picture;
   /** How far each pixel spreads, in pixels. */
-  radius: Pixels<0> | readonly [Pixels<0>, Pixels<0>] & Names<["Across","Up"]> | null;
+  radius: Pixels<0> | readonly [Pixels<0>, Pixels<0>] & Names<["Across","Up"]>;
 };
 
 type Result = {
   /** The softened picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Blur {
@@ -102,13 +102,13 @@ export default class Blur {
   };
   radius: Pixels<0> | readonly [Pixels<0>, Pixels<0>] & Names<["Across","Up"]> = 20;
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ image, radius }: Row): Result {
     foreseePass(() => [shrink, soften]);
-    return rows.map(({ image, radius }) => ({ image: image && radius !== null ? blur(image, sides(radius)) : null }));
+    return { image: blur(image, sides(radius)) };
   }
 
-  display({ radius }: Row) {
-    const { outputs, index } = all<Blur>(), image = outputs[index]?.image;
+  display({ radius }: Partial<Row>, result?: Result) {
+    const image = result?.image;
     return plate(ring(image, radius), field("radius", { step: 1 }));
   }
 }

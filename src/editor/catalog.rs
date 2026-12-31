@@ -286,12 +286,8 @@ impl NodeKind {
 
     fn empty_signature() -> NodeSignature {
         NodeSignature {
-            args: Default::default(),
-            fields: Default::default(),
-            inputs: Default::default(),
-            outputs: Default::default(),
-            variables: vec![],
             execute: Execution::Sync,
+            ..Default::default()
         }
     }
 
@@ -301,24 +297,10 @@ impl NodeKind {
         name: &str,
         mut signature: Arc<NodeSignature>,
     ) -> Result<Self, String> {
-        use serde_json::{Map, json};
         Arc::make_mut(&mut signature).execute = Execution::Sync;
-        let empty: Map<_, _> = signature
-            .outputs
-            .iter()
-            .map(|(key, port)| {
-                let value = if port.several.is_some() {
-                    json!([])
-                } else {
-                    json!(null)
-                };
-                (key.clone(), value)
-            })
-            .collect();
         let source = format!(
-            "export default class {{ static meta = {{ name: {} }}; execute(rows) {{ return rows.map(() => ({})); }} }}",
-            json!(name),
-            json!(empty),
+            "export default class {{ static meta = {{ name: {} }}; execute() {{}} }}",
+            serde_json::json!(name),
         );
         live.register_signed_at(key, &source, None, Some(&signature))
             .map_err(Self::diagnostic)?;
@@ -550,7 +532,7 @@ impl Catalog {
                         group.into(),
                         Declaration {
                             optional: true,
-                            several: Some(Several { min: 0 }),
+                            several: Some(Several { min: 0, id: None }),
                             ..Default::default()
                         },
                     );
@@ -1311,14 +1293,14 @@ mod tests {
         let number = json!({"kind":{"type":"number"}});
         let signature = serde_json::from_value(json!({
             "args": {}, "fields": {"flip":{"kind":{"type":"boolean"},"initialized":true}},
-            "variables": [], "execute":"sync", "inputs":{"feedback":number, "hidden":number},
+            "slots":{}, "variables": [], "execute":"sync", "inputs":{"feedback":number, "hidden":number},
             "outputs":{"a":number,"b":number}
         }))
         .unwrap();
         let source = r#"import { plate } from "@gemma/ui";
             export default class {
                 flip = false;
-                execute() { return [{a:1, b:2}]; }
+                execute() { return {a:1, b:2}; }
                 display() { return plate().hide("hidden").hide(this.flip ? "b" : "a"); }
             }"#;
         engine
@@ -1369,7 +1351,7 @@ mod tests {
     fn a_remembered_node_keeps_its_generic_ports() {
         let files = Paths::local().read().unwrap();
         let mut live = files.engine().unwrap();
-        let either = "export default class { static test = 'in value?:T; out value:T'; execute(rows) { return rows; } }";
+        let either = "export default class { static test = 'in value?:T; out value:T'; execute(row) { return row; } }";
         use crate::fixture::Fixture;
         live.fixture("either", either).unwrap();
         let page = Page::ask(&mut live, "either").unwrap();
@@ -1456,16 +1438,16 @@ mod tests {
             paths.root.join("nodes/other.ts"),
             r#"import { n } from "../helper.ts";
             export default class Other {
-                execute() { return [{ n }]; }
+                execute() { return { n }; }
             }"#,
         )
         .unwrap();
         let source = r#"import type { Row } from "../row.ts";
             export default class Own {
-                execute(rows: Row[]) { return rows.map(({ value }) => ({ first: value, status: "started" })); }
+                execute({ value }: Row) { return { first: value, status: "started" }; }
             }"#;
         fs::write(&file, source).unwrap();
-        fs::write(&dependency, "export type Row = { value: number | null };").unwrap();
+        fs::write(&dependency, "export type Row = { value?: number };").unwrap();
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         let initial = &catalog.entries["own"];
         assert!(
@@ -1487,14 +1469,14 @@ mod tests {
             doc.live.refresh(std::slice::from_ref(&id)).unwrap();
             doc.live.results()[&id]["status"].clone()
         };
-        assert_eq!(running(&mut doc), serde_json::json!(["started"]));
-        assert_eq!(reading(&mut doc), serde_json::json!([1]));
+        assert_eq!(running(&mut doc), serde_json::json!("started"));
+        assert_eq!(reading(&mut doc), serde_json::json!(1));
         fs::write(&dependency, "export type Row = { value: Missing };").unwrap();
         fs::write(&helper, "export const n: number = 2;").unwrap();
         let broken = paths.read_again(&catalog.sources).unwrap();
         assert!(broken.needs_restart(&catalog.sources));
         catalog.reload(&mut doc, broken).unwrap();
-        assert_eq!(reading(&mut doc), serde_json::json!([2]));
+        assert_eq!(reading(&mut doc), serde_json::json!(2));
         let rejected = &catalog.entries["own"];
         assert!(
             rejected
@@ -1505,8 +1487,8 @@ mod tests {
                 .contains("row.ts:1:")
         );
         assert!(rejected.interface.outputs.contains_key("first"));
-        assert_eq!(running(&mut doc), serde_json::json!(["started"]));
-        fs::write(&dependency, "export type Row = { value: string | null };").unwrap();
+        assert_eq!(running(&mut doc), serde_json::json!("started"));
+        fs::write(&dependency, "export type Row = { value?: string };").unwrap();
         let fixed = paths.read_again(&catalog.sources).unwrap();
         catalog.reload(&mut doc, fixed).unwrap();
         let entry = catalog
@@ -1526,7 +1508,7 @@ mod tests {
                     .replace("started", "repaired"),
             )
             .unwrap();
-        assert_eq!(running(&mut doc), serde_json::json!(["repaired"]));
+        assert_eq!(running(&mut doc), serde_json::json!("repaired"));
         assert_eq!(
             doc.live.interfaces()[&id].outputs["second"],
             gemma::Shape::String
@@ -1605,7 +1587,7 @@ mod tests {
     }
 
     #[test]
-    fn unused_failure_is_inert_then_publishes_null_until_repaired() {
+    fn unused_failure_is_inert_then_gives_no_value_until_repaired() {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
         let mut files = catalog.sources.clone();
@@ -1615,7 +1597,7 @@ mod tests {
             throw new Error("missing data");
             export default class {
                 static test = 'out foo:number bar:string';
-                execute() { return [{ foo: 8, bar: "wrong" }]; }
+                execute() { return { foo: 8, bar: "wrong" }; }
             }
         "#
             .into(),
@@ -1634,24 +1616,19 @@ mod tests {
         let id = doc.add(key).unwrap();
         let ids = [id.clone(), "mix-3".into()];
         doc.live.refresh(&ids).unwrap();
-        assert_eq!(doc.live.results()[&id].len(), 2);
-        assert!(
-            doc.live.results()[&id]
-                .values()
-                .all(|v| v == &serde_json::json!([null]))
-        );
-        assert_eq!(doc.live.results()["mix-3"]["mixed"][0][0], 0.6);
+        assert!(doc.live.results()[&id].is_empty());
+        assert_eq!(doc.live.results()["mix-3"]["mixed"][0], 0.6);
         files.sample(
             "broken".into(),
             r#"export default class {
             static test = 'out foo:number bar:string';
-            execute() { return [{ foo: 9, bar: "ok" }]; }
+            execute() { return { foo: 9, bar: "ok" }; }
         }"#
             .into(),
         );
         catalog.reload(&mut doc, files).unwrap();
         doc.live.refresh(&ids).unwrap();
-        assert_eq!(doc.live.results()[&id]["foo"], serde_json::json!([9]));
+        assert_eq!(doc.live.results()[&id]["foo"], serde_json::json!(9));
         assert!(catalog.entries[node_kind(&doc, &id)].rejected.is_none());
     }
 
@@ -1670,11 +1647,10 @@ mod tests {
             export default class {
                 static test = 'out places:points(position:vector3)';
                 execute() {
-                    return [{ places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }];
+                    return { places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } };
                 }
-                display() {
-                    const { outputs, index } = all();
-                    return gp.text(outputs[index]?.places?.position?.[0] ? words(31) : '');
+                display(_, result) {
+                    return gp.text(result?.places?.position?.[0] ? words(31) : '');
                 }
             }";
         let places = places.replace("ROOT", env!("GEMMA_TEST_ROOT"));
@@ -1714,7 +1690,7 @@ mod tests {
         for id in &ids {
             assert_eq!(
                 doc.live.results()[id]["color"],
-                serde_json::json!([[0, 1, 0, 1]])
+                serde_json::json!([0, 1, 0, 1])
             );
         }
         assert_eq!(node_kind(&doc, "color-1"), node_kind(&doc, "color-2"));
@@ -1728,8 +1704,8 @@ mod tests {
         catalog.reload(&mut doc, files).unwrap();
         assert_eq!(doc.graph.connections, links);
         doc.live.refresh(&ids).unwrap();
-        assert_eq!(doc.live.results()["color-1"]["color"][0][0], 1.);
-        assert_eq!(doc.live.results()["color-2"]["color"][0][1], 0.6);
+        assert_eq!(doc.live.results()["color-1"]["color"][0], 1.);
+        assert_eq!(doc.live.results()["color-2"]["color"][1], 0.6);
     }
 
     #[test]
@@ -1740,7 +1716,7 @@ mod tests {
         let mut files = catalog.sources.clone();
         files.sample(
             "a".into(),
-            "export default class { static test = 'args n:number; out x:number'; constructor(n = 2) { this.n = n; } execute() { return [{ x: this.n }]; } }"
+            "export default class { static test = 'args n:number; out x:number'; constructor(n = 2) { this.n = n; } execute() { return { x: this.n }; } }"
                 .into(),
         );
         files.sample(
@@ -1778,7 +1754,7 @@ mod tests {
         files.sample("color".into(), color.replace(r#""Color""#, r#""Updated""#));
         files.sample(
             "a".into(),
-            "export default class { static test = 'fields n:number; out x:string'; n = 2; execute() { return [{ x: String(this.n) }]; } }".into(),
+            "export default class { static test = 'fields n:number; out x:string'; n = 2; execute() { return { x: String(this.n) }; } }".into(),
         );
         files.sample(
             "b".into(),
@@ -1792,7 +1768,7 @@ mod tests {
         );
         assert_eq!(links, doc.graph.connections);
         doc.live.refresh(std::slice::from_ref(&a)).unwrap();
-        assert_eq!(doc.live.results()[&a]["x"], serde_json::json!(["2"]));
+        assert_eq!(doc.live.results()[&a]["x"], serde_json::json!("2"));
     }
 
     #[test]
@@ -1971,11 +1947,11 @@ mod tests {
         doc.live.refresh(&["mix-3".into(), third.clone()]).unwrap();
         assert_eq!(
             doc.live.results()["mix-3"]["mixed"],
-            serde_json::json!([[0, 1, 0, 1]])
+            serde_json::json!([0, 1, 0, 1])
         );
         assert_eq!(
             doc.live.results()[&third]["color"],
-            serde_json::json!([[0, 1, 0, 1]])
+            serde_json::json!([0, 1, 0, 1])
         );
 
         for bad in [
@@ -2131,6 +2107,6 @@ mod tests {
             )
             .unwrap();
         doc.live.refresh(std::slice::from_ref(&id)).unwrap();
-        assert_eq!(doc.live.results()[&id]["text"], serde_json::json!([value]));
+        assert_eq!(doc.live.results()[&id]["text"], serde_json::json!(value));
     }
 }

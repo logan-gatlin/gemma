@@ -34,7 +34,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     let source = "export default class {
             value = { contours: [] };
             static test = 'fields value:@graphics/shape.path; in value; out value:@graphics/shape.path';
-            execute(given) { return given; }
+            execute(row) { return row; }
         }";
     engine.fixture("path", source).unwrap();
     engine
@@ -63,7 +63,7 @@ impl Bench {
     fn make(&mut self, inputs: Value, config: Value) -> Solid {
         let graph = graph(self.kind, &inputs, config);
         let mut plan = self.engine.compile(&graph).unwrap();
-        let faces = plan.run().unwrap()["n"]["mesh"][0]["faces"].clone();
+        let faces = plan.run().unwrap()["n"]["mesh"]["faces"].clone();
         let mut column = |key| match plan.read_buffer("n", "mesh", Some(key)).unwrap() {
             MediaBuffer::F32(data) => data,
             other => panic!("{other:?}"),
@@ -154,7 +154,7 @@ async fn library(kind: &str, code: &str) -> Value {
         }};
         const run = (Subject, given) => {{
           const node = Object.assign(new Subject(), given);
-          return node.execute([node])[0];
+          return node.execute(node);
         }};
         const vector = (data, i) => [data[3 * i], data[3 * i + 1], data[3 * i + 2]];
         function columns({{ mesh }}) {{
@@ -178,12 +178,12 @@ async fn library(kind: &str, code: &str) -> Value {
         }};
         export default class {{
             static test = 'out result:unknown';
-            execute() {{ return [{{ result: (() => {{ {code} }})() }}]; }}
+            execute() {{ return {{ result: (() => {{ {code} }})() }}; }}
         }};"#
     );
     engine.fixture("probe", source).unwrap();
     let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"][0].clone()
+    engine.execute("probe", &none, &none).unwrap()["result"].clone()
 }
 
 #[tokio::test]
@@ -889,13 +889,7 @@ async fn a_tube_from_tiny_to_huge_keeps_its_shape() {
     keeps_its_shape_at_every_size("sweep", code, json!({"end":0.8})).await;
 }
 
-fn refuses(bench: &mut Bench, inputs: &Value, large: &[(Value, &str)], wrong: &[Value]) {
-    for missing in inputs.as_object().unwrap().keys() {
-        let mut inputs = inputs.clone();
-        inputs[missing] = Value::Null;
-        let result = bench.result(inputs, json!({})).unwrap();
-        assert!(result["mesh"][0].is_null(), "{missing}");
-    }
+fn refuses(bench: &mut Bench, large: &[(Value, &str)], wrong: &[Value]) {
     for (inputs, message) in large {
         let error = bench.result(inputs.clone(), json!({})).unwrap_err();
         assert!(error.contains(message), "{error}");
@@ -947,7 +941,7 @@ async fn a_path_without_an_area_leaves_an_empty_plate() {
 
     let faces = |bench: &mut Bench, depth: i32| {
         let inputs = json!({"path":square,"depth":depth});
-        bench.result(inputs, json!({})).unwrap()["mesh"][0]["faces"].clone()
+        bench.result(inputs, json!({})).unwrap()["mesh"]["faces"].clone()
     };
     assert_eq!(faces(&mut bench, -5), faces(&mut bench, 0));
     let far = path(&[corners(&[[0., 0.], [1e31, 0.], [0., 1e31]], true)]);
@@ -955,7 +949,6 @@ async fn a_path_without_an_area_leaves_an_empty_plate() {
     many.push(square["contours"][0].clone());
     refuses(
         &mut bench,
-        &json!({"path":square,"depth":10}),
         &[
             (json!({"path":open}), "The path is open"),
             (json!({"path":path(&many)}), "The path has too many parts"),
@@ -1018,7 +1011,7 @@ async fn a_path_without_a_length_leaves_an_empty_tube() {
 
     let faces = |bench: &mut Bench, start: i32, end: i32| {
         let inputs = json!({"path":wave,"profile":round,"start":start,"end":end});
-        bench.result(inputs, json!({})).unwrap()["mesh"][0]["faces"].clone()
+        bench.result(inputs, json!({})).unwrap()["mesh"]["faces"].clone()
     };
     assert_eq!(faces(&mut bench, -1, 7), faces(&mut bench, 0, 1));
     let far = path(&[corners(&[[0., 0.], [1e31, 0.], [0., 1e31]], true)]);
@@ -1028,7 +1021,6 @@ async fn a_path_without_a_length_leaves_an_empty_tube() {
     let stairs = path(&[corners(&steps, false)]);
     refuses(
         &mut bench,
-        &json!({"path":wave,"profile":round,"rotation":0,"start":0,"end":1}),
         &[
             (
                 json!({"path":stairs,"profile":round}),
@@ -1233,12 +1225,12 @@ async fn the_face_of_a_tube_draws_whatever_arrives() {
 const IDENTITY: [[i32; 3]; 4] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]];
 const PARTS: &str = "export default class {
     static test = 'in objects:unknown[]; out text:string';
-    execute(given) { return given.map(({ objects }) => ({ text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
+    execute({ objects }) { return { text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
         const read = key => geometry[key] ? [...geometry[key]] : null;
         const row = value => value?.map(n => Math.round(n * 1000) / 1000 + 0);
         return [name, row(read('position')), row(read('normal').slice(0, 3)), row(read('uv')), row(read('color')?.slice(0, 3)),
             row(material?.tint), [placement.x, placement.y, placement.z, placement.origin].map(row)];
-    })) })); }
+    })) }; }
 }";
 
 #[tokio::test]
@@ -1305,7 +1297,7 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
         }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
-        serde_json::from_str(results["parts"]["text"][0].as_str().unwrap()).unwrap()
+        serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
     };
     let first = json!([0, 0, 0, 100, 0, 0, 100, 100, 0]);
     let whole = json!([
@@ -1394,8 +1386,8 @@ async fn a_model_keeps_the_pictures_that_make_it_dull_shiny_and_bumpy() {
     let looks = "const seen = value => typeof value === 'number' ? Math.round(100 * value) : value && Array.from(value.data);
 export default class {
     static test = 'in objects:@scene/model.objects; out text:string';
-    execute(rows) { return rows.map(({ objects }) => ({ text: JSON.stringify(objects.map(({ geometry, material: { image, roughness, metal, normalMap } }) =>
-        [!!image, seen(roughness), seen(metal), seen(normalMap) ?? null, !!geometry.uv])) })); }
+    execute({ objects }) { return { text: JSON.stringify(objects.map(({ geometry, material: { image, roughness, metal, normalMap } }) =>
+        [!!image, seen(roughness), seen(metal), seen(normalMap) ?? null, !!geometry.uv])) }; }
 }";
     let mut engine = Engine::new().unwrap();
     engine
@@ -1410,7 +1402,7 @@ export default class {
         }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
-        serde_json::from_str(results["looks"]["text"][0].as_str().unwrap()).unwrap()
+        serde_json::from_str(results["looks"]["text"].as_str().unwrap()).unwrap()
     };
     let leaning = json!([128, 128, 255, 255, 209, 128, 226, 255]);
     assert_eq!(
@@ -1479,11 +1471,11 @@ async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
 export default class {{
     file = '';
     static test = 'fields file:string; in file; out objects:@scene/model.objects';
-    async execute([{{ file }}]) {{ return [{{ objects: (await readModel(file, signal())).objects }}]; }}
+    async execute({{ file }}) {{ return {{ objects: (await readModel(file, signal())).objects }}; }}
 }}"
     );
     engine.fixture("things", things).unwrap();
-    let time = "export default class { static test = 'out time:number'; execute() { return [{ time: 1.5 }]; } }";
+    let time = "export default class { static test = 'out time:number'; execute() { return { time: 1.5 }; } }";
     engine.fixture("time", time).unwrap();
     engine.fixture("parts", PARTS).unwrap();
     let mut parts = |looped: bool| -> Value {
@@ -1499,7 +1491,7 @@ export default class {{
         }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
-        serde_json::from_str(results["parts"]["text"][0].as_str().unwrap()).unwrap()
+        serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
     };
     let (flat, up, tint) = (
         json!([100, 0, 0, 200, 0, 0, 100, 100, 0]),
@@ -1594,7 +1586,7 @@ async fn a_scan_turns_and_resizes_the_ellipsoids_with_their_centers() {
         );
         let mut plan = engine.compile(&graph).unwrap();
         let out = plan.run().unwrap();
-        let places = &out["scan"]["places"][0];
+        let places = &out["scan"]["places"];
         if name == "scan.ply" {
             let bright = places[0]["color"][0].as_f64().unwrap();
             assert!((bright - 1.628379167).abs() < 1e-6);
@@ -1663,7 +1655,7 @@ async fn packed_splats_use_the_bounds_of_their_own_chunk() {
         crate::common::graph(json!({"scan": {"kind": "point-cloud","values":{"file":path}}}));
     let mut plan = engine.compile(&graph).unwrap();
     let out = plan.run().unwrap();
-    let places = &out["scan"]["places"][0];
+    let places = &out["scan"]["places"];
     assert_eq!(places[0]["position"][0].as_f64(), Some(-500.));
     let last = &places[256];
     assert_eq!(last["position"][0].as_f64(), Some(500.));
@@ -1718,10 +1710,10 @@ async fn a_point_cloud_is_the_same_whatever_the_file_is_written_in() {
 
     let seen = "export default class {
     static test = 'in places:points(position:vector3,color?:vector4,opacity?:number); out text:string';
-    execute([{ places }]) {
-        if (!places) return [{ text: null }];
+    execute({ places }) {
+        if (!places) return { text: null };
         const row = value => value ? Array.from(value).flat().map(n => Math.round(n * 1000) / 1000 + 0) : null;
-        return [{ text: JSON.stringify([row(places.position), row(places.color), row(places.opacity)]) }];
+        return { text: JSON.stringify([row(places.position), row(places.color), row(places.opacity)]) };
     }
 }";
     let mut engine = Engine::new().unwrap();
@@ -1739,7 +1731,7 @@ async fn a_point_cloud_is_the_same_whatever_the_file_is_written_in() {
         if let Some((_, warning)) = plan.warned().into_iter().next() {
             return Err(warning);
         }
-        Ok(serde_json::from_str(results["seen"]["text"][0].as_str().unwrap()).unwrap())
+        Ok(serde_json::from_str(results["seen"]["text"].as_str().unwrap()).unwrap())
     };
     let risen = json!([
         -500, -125, 250, 500, -125, 250, -500, -125, -250, -500, 125, 250

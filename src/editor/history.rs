@@ -72,7 +72,7 @@ pub struct Parts {
 }
 
 fn shaped(old: &Node, new: &Node) -> bool {
-    old.name == new.name && old.open == new.open
+    old.name == new.name && old.open == new.open && old.slots == new.slots && old.racks == new.racks
 }
 
 impl PartialEq for Parts {

@@ -36,7 +36,7 @@ function trail(kind: Shape, long: number) {
   return points;
 }
 
-function scope(wave: Shape, hz: number | null | undefined) {
+function scope(wave: Shape, hz: number | undefined) {
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
     if (wave !== "Noise" && hz == null) return void p.show(null, 0, 0, width, height);
@@ -65,12 +65,12 @@ interface Oscillator { wave: Shape; phase?: number; pitch?: Ramp; birth?: number
 
 type Row = {
   /** How high the tone is, in hertz. */
-  frequency: Hertz | null;
+  frequency: Hertz;
 };
 
 type Result = {
   /** The tone. */
-  sound: Sound | null;
+  sound: Sound;
 };
 
 export default class Tone {
@@ -83,50 +83,43 @@ export default class Tone {
     </svg>`,
   };
   wave: Shape = "Sine";
-  private oscillators: (Oscillator | undefined)[] = [];
+  private oscillator?: Oscillator;
 
   frequency: Hertz = 440;
 
-  execute(given: readonly Row[]): Result[] {
+  execute(row: Row): Result {
     const { wave } = this;
-    this.oscillators.length = given.length;
-    return given.map((row, index) => {
-      const frequency = wave === "Noise" ? undefined : row.frequency;
-      if (frequency === null) {
-        this.oscillators[index] = undefined;
-        return { sound: null };
+    const frequency = wave === "Noise" ? undefined : row.frequency;
+    const previous = this.oscillator;
+    const { count, live } = soundSpan(standard), { frames, wait } = glide(standard, period(), count, live);
+    const samples = stereo(count), pitch = ramp(previous?.pitch, frequency ?? 0, frames, wait);
+    let { phase = 0, birth = 0, seed = 0 } = previous ?? {};
+    if (wave === "Noise" && !seed) {
+      const id = nodeId();
+      seed = 0x811c9dc5;
+      for (let i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 0x01000193);
+      seed = Math.imul(seed, 0x9e3779b9) || 1;
+    }
+    for (let i = 0; i < samples.length; i += 2) {
+      let value;
+      const kind = i < 2 * wait ? previous?.wave ?? wave : wave, step = max(0, next(pitch)) / standard;
+      if (kind === "Noise") {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        value = seed / 2147483648;
+      } else {
+        value = sample(kind, phase, step);
+        phase = (phase + step) % 1;
       }
-      const previous = this.oscillators[index];
-      const { count, live } = soundSpan(standard), { frames, wait } = glide(standard, period(), count, live);
-      const samples = stereo(count), pitch = ramp(previous?.pitch, frequency ?? 0, frames, wait);
-      let { phase = 0, birth = 0, seed = 0 } = previous ?? {};
-      if (wave === "Noise" && !seed) {
-        const id = nodeId();
-        seed = 0x811c9dc5;
-        for (let i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 0x01000193);
-        seed = Math.imul(seed ^ index, 0x9e3779b9) || 1;
-      }
-      for (let i = 0; i < samples.length; i += 2) {
-        let value;
-        const kind = i < 2 * wait ? previous?.wave ?? wave : wave, step = max(0, next(pitch)) / standard;
-        if (kind === "Noise") {
-          seed ^= seed << 13;
-          seed ^= seed >>> 17;
-          seed ^= seed << 5;
-          value = seed / 2147483648;
-        } else {
-          value = sample(kind, phase, step);
-          phase = (phase + step) % 1;
-        }
-        birth = min(240, birth + 1);
-        samples[i] = samples[i + 1] = value * birth / 960;
-      }
-      this.oscillators[index] = { wave, phase, birth, pitch, seed };
-      return { sound: { samples, rate: standard } };
-    });
+      birth = min(240, birth + 1);
+      samples[i] = samples[i + 1] = value * birth / 960;
+    }
+    this.oscillator = { wave, phase, birth, pitch, seed };
+    return { sound: { samples, rate: standard } };
   }
 
-  display(row: Row) {
+  display(row: Partial<Row>) {
     const { wave } = this, frequency = wave === "Noise" ? undefined : row.frequency;
     const pitch = frequency != null && frequency >= 1 ? noteOf(frequency) : null;
     const keys = piano(width, pitch === null ? [] : [pitch]);

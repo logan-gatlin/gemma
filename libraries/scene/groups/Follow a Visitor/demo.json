@@ -333,10 +333,14 @@
         "material": "bulb-look.material"
       }
     },
+    "light-position": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "follow.Position" }
+    },
     "bulb-place": {
       "kind": "pose",
       "inputs": {
-        "items": "follow.Position"
+        "items": "light-position.value"
       },
       "values": {
         "move": [
@@ -449,10 +453,14 @@
         "file": "libraries/scene/variants/instance/The Crowd Turns/files/figure.glb"
       }
     },
+    "visitor-position": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "where.result" }
+    },
     "big": {
       "kind": "pose",
       "inputs": {
-        "items": "where.result"
+        "items": "visitor-position.value"
       },
       "values": {
         "scale": [

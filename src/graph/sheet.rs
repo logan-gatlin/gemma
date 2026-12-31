@@ -163,6 +163,10 @@ struct Page {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, remote = "Self", expecting = "an object")]
 pub struct Item {
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub slots: super::Slots,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub racks: BTreeMap<String, super::slots::Rack>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
@@ -195,8 +199,6 @@ pub struct Item {
         serialize_with = "whole"
     )]
     pub after: Option<f64>,
-    #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
-    pub item: Option<usize>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(
@@ -428,7 +430,6 @@ impl States {
             kind: Some(state.kind.clone().unwrap_or_else(|| kind.to_owned())),
             nodes: None,
             after: None,
-            item: None,
             error: None,
             ..state.clone()
         };
@@ -461,7 +462,12 @@ impl Item {
         let named = cables.filter_map(|cable| cable.trim_start_matches(LATE).split_once('.'));
         let inside = self.nodes.iter().flat_map(|nodes| nodes.0.values());
         let inside = inside.flat_map(Self::sources);
-        named.map(|(id, _)| id.to_owned()).chain(inside).collect()
+        let children = self.slots.values().flat_map(super::Slot::items);
+        named
+            .map(|(id, _)| id.to_owned())
+            .chain(children.map(|item| item.node.clone()))
+            .chain(inside)
+            .collect()
     }
 }
 
@@ -531,9 +537,10 @@ impl Opening {
             }
             for (word, stray) in [
                 ("after", item.after.is_some()),
-                ("item", item.item.is_some()),
                 ("error", item.error.is_some()),
                 ("kind", grouped && item.kind.is_some()),
+                ("slots", grouped && !item.slots.is_empty()),
+                ("racks", grouped && !item.racks.is_empty()),
                 ("pinned", grouped && !item.pinned.is_empty()),
                 ("args", grouped && item.args.is_some()),
                 ("values", grouped && item.values.is_some()),
@@ -656,6 +663,8 @@ impl Opening {
                     args: item.args.unwrap_or_default(),
                     config: item.values.unwrap_or_default(),
                     member: super::Member {
+                        slots: item.slots,
+                        racks: item.racks,
                         id,
                         kind: item.kind.unwrap_or_default(),
                         name: item.name,
@@ -740,6 +749,12 @@ impl Opening {
         if let Err(error) = self.sheet.graph.routes() {
             let why = error.to_string();
             return Err(match &error {
+                GraphError::Slot { host, field, .. } => trail(
+                    &self.homes,
+                    self.homes[host].as_deref(),
+                    &[host, "slots", field],
+                    why,
+                ),
                 GraphError::UnknownInput(Endpoint { node, port }) => {
                     let home = self.homes[node].as_deref();
                     trail(&self.homes, home, &[node, "inputs", port], why)
@@ -972,6 +987,9 @@ impl Sheet {
                     }
                     inputs.sort_by(|a, _, b, _| numbered(a).cmp(&numbered(b)));
                     item.kind = Some(node.kind.clone());
+                    item.slots.clone_from(&node.slots);
+                    item.racks.clone_from(&node.racks);
+                    item.slots.retain(|_, slot| !slot.items().is_empty());
                     item.resources = self.resources.get(id).cloned();
                     item.name.clone_from(&node.name);
                     item.args = Some(node.args.clone()).filter(|own| !own.is_empty());

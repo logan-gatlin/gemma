@@ -1,5 +1,4 @@
 import { plugged } from "@gemma/core/internal.ts";
-import { all } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { slips, words } from "./slips.ts";
 
@@ -9,14 +8,14 @@ const joined = (list: readonly unknown[], between: string) => partsOf(list).join
 
 type Row = {
   /** The texts to put together, in order. */
-  parts: readonly (number | string | boolean | null)[] | null;
+  parts: readonly (number | string | boolean | null)[];
   /** What goes between two parts. */
-  mark: string | null;
+  mark: string;
 };
 
 type Result = {
   /** All parts as one text. */
-  text: string | null;
+  text: string;
 };
 
 export default class JoinText {
@@ -31,12 +30,12 @@ export default class JoinText {
   };
   mark = ", ";
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ parts, mark }) => ({ text: parts === null || mark === null ? null : joined(parts, mark) }));
+  execute({ parts, mark }: Row): Result {
+    return { text: joined(parts, mark) };
   }
 
-  display({ parts, mark }: Row) {
-    const view = all<JoinText>(), { text } = view.outputs[view.index] ?? {};
+  display({ parts, mark }: Partial<Row>, output?: Result) {
+    const { text } = output ?? {};
     const preview = !plugged("parts"), between = mark ?? "";
     return plate(slips(preview ? joined(example, between) : text, preview ? example : parts, preview, between), field("mark"));
   }

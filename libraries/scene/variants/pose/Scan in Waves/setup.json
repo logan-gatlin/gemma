@@ -23,15 +23,20 @@
     },
     "falloff": {
       "kind": "@gemma/motion#falloff",
-      "at": [-960, 300],
-      "inputs": { "place": "cloud.places", "reach": "reach.result" },
+      "inputs": { "reach": "reach.result" },
       "values": { "shape": "Circle", "mode": "Edge", "position": [0, -180, 0], "fadeWidth": 130 }
     },
     "pose": {
       "kind": "pose",
       "at": [-400, 0],
-      "inputs": { "items": "cloud.places", "strength": "falloff.weight" },
+      "inputs": { "items": "cloud.places", "strength": "waves.list" },
       "values": { "move": [0, 70, 0], "scale": [1.6, 1.6, 1.6] }
+    },
+    "waves": {
+      "kind": "@gemma/basics#map",
+      "at": [-1030, 300],
+      "inputs": { "list": "cloud.places" },
+      "slots": { "step": {"node": "falloff", "inputs": {"item": "place"}, "outputs": {"result": "weight"}} }
     }
   }
 }

@@ -21,7 +21,7 @@ export function coordinates(key: string, point: Vector2 | null | undefined, chan
   }).ports({ input: key });
 }
 
-export function handles(p: Pen, key: string, frame: Place, points: Points, home: Points, chosen: number, select: (i: number) => void, ink: string, corners: readonly (Vector2 | null)[] | null) {
+export function handles(p: Pen, key: string, frame: Place, points: Points, home: Points, chosen: number, select: (i: number) => void, ink: string, corners: readonly Vector2[] | undefined) {
   const { minus, plus } = vectors, { hypot } = Math, unit = 1 / frame.scale;
   const replace = (i: number, point: Vector2) => (corners?.length ? corners : points).with(i, point);
   const spots = points.map(frame.at), middle = spots.reduce<Vector2>((sum, at) => plus(sum, at, 0.25), [0, 0]);

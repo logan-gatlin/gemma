@@ -5,12 +5,6 @@ import { codeOf, longest, outline, type Code } from "./qr.ts";
 
 const { floor } = Math;
 const side = 212, edge = 4, print = 1024, sample = codeOf("Gemma")!;
-let recent: readonly [string, Code | null] = ["", null];
-
-function read(text: string) {
-  if (recent[0] !== text) recent = [text, codeOf(text)];
-  return recent[1];
-}
 
 const drawn = memo((code: Code) => {
   const whole = code.side + 2 * edge, unit = side / whole;
@@ -34,12 +28,12 @@ function printed({ side, dark }: Code) {
 
 type Row = {
   /** The link or text to encode. */
-  text: string | null;
+  text: string;
 };
 
 type Result = {
   /** The code in black on white. */
-  image: PictureSource | null;
+  image: PictureSource;
 };
 
 export default class QRCode {
@@ -53,18 +47,18 @@ export default class QRCode {
     </svg>`,
   };
   text = "";
+  private code?: Code;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ text }) => {
-      if (!text) return { image: null };
-      const code = read(text);
-      if (!code) throw `Too long for a code. ${longest} plain letters fit`;
-      return { image: printed(code) };
-    });
+  execute({ text }: Row): Result | undefined {
+    if (!text) return;
+    const code = codeOf(text);
+    if (!code) throw `Too long for a code. ${longest} plain letters fit`;
+    this.code = code;
+    return { image: printed(code) };
   }
 
-  display({ text }: Row) {
-    const blank = !text && !plugged("text"), code = text ? read(text) : null;
+  display({ text }: Partial<Row>, result?: Result) {
+    const blank = !text && !plugged("text"), code = result && this.code;
     return plate(
       canvas(side, side, p => {
         p.rect(0, 0, side, side, { fill: "#ffffff", radius: 5, lift: 2 });

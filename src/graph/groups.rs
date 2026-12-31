@@ -212,14 +212,26 @@ impl Graph {
         }
     }
 
-    pub fn contents(&self, id: &str) -> Vec<&str> {
+    pub fn contents<'a>(&'a self, id: &str) -> Vec<&'a str> {
         let mut found = Vec::new();
-        let mut next = self.group(id);
-        let mut groups = Vec::new();
-        while let Some(group) = next {
-            found.extend(group.members.iter().map(String::as_str));
-            groups.extend(group.members.iter().filter_map(|id| self.group(id)));
-            next = groups.pop();
+        let mut next = vec![id];
+        let mut seen = HashSet::from([id]);
+        while let Some(id) = next.pop() {
+            let mut visit = |child: &'a str| {
+                if seen.insert(child) {
+                    found.push(child);
+                    next.push(child);
+                }
+            };
+            match self.place(id) {
+                Some(Place::Node(node)) => node.children().for_each(&mut visit),
+                Some(Place::Group(group)) => group
+                    .members
+                    .iter()
+                    .map(String::as_str)
+                    .for_each(&mut visit),
+                _ => {}
+            }
         }
         found
     }
@@ -285,11 +297,47 @@ impl Graph {
         open
     }
 
+    fn slot_links(&self) -> HashMap<&str, Vec<&str>> {
+        let mut links = HashMap::<&str, Vec<&str>>::new();
+        for host in &self.nodes {
+            for child in host.children() {
+                links.entry(&host.id).or_default().push(child);
+                links.entry(child).or_default().push(&host.id);
+                if self.group(child).is_some() {
+                    for id in self.contents(child) {
+                        links.entry(child).or_default().push(id);
+                        links.entry(id).or_default().push(child);
+                    }
+                }
+            }
+        }
+        links
+    }
+
+    pub fn with_slots(&self, mut nodes: HashSet<String>) -> HashSet<String> {
+        let links = self.slot_links();
+        let mut next: Vec<_> = links
+            .keys()
+            .copied()
+            .filter(|id| nodes.contains(*id))
+            .collect();
+        while let Some(id) = next.pop() {
+            for &child in &links[id] {
+                if nodes.insert(child.to_owned()) {
+                    next.push(child);
+                }
+            }
+        }
+        nodes
+    }
+
     pub fn behind<'a>(&'a self, specs: &'a Interfaces, nodes: &'a [String]) -> BTreeSet<&'a str> {
+        let links = self.slot_links();
         let mut found = BTreeSet::new();
         let mut next: Vec<_> = nodes.iter().map(String::as_str).collect();
         while let Some(id) = next.pop() {
             if found.insert(id) {
+                next.extend(links.get(id).into_iter().flatten().copied());
                 let leaving = self.connections.iter().filter(|wire| wire.from.node == id);
                 let ends = leaving.flat_map(|wire| self.reached(&wire.to));
                 next.extend(ends.map(|end| &*end.node));
@@ -305,17 +353,18 @@ impl Graph {
         nodes: impl IntoIterator<Item = &'a str>,
     ) -> Result<HashSet<String>, GraphError> {
         let routes = self.routes()?;
+        let links = self.slot_links();
         let mut found = HashSet::new();
-        let mut next: Vec<_> = nodes.into_iter().map(str::to_owned).collect();
+        let mut next: Vec<_> = nodes.into_iter().collect();
         while let Some(id) = next.pop() {
-            if found.contains(&id) {
+            if !found.insert(id.to_owned()) {
                 continue;
             }
+            next.extend(links.get(id).into_iter().flatten().copied());
             let arriving = self.connections.iter().filter(|wire| wire.to.node == id);
             let sources = arriving.filter_map(|wire| routes.source(&wire.from));
-            next.extend(self.sources(specs, &id).map(|sender| sender.id.clone()));
-            next.extend(sources.map(|from| from.node.clone()));
-            found.insert(id);
+            next.extend(self.sources(specs, id).map(|sender| sender.id.as_str()));
+            next.extend(sources.map(|from| from.node.as_str()));
         }
         Ok(found)
     }
@@ -323,7 +372,8 @@ impl Graph {
     pub fn only(mut self, nodes: &HashSet<String>) -> Self {
         let groups = self.groups.iter();
         let groups = groups.flat_map(|group| [group.id.clone(), group.inlet(), group.outlet()]);
-        let kept: HashSet<_> = groups.chain(nodes.iter().cloned()).collect();
+        let mut kept = self.with_slots(nodes.clone());
+        kept.extend(groups);
         self.nodes.retain(|node| kept.contains(&node.id));
         for group in &mut self.groups {
             group.members.retain(|id| kept.contains(id));
@@ -337,6 +387,7 @@ impl Graph {
     pub fn routes(&self) -> Result<Routes, GraphError> {
         let places = self.places()?;
         let homes = self.homes(&places)?;
+        self.check_slots(&places, &homes)?;
 
         let mut arriving = HashMap::new();
         for wire @ Connection { from, to, .. } in &self.connections {
@@ -391,7 +442,10 @@ impl Graph {
             }
         }
         let mut owners = HashMap::new();
-        for group in self.groups.iter().filter(|group| group.independent) {
+        let mounted = self.slot_links();
+        let independent =
+            |group: &NodeGroup| group.independent && !mounted.contains_key(group.id.as_str());
+        for group in self.groups.iter().filter(|group| independent(group)) {
             let mut inside = vec![group];
             while let Some(parent) = inside.pop() {
                 for id in parent
@@ -401,7 +455,7 @@ impl Graph {
                     .chain([parent.inlet(), parent.outlet()])
                 {
                     if let Place::Group(child) = places[&id]
-                        && !child.independent
+                        && !independent(child)
                     {
                         inside.push(child);
                     }
@@ -572,7 +626,7 @@ impl Graph {
                 .source(&port)
                 .and_then(|from| nodes.get(&from.node)?.outputs.get(&from.port));
             spec.outputs
-                .insert(port.port, shape.cloned().unwrap_or(Shape::NULL));
+                .insert(port.port, shape.cloned().unwrap_or(Shape::Undefined));
         };
 
         let mut interfaces = nodes.clone();

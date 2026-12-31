@@ -34,12 +34,12 @@ async fn library(code: &str) -> Value {
         const covered = (drawing, options) => d.pixels([drawing], options).reduce((sum, n, i) => i % 4 === 3 ? sum + n / 255 : sum, 0);
         export default class {{
             static test = 'out result:unknown';
-            execute() {{ return [{{ result: (() => {{ {code} }})() }}]; }}
+            execute() {{ return {{ result: (() => {{ {code} }})() }}; }}
         }};"#
     );
     engine.fixture("probe", source).unwrap();
     let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"][0].clone()
+    engine.execute("probe", &none, &none).unwrap()["result"].clone()
 }
 
 #[tokio::test]
@@ -96,7 +96,7 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
     .enumerate()
     {
         let source = format!(
-            r#"export default class {{ static test = 'out path:@graphics/shape.path'; execute() {{ return [{{ path: {{ contours: {contours} }} }}]; }} }};"#
+            r#"export default class {{ static test = 'out path:@graphics/shape.path'; execute() {{ return {{ path: {{ contours: {contours} }} }}; }} }};"#
         );
         let kind = i.to_string();
         engine.fixture(&kind, source).unwrap();
@@ -118,7 +118,7 @@ async fn a_morph_keeps_opposite_outlines_aligned_and_opens_a_hole() {
         const areas = [0, 0.5, 1].map(t => area(tween(from, to, t)));
         const line = tween(d.polyline([[0,0],[100,0]]), d.polyline([[100,20],[0,20]]), 0.5);
         const solid = d.together([from, d.rectangle({width:40,height:40})]);
-        const a = artwork({layers:[null, ...filled(from,[1,0,0,1]).layers, ...stroked(solid,{}).layers]});
+        const a = artwork({layers:[...filled(from,[1,0,0,1]).layers, ...stroked(solid,{}).layers]});
         const b = artwork(filled(to,[0,0,1,1])), prepared = prepare(a,b,0,null);
         const exact = [a,b].every((art,i) => JSON.stringify(morph(a,b,prepared,i)) === JSON.stringify(art.drawing));
         return [...areas, area(tween(to, from, 0.5)), area(tween(solid,solid,0.5)),
@@ -866,7 +866,7 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
             r#"import {{ rectangle }} from {index:?};
             export default class {{
                 static test = 'out drawing:@graphics/paint.drawing none:@graphics/paint.drawing';
-                execute() {{ return [{{ drawing: {{ layers: [{{ path: {shape}, fill: {color} }}] }}, none: null }}]; }}
+                execute() {{ return {{ drawing: {{ layers: [{{ path: {shape}, fill: {color} }}] }}, none: undefined }}; }}
             }};"#
         );
         engine.fixture(kind, source).unwrap();
@@ -905,7 +905,7 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
     live.update(&graph(odd, &both)).unwrap();
     live.refresh(&ids).unwrap();
     assert_eq!(
-        live.results()["cel"]["image"][0]["texture"],
+        live.results()["cel"]["image"]["texture"],
         json!({"width":100,"height":1})
     );
 }
@@ -952,14 +952,14 @@ impl Board {
             Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap();
         for kind in kinds {
             if *kind == "paint" {
-                crate::common::with_defaults(&mut engine, kind, json!({"path":null}));
+                crate::common::with_defaults(&mut engine, kind, json!({"path":{"contours":[]}}));
             } else if matches!(*kind, "point" | "points") {
                 let (ty, value) = if *kind == "point" {
                     ("vector2", "[0, 0]")
                 } else {
                     ("vector2[]", "[]")
                 };
-                engine.fixture(kind, format!("export default class {{ static test = 'fields value:{ty}; in value; out value:{ty}'; value = {value}; execute(rows) {{ return rows; }} }}")).unwrap();
+                engine.fixture(kind, format!("export default class {{ static test = 'fields value:{ty}; in value; out value:{ty}'; value = {value}; execute(row) {{ return row; }} }}")).unwrap();
             } else {
                 engine.fixture(kind, library_node(kind)).unwrap();
             }
@@ -1028,7 +1028,7 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
 
     let line = json!({"shape":"Line"});
     let ends = |hand: &Board| {
-        let knots = hand.output("path")[0]["contours"][0]["knots"].clone();
+        let knots = hand.output("path")["contours"][0]["knots"].clone();
         json!([0, 1].map(|i| [knots[i][0].clone(), knots[i][1].clone()]))
     };
     let graph = json!({"nodes":{"n":{"kind":"shape","values":line}}});
@@ -1065,7 +1065,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     let mut hand = Board::new(&["path"], graph, [154., 99.]).await;
     let start = json!([[-300, -100], [-100, 100], [100, -100], [300, 100]]);
     let knot = |hand: &Board, i: usize| -> [f64; 6] {
-        serde_json::from_value(hand.output("path")[0]["contours"][0]["knots"][i].clone()).unwrap()
+        serde_json::from_value(hand.output("path")["contours"][0]["knots"][i].clone()).unwrap()
     };
 
     let press = hand.draw([-295., -110.], STILL);
@@ -1107,10 +1107,10 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     let arch = json!({"points":[[-300,0],[300,0]],"bends":["Free","Smooth"],
         "handles":[[0,0,100,300],[-200,150,0,0]]});
     hand.set(arch.clone());
-    let before = hand.output("path")[0].clone();
+    let before = hand.output("path").clone();
     let added = hand.draw([-60., 168.], STILL);
     assert_eq!(added["bends"], json!(["Free", "Smooth", "Smooth"]));
-    let after = &hand.output("path")[0];
+    let after = hand.output("path");
     let drift = library(&format!(
         "const [a, b] = [{before}, {after}].map(path => d.ruler(path.contours[0]));
         return Array.from({{ length: 101 }}, (_, i) => {{
@@ -1155,7 +1155,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
         assert_eq!(removed["points"].as_array().unwrap().len(), left);
     }
     assert!(hand.press(2, 1).is_none());
-    assert_eq!(hand.output("path")[0], json!({"contours":[]}));
+    assert_eq!(hand.output("path"), &json!({"contours":[]}));
     let first = hand.draw([100., 50.], STILL);
     assert_eq!(first["points"], json!([[100, 50]]));
 
@@ -1181,7 +1181,7 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
         "list":{"kind":"points","values":{"value":points}}
     }});
     let mut hand = Board::new(&["path", "points"], graph, [154., 99.]).await;
-    let knots = hand.output("path")[0]["contours"][0]["knots"].clone();
+    let knots = hand.output("path")["contours"][0]["knots"].clone();
     assert_eq!(knots.as_array().unwrap().len(), 3);
     assert_eq!(knots[1], json!([0, 200, -80, 0, 0, 120]));
 
@@ -1203,7 +1203,7 @@ async fn paint_keeps_a_gradient_between_distant_rows_and_its_card_with_wrong_sto
         engine.fixture(kind, library_node(kind)).unwrap();
     }
     let square = "import { polyline } from '@gemma/graphics';
-        export default class { static test = 'out path:@graphics/shape.path'; execute() { return [{ path: polyline([[0, 0], [9, 0], [9, 9]], true) }]; } }";
+        export default class { static test = 'out path:@graphics/shape.path'; execute() { return { path: polyline([[0, 0], [9, 0], [9, 9]], true) }; } }";
     engine.fixture("square", square).unwrap();
     let fills = json!({"fill0":[1, 0, 0, 1],"fill16":[0, 0, 1, 1]});
     let graph = json!({"nodes":{
@@ -1212,7 +1212,7 @@ async fn paint_keeps_a_gradient_between_distant_rows_and_its_card_with_wrong_sto
         "list":{"kind":"fixed","values":{"value":[0, 0.5, 1]}}
     }});
     let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
-    let fill = hand.output("drawing")[0]["layers"][0]["fill"].clone();
+    let fill = hand.output("drawing")["layers"][0]["fill"].clone();
     assert_eq!(fill["stops"], json!([[0, 1, 0, 0, 1], [1, 0, 0, 1, 1]]));
 
     hand.wire(&[["list", "value", "n", "stops"]]);
@@ -1230,7 +1230,7 @@ async fn a_gradient_is_set_on_the_picture() {
     let kinds = ["paint"];
     let sheet = [132., 77.];
     let mut hand = Board::new(&kinds, graph.clone(), sheet).await;
-    let fill = |hand: &Board| hand.output("drawing")[0]["layers"][0]["fill"].clone();
+    let fill = |hand: &Board| hand.output("drawing")["layers"][0]["fill"].clone();
     assert_eq!(
         fill(&hand),
         json!({"gradient":"Linear","from":[-200,0],"to":[200,0],
@@ -1275,7 +1275,7 @@ async fn a_gradient_is_set_on_the_picture() {
     contour["knots"].as_array_mut().unwrap().truncate(2);
     let hand = Board::new(&kinds, flat, sheet).await;
     assert_eq!(fill(&hand), Value::Null);
-    let stroke = &hand.output("drawing")[0]["layers"][0]["stroke"];
+    let stroke = &hand.output("drawing")["layers"][0]["stroke"];
     assert_eq!(
         *stroke,
         json!({"paint":[0,0,0,1],"width":8,"offset":0,"dash":[],"cap":"Flat","join":"Sharp"})
@@ -1314,10 +1314,10 @@ fn custom_nodes_can_construct_measure_and_render_drawings() {
     live.refresh(&["wave".into(), "ruler".into(), "moon".into()])
         .unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
-    let knots = &live.results()["wave"]["path"][0]["contours"][0]["knots"];
+    let knots = &live.results()["wave"]["path"]["contours"][0]["knots"];
     assert_eq!(knots.as_array().unwrap().len(), 9);
     close(
-        &live.results()["ruler"]["result"][0],
+        &live.results()["ruler"]["result"],
         &json!([[[-150, -200], [30, 40]], [30, 40], [-0.8, 0.6]]),
         1e-9,
     );
@@ -1331,15 +1331,14 @@ fn custom_nodes_can_construct_measure_and_render_drawings() {
 fn a_node_of_another_library_shows_a_path_on_the_board() {
     let (_folder, mut engine) = project();
     let source = r##"
-        import { all } from "@gemma/core";
         import { plate } from "@gemma/ui";
         import { ellipse } from "@gemma/graphics";
         import { plot, outline, view } from "@gemma/graphics/board.ts";
         export default class {
             static test = 'out path:@graphics/shape.path';
-            execute() { return [{ path: ellipse({ width: 100, height: 100 }) }]; }
-            display() {
-                const { outputs, index } = all(), path = outputs[index]?.path;
+            execute() { return { path: ellipse({ width: 100, height: 100 }) }; }
+            display(_, result) {
+                const path = result?.path;
                 const size = { width: 212, height: 110, square: 50 };
                 const face = plot({ ...size, lines: p => outline(p, path, view(size), size, "#6db8ff") });
                 return plate(face.ports({ output: "path" }));

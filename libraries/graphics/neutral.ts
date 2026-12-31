@@ -1,4 +1,4 @@
-import { all, brightnessOf, type Picture, type Pull, type Vector2, type Vector3, type Range } from "@gemma/core";
+import { brightnessOf, type Picture, type Pull, type Vector2, type Vector3, type Range } from "@gemma/core";
 import { clamp, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate } from "@gemma/ui";
 import { handle } from "./board.ts";
@@ -157,14 +157,14 @@ type SamplePoint = readonly [Range<0, 1>, Range<0, 1>];
 
 type Row = {
   /** The picture to correct. */
-  image: Picture | null;
+  image: Picture;
   /** A card in the same light, or leave empty to pick a patch in the picture itself. */
-  card?: Picture | null;
+  card?: Picture;
 };
 
 type Result = {
   /** The picture balanced in linear light. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Neutral {
@@ -179,7 +179,7 @@ export default class Neutral {
   };
   mode: "Balance" | "18% gray" | "24 patches" = "Balance";
   reading = 0;
-  private readings: ({ key: string; card?: Picture | null; correction: Correction } | undefined)[] = [];
+  private sample?: { key: string; card?: Picture; correction: Correction };
 
   spot: SamplePoint = [0.5, 0.5];
   side: Range<0.005, 0.5> = 0.12;
@@ -188,27 +188,23 @@ export default class Neutral {
   bottomRight: SamplePoint = [11 / 12, 7 / 8];
   bottomLeft: SamplePoint = [1 / 12, 7 / 8];
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ image, card }: Row): Result {
     foreseePass(() => [read, balance]);
-    this.readings.length = given.length;
     const { spot, side, mode, reading } = this, points = mode === "24 patches" ? corners.map(k => this[k]) : null;
     const key = JSON.stringify([mode, points ?? [spot, side], reading]);
-    return given.map(({ image, card }, i) => {
-      const known = this.readings[i];
-      this.readings[i] = undefined;
-      if (!image) return { image: null };
-      const source = card ?? image;
-      const correction = known?.key === key && known.card === card ? known.correction :
-        points ? chart(source, points) : gray(source, spot, side, mode === "18% gray");
-      this.readings[i] = { key, card, correction };
-      const [red, green, blue] = correction.matrix;
-      return { image: pass(balance, { image, red, green, blue }).image };
-    });
+    const known = this.sample;
+    this.sample = undefined;
+    const source = card ?? image;
+    const correction = known?.key === key && known.card === card ? known.correction :
+      points ? chart(source, points) : gray(source, spot, side, mode === "18% gray");
+    this.sample = { key, card, correction };
+    const [red, green, blue] = correction.matrix;
+    return { image: pass(balance, { image, red, green, blue }).image };
   }
 
-  display({ card, image }: Row) {
+  display({ card, image }: Partial<Row>) {
     const { mode, spot, side } = this, source = card ?? image, chart = mode === "24 patches", reading = this.reading + 1;
-    const correction = this.readings[all().index]?.correction;
+    const correction = this.sample?.correction;
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       const [left, top, w, h] = p.show(source, 9, 9, width - 18, height - 18).box;

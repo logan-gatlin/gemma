@@ -1,31 +1,30 @@
-import { all, dense, type Bounds, type ValueOf, type Names, type Range, type Step } from "@gemma/core";
+import type { Bounds, ValueOf, Names, Range, Step } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
-import { clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
+import { clamp, elapsed, wrapped } from "@gemma/core/internal.ts";
 import { preview } from "./copies-screen.ts";
 import { reachOf } from "./copies.ts";
 import { home } from "./orbit.ts";
 import { portrait, width } from "./portrait.ts";
 import { pose, posed, type Pose, type Rig } from "./rig.ts";
-import { type geometry, type Thing } from "./shapes.ts";
+import type { geometry, Thing } from "./shapes.ts";
 import { around } from "./surface.ts";
 
 type Actor = Thing & { readonly rig?: Rig };
-type Actors = readonly (Actor | null)[];
+type Actors = readonly Actor[];
 const { max, min, round } = Math;
 const rows = 4, pitch = 28, glass = 8 + rows * pitch;
 
 function animationsOf(objects: Actors) {
   const found = new Map<string, number>();
-  for (const object of objects) for (const { name, seconds } of dense(object?.rig?.animations ?? [])) found.set(name, max(seconds, found.get(name) ?? 0));
+  for (const object of objects) for (const { name, seconds } of object.rig?.animations ?? []) found.set(name, max(seconds, found.get(name) ?? 0));
   return found;
 }
 
 function played(objects: Actors, name: string | undefined, at: number, loop: boolean) {
   const poses = new Map<object, Pose>();
   return objects.map(object => {
-    if (!object) return null;
     const { rig, ...rest } = object;
-    const index = rig ? rig.animations.findIndex(animation => animation?.name === name) : -1;
+    const index = rig ? rig.animations.findIndex(animation => animation.name === name) : -1;
     if (!rig || index < 0) return rest;
     let own = poses.get(rig.tracks);
     if (!own) poses.set(rig.tracks, own = pose(rig, index, wrapped(at, rig.animations[index]!.seconds, loop) ?? 0));
@@ -33,24 +32,24 @@ function played(objects: Actors, name: string | undefined, at: number, loop: boo
   });
 }
 
-const boxOf = (objects: Actors, name: string | undefined) => around(objects.filter(thing => thing !== null).map(thing => thing.rig?.animations.find(animation => animation?.name === name)?.box as Bounds | undefined ?? reachOf([thing])));
+const boxOf = (objects: Actors, name: string | undefined) => around(objects.map(thing => thing.rig?.animations.find(animation => animation.name === name)?.box as Bounds | undefined ?? reachOf([thing])));
 
 type Row<T> = {
   /** The objects of a 3D file, from Model. */
-  objects: readonly (T | null)[] | null;
+  objects: readonly T[];
   /** The name of the animation to play. */
-  animation: string | null;
+  animation: string;
   /** The moment to play, in seconds, instead of running by itself. */
-  time?: number | null;
+  time?: number;
   /** Whether it starts again after the end. */
-  loop: boolean & Names<["Once","Loop"]> | null;
+  loop: boolean & Names<["Once","Loop"]>;
 };
 
 type Result = {
   /** The objects as they stand at this moment. */
-  objects: readonly (Actor | null)[] | null;
+  objects: readonly Actor[];
   /** How long it lasts, in seconds. */
-  duration: number | null;
+  duration: number | undefined;
 };
 
 export default class Animation<T extends Actor> {
@@ -69,22 +68,16 @@ export default class Animation<T extends Actor> {
   animation = "";
   loop: boolean & Names<["Once","Loop"]> = true;
 
-  execute(given: readonly Row<T>[]): Result[] {
-    return given.map(({ objects, animation, loop, time }) => {
-      if (!objects || animation === null) return { objects: null, duration: null };
-      const found = animationsOf(objects), name = animation || found.keys().next().value, at = momentOf({ time });
-      return {
-        objects: at === null || loop === null ? null : played(objects, name, at, loop),
-        duration: name === undefined ? null : found.get(name) ?? null,
-      };
-    });
+  execute({ objects, animation, loop, time }: Row<T>): Result {
+    const found = animationsOf(objects), name = animation || found.keys().next().value;
+    return { objects: played(objects, name, time ?? elapsed(), loop), duration: name === undefined ? undefined : found.get(name) };
   }
 
-  display({ objects, animation, loop, time }: Row<T>) {
-    const { outputs, index } = all<Animation<T>>(), posed = outputs[index]?.objects;
+  display({ objects, animation, loop, time }: Partial<Row<T>>, result?: Result) {
+    const posed = result?.objects;
     const found = objects && animationsOf(objects), clipsFound: [string, number?][] = [...found ?? []], chosen = animation === "" ? clipsFound[0]?.[0] : animation;
-    const picture = posed && objects && animation !== null ? portrait(posed.filter(thing => thing !== null), this.view, { box: boxOf(objects, chosen ?? undefined) }) : null;
-    const at = objects && momentOf({ time }), longest = max(...found?.values() ?? []);
+    const picture = posed && objects ? portrait(posed, this.view, { box: boxOf(objects, chosen ?? undefined) }) : null;
+    const at = objects ? time ?? elapsed() : 0, longest = max(...found?.values() ?? []);
     if (found?.size && animation && !found.has(animation)) clipsFound.unshift([animation]);
     const most = max(0, clipsFound.length - rows), selected = clipsFound.findIndex(([name]) => name === chosen);
     const top = min(this.top ?? max(0, selected - rows + 1), most), right = width - (most ? 28 : 4);
@@ -97,7 +90,7 @@ export default class Animation<T extends Actor> {
         if (seconds === undefined) return p.show(`There is no “${name}”`, 12, y, right - 20, pitch, { color: "hand", size: 13, align: "start" });
         p.show(name, 12, y, right - 174, pitch, { color: on ? "bright" : "quiet", size: 14, align: "start" });
         p.rect(right - 152, y + 11, long, 6, { radius: 2, fill: "#2c4a48" });
-        const share = on && at !== null && seconds > 0 ? clamp((wrapped(at, seconds, loop) ?? 0) / seconds) : 0;
+        const share = on && seconds > 0 ? clamp((wrapped(at, seconds, loop) ?? 0) / seconds) : 0;
         if (share) p.rect(right - 152, y + 11, long * share, 6, { radius: 2, fill: loop ? "hand" : "cable" });
         p.show(seconds.toFixed(2) + " s", right - 68, y, 60, pitch, { color: on ? "cable" : "quiet", size: 12, align: "end" });
         p.rect(4, y, right - 4, pitch, { onPress: { animation: name } });

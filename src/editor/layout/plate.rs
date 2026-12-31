@@ -74,8 +74,20 @@ impl Primitive {
         }
     }
 
+    fn has_mount(&self) -> bool {
+        #[cfg(not(target_family = "wasm"))]
+        {
+            self.mount.is_some()
+        }
+        #[cfg(target_family = "wasm")]
+        {
+            false
+        }
+    }
+
     pub fn has_positions(&self) -> bool {
-        !self.anchors.is_empty()
+        self.has_mount()
+            || !self.anchors.is_empty()
             || self.port.is_some()
             || self.opens().is_some()
             || self.words.is_some()
@@ -103,7 +115,8 @@ impl Primitive {
     }
 
     pub(in crate::editor) fn needs_bounds(&self, slot: Slot) -> bool {
-        slot == Slot::Held
+        self.has_mount()
+            || slot == Slot::Held
             || !self.anchors.is_empty()
             || self.port.is_some()
             || self.rides
@@ -170,6 +183,8 @@ pub(in crate::editor) struct Found {
 pub(in crate::editor) type Pushes = HashMap<String, f32>;
 
 pub(in crate::editor) struct Asked<'a> {
+    #[cfg(not(target_family = "wasm"))]
+    pub bays: &'a [Bay],
     pub root: &'a Primitive,
     pub face: Option<&'a Primitive>,
     pub pushes: &'a Pushes,
@@ -291,6 +306,8 @@ impl CardLayout {
         };
         let mut ask = |pushes: &Pushes| {
             measure(Asked {
+                #[cfg(not(target_family = "wasm"))]
+                bays: &self.bays,
                 root,
                 face,
                 pushes,
@@ -349,6 +366,13 @@ impl CardLayout {
         }
         let mut ringed = |part: &Primitive, path: &str| {
             part.walk(path, &mut |part, path| {
+                #[cfg(not(target_family = "wasm"))]
+                if let Some(mount) = &part.mount
+                    && let Some(rect) = found.rects.get(path)
+                    && let Some(bay) = self.bays.iter_mut().find(|b| b.mount == *mount)
+                {
+                    bay.place(*rect);
+                }
                 for anchor in part.anchors.iter().filter(|anchor| anchor.add) {
                     if let Some(name) = &anchor.input
                         && let Some(index) = row_of(spec, name, true)

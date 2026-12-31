@@ -6,10 +6,10 @@ export const width = 212, middle = width / 2, tall = 62, row = 25;
 
 interface Belt {
   readonly list: readonly unknown[]; readonly kind: Kind; readonly place: number | null; readonly pitch: number;
-  readonly preview: boolean; readonly color: string; readonly taken?: ReadonlySet<number | null>; readonly lift?: number; readonly dim?: boolean;
+  readonly preview: boolean; readonly color: string; readonly lift?: number; readonly dim?: boolean;
 }
 
-export function belt(p: Pen, top: number, { list, kind, place, pitch, preview, color, taken = new Set([place]), lift = 0, dim }: Belt) {
+export function belt(p: Pen, top: number, { list, kind, place, pitch, preview, color, lift = 0, dim }: Belt) {
   const y = top + row, roll = travel("roll", place ?? 0), reach = middle / pitch + 0.5, seats: { i: number; far: number }[] = [];
   for (let i = Math.max(0, Math.ceil(roll - reach)); i <= Math.min(list.length - 1, roll + reach); i++) seats.push({ i, far: Math.abs(i - roll) });
   p.rect(0, top, width, tall, "glass");
@@ -19,8 +19,7 @@ export function belt(p: Pen, top: number, { list, kind, place, pitch, preview, c
     for (const { i, far } of seats.sort((a, b) => b.far - a.far)) {
       const x = middle + (i - roll) * pitch, near = lift && place !== null ? Math.max(0, 1 - far) : 0, up = near * near * (3 - 2 * near);
       chip(p, list[i], x, y - lift * up, pitch - 6 + (94 - pitch) * up, 27 + 9 * up, kind, preview ? 0.48 : dim && i !== place ? 0.58 : 1);
-      if (x > 10 && x < width - 10) p.show(String(i), x - pitch / 2, top + 42, pitch, 16, { color: taken.has(i) ? color : "quiet", size: 11 });
-      if (taken.has(i) && i !== place) p.rect(x - pitch / 2 + 6, top + 41, pitch - 12, 2, color);
+      if (x > 10 && x < width - 10) p.show(String(i), x - pitch / 2, top + 42, pitch, 16, { color: place === i ? color : "quiet", size: 11 });
     }
   });
   if (place !== null) p.rect(middle - pitch / 2, y - 17, pitch, 34, { stroke: color, width: 2, radius: 4 });

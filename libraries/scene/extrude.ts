@@ -1,5 +1,5 @@
 import type { Path } from "@gemma/graphics/knots.ts";
-import { all, dense, type Numbers, type Vector2, type Vector4, type Range, type Step, type Span, type Mesh, type Kind, type Vector3 } from "@gemma/core";
+import type { Numbers, Vector2, Vector4, Range, Step, Span, Mesh, Kind, Vector3 } from "@gemma/core";
 import { nodeError, plugged } from "@gemma/core/internal.ts";
 import { field, moved, plate, steady, travel, type Pen } from "@gemma/ui";
 import { stepsOf } from "./surface.ts";
@@ -48,16 +48,16 @@ function measured(p: Pen, { back, front, beside, ends }: Ruler) {
 
 type Row = {
   /** The outline to give a depth. */
-  path: Path | null;
+  path: Path;
   /** How thick it gets. */
-  depth: Range<0> & Step<10> | null;
+  depth: Range<0> & Step<10>;
   /** How many pieces each curve is cut into; more look smoother. */
-  curveSteps: Range<1, 32> & Step<1> & Span<1, 32> | null;
+  curveSteps: Range<1, 32> & Step<1> & Span<1, 32>;
 };
 
 type Result = {
   /** The finished mesh. */
-  mesh: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3>; uv: Kind<Vector2>; face: Kind<number> }> | null;
+  mesh: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3>; uv: Kind<Vector2>; face: Kind<number> }>;
 };
 
 export default class Extrude {
@@ -74,21 +74,17 @@ export default class Extrude {
   depth: Range<0> & Step<10> = 100;
   curveSteps: Range<1, 32> & Step<1> & Span<1, 32> = 16;
 
-  execute(rows: readonly Row[]): Result[] {
-    return rows.map(({ path: given, depth, curveSteps }) => {
-      const path = dense(given);
-      if (!path || depth === null || curveSteps === null) return { mesh: null };
-      const { contours } = path;
-      if (contours.length && !contours.some(contour => contour.closed)) throw "The path is open";
-      return { mesh: solids(sections(path, stepsOf(curveSteps)), depth) };
-    });
+  execute({ path, depth, curveSteps }: Row): Result {
+    const { contours } = path;
+    if (contours.length && !contours.some(contour => contour.closed)) throw "The path is open";
+    return { mesh: solids(sections(path, stepsOf(curveSteps)), depth) };
   }
 
-  display({ path: given, depth, curveSteps }: Row) {
-    const { outputs, index } = all<Extrude>(), mesh = outputs[index]?.mesh;
-    const preview = !plugged("path"), shape = nodeError() ? null : dense(given), path = preview ? example : shape && fits(shape) ? shape : null;
-    const deep = depth ?? 0, drawn = path && sections(path, shown(curveSteps)), box = drawn && depth !== null ? drawn.box : null;
-    const note = !path || depth === null ? "—" : box ? null : "The area is 0";
+  display({ path: given, depth, curveSteps }: Partial<Row>, result?: Result) {
+    const mesh = result?.mesh;
+    const preview = !plugged("path"), shape = nodeError() ? null : given, path = preview ? example : shape && fits(shape) ? shape : null;
+    const deep = depth ?? 0, drawn = path && sections(path, shown(curveSteps ?? null)), box = drawn && depth !== undefined ? drawn.box : null;
+    const note = !path || depth === undefined ? "—" : box ? null : "The area is 0";
     const need = box && reachOf(box, deep), look = need && box ? lookAt(this.view, box, travel("reach", steady(need, old => old >= need))) : null;
     const ruler = look && box && drawn && caliper(look, drawn, deep), axis = look && along(look);
     const glass = solidGlass(this, { preview, mesh, scale: look?.scale, note }, p => {

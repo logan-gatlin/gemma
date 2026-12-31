@@ -5,7 +5,7 @@ export const words = (value: unknown) => typeof value !== "number" || Number.isI
 const line = (text: string) => text.slice(0, 80).toWellFormed().replaceAll(/\r\n?|\n/g, "↵").replaceAll("\t", "⇥")
   .replaceAll(/^ +| +$/g, spaces => "␣".repeat(spaces.length));
 
-export function slips(text: string | null | undefined, parts: readonly unknown[] | null | undefined, preview: boolean, mark?: string) {
+export function slips(text: string | undefined, parts: readonly unknown[] | undefined, preview: boolean, mark?: string) {
   const joining = mark !== undefined, top = joining ? 0 : height - tray, y = joining ? height - bar : 0;
   const pieces = parts?.slice(0, 200).filter(part => part !== null).map(words), glue = mark && line(mark.slice(0, 12));
   const panel = canvas(width, height, p => {

@@ -1,4 +1,4 @@
-import { all, read, type Vector2 } from "@gemma/core";
+import { read, type Vector2 } from "@gemma/core";
 import { densityOfPage, clamp } from "@gemma/core/internal.ts";
 import { canvas, field, plate, readout } from "@gemma/ui";
 import { bar, browser } from "./spoken.ts";
@@ -15,13 +15,13 @@ const extent = (size: Vector2) => size.map(n => Number(n.toFixed(1))).join(" × 
 
 type Result = {
   /** The width and height of the scene, in pixels. */
-  size: Vector2 | null;
+  size: Vector2;
   /** Where the middle of the scene is, in pixels from the middle of the window. */
-  position: Vector2 | null;
+  position: Vector2;
   /** The width and height of the window, in pixels. */
-  window: Vector2 | null;
+  window: Vector2;
   /** How many pixels of the screen make up one pixel of the page. */
-  density: number | null;
+  density: number;
 };
 
 export default class MeasurePage {
@@ -41,16 +41,16 @@ export default class MeasurePage {
   ownWindow: Vector2 = Object.freeze([1920, 1080]);
   ownDensity = 1;
 
-  execute(): Result[] {
+  execute(): Result {
     const page = read("page:Area"), { preview } = this;
-    if (page) return [{ size: [page.width, page.height], position: [page.x, page.y], window: [page.windowWidth, page.windowHeight], density: densityOfPage() }];
-    if (preview !== "Own") return [screens[preview]];
-    return [{ size: this.ownSize, position: this.ownPosition, window: this.ownWindow, density: this.ownDensity }];
+    if (page) return { size: [page.width, page.height], position: [page.x, page.y], window: [page.windowWidth, page.windowHeight], density: densityOfPage() };
+    if (preview !== "Own") return screens[preview];
+    return { size: this.ownSize, position: this.ownPosition, window: this.ownWindow, density: this.ownDensity };
   }
 
-  display() {
+  display(_: unknown, result?: Result) {
     const { preview } = this;
-    const view = all<MeasurePage>(), { size, position, window, density } = view.outputs[view.index] ?? {};
+    const { size, position, window, density } = result ?? {};
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       if (!size || !position || !window) return;

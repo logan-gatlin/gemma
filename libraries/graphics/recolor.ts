@@ -1,8 +1,8 @@
-import { all, type Color, type Handler, type Picture, type Several, type Table } from "@gemma/core";
-import { clamp, internal, kindsOf, mapColumn, raw, rowKeys, typeOf } from "@gemma/core/internal.ts";
+import { type Color, type Handler, type Picture, type Several, type Table } from "@gemma/core";
+import { clamp, internal, kindsOf, rowKeys, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row, screen } from "@gemma/ui";
 import { gripLook } from "./board.ts";
-import { band, colorAt, fresh, inked, ramp, ramped, opaque, type Listed, type Stop } from "./stops.ts";
+import { band, colorAt, fresh, inked, ramp, ramped, opaque, type Stop } from "./stops.ts";
 import { isPicture, later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass } from "./shading.ts";
 import { bars, histogram } from "./tones.ts";
@@ -15,21 +15,21 @@ fn draw(at: vec2f) -> vec4f {
 const colored = "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))";
 const width = 266, height = 92, rim = 15, span = width - 2 * rim, bar = 58;
 
-type Swatches = Several<Color | null, 2>;
+type Swatches = Several<Color | undefined, 2>;
 const stopped = ({ stops, colors }: Pick<NonNullable<ReturnType<typeof ramp>>, "stops" | "colors">) => stops.map((at, i): Stop => [at, ...colors[i]]);
 
 type Row<T> = {
   /** A picture to recolor, or a number: 0 gives the first color, 1 the last. */
-  value: T | null;
+  value: T;
   /** Where each color lies from 0 to 1, instead of the handles. */
-  stops?: readonly (number | null)[] | null;
+  stops?: readonly number[];
   /** A new color; the first replaces the dark parts, the last the bright ones. */
   color: Swatches;
 };
 
 type Result<T> = {
   /** The recolored picture, or the color of the number. */
-  result: (T extends Picture ? Picture : Color) | null;
+  result: T extends Picture ? Picture : Color;
 };
 
 export default class Recolor<T extends Picture | number> {
@@ -52,39 +52,21 @@ export default class Recolor<T extends Picture | number> {
   color: Color[] = [fresh(0), fresh(1)];
   handles: Table<number> = {};
 
-  execute(given: readonly Row<T>[]): readonly Result<T>[] {
-    const { handles } = this, names = rowKeys("color");
-    let last: { color: Swatches; stops: Listed; shade: ReturnType<typeof ramp>; ramp: readonly Stop[] } | undefined;
-    const palette = (color: Swatches, stops: Listed) => {
-      if (last && last.color === color && last.stops === stops) return last;
-      const shade = ramp(color, names, handles, stops, { ends: true, title: "Color" });
-      return last = { color, stops, shade, ramp: shade ? stopped(shade) : [] };
-    };
-    const mapped = mapColumn<Recolor<T>>(given, "value", ({ color, stops }) => {
-      const values = raw("value");
-      if (!values || values.width !== 0 || !(values.data instanceof Float64Array)) return null;
-      const { shade, ramp } = palette(color, stops);
-      if (!shade) return null;
-      const result = new Float64Array(given.length * 4);
-      for (let i = 0; i < given.length; i++) result.set(colorAt(ramp, clamp(values.data[i])), i * 4);
-      return { result };
-    });
-    if (mapped) return mapped;
-    if (given.length) foreseePass(() => tonesOf(colored).map(code));
-    return given.map(({ value, color, stops }) => {
-      const { shade, ramp } = palette(color, stops);
-      if (!shade || value === null) return { result: null };
-      if (!isPicture(value)) return { result: colorAt(ramp, clamp(value)) };
-      const image: Picture = value;
-      return { result: later(image, [image], () => pass(code(toneOf(image, colored)), { image, ...inked(shade.colors, shade.stops) }).image) };
-    }) as Result<T>[];
+  execute({ value, color, stops }: Row<T>): Result<T> | undefined {
+    foreseePass(() => tonesOf(colored).map(code));
+    const shade = ramp(color, rowKeys("color"), this.handles, stops, { ends: true, title: "Color" });
+    if (!shade) return;
+    if (!isPicture(value)) return { result: colorAt(stopped(shade), clamp(value)) } as Result<T>;
+    const image: Picture = value;
+    const result = later(image, [image], () => pass(code(toneOf(image, colored)), { image, ...inked(shade.colors, shade.stops) }).image);
+    return { result } as Result<T>;
   }
 
-  display({ value, color, stops }: Row<T>) {
-    const { outputs, index } = all<Recolor<T>>(), { result } = outputs[index] ?? {};
+  display({ value, color = [], stops }: Partial<Row<T>>, made?: Result<T>) {
+    const { result } = made ?? {};
     const { handles } = this;
     const shade = ramp(color, rowKeys("color"), handles, stops, { ends: true }), counts = isPicture(value) ? histogram(value, "Level") : null;
-    const x = (t: number) => rim + span * t, pictured = isPicture(value) || value === null && kindsOf(typeOf("value")).some(({ type }) => type === "texture");
+    const x = (t: number) => rim + span * t, pictured = isPicture(value) || value === undefined && kindsOf(typeOf("value")).some(({ type }) => type === "texture");
     const strip = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       if (!shade) return p.show(null, 0, 0, width, height);

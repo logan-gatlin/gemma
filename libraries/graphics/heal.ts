@@ -1,4 +1,4 @@
-import { type Picture, type Pull, type Handler, type Vector2, all, type Range, type Step } from "@gemma/core";
+import { type Picture, type Pull, type Handler, type Vector2, type Range, type Step } from "@gemma/core";
 import { clamp, scrollPicture } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
 import { choose, mend, warm, type Picked, type Spot } from "./patch.ts";
@@ -126,12 +126,12 @@ function tool(p: Pen, x: number, onPress: Handler | false, path: string, down = 
 
 type Row = {
   /** The photo or film to retouch. */
-  image: Picture | null;
+  image: Picture;
 };
 
 type Result = {
   /** The retouched picture, without the rings. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Heal {
@@ -152,20 +152,16 @@ export default class Heal {
   place: Spot["path"][number] = center;
   pan = false;
   hidden = false;
-  private picks: (readonly Picked[])[] = [];
+  private picks: readonly Picked[] = [];
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ image }: Row): Result {
     warm();
     foreseePass(() => [magnify]);
-    this.picks.length = given.length;
     const { spots: patches } = this;
-    return given.map(({ image }, i) => {
-      if (!image) return { image: null };
-      if (patches.some(spot => !spot.path.length)) throw "A spot needs a point";
-      const result = mend(image, patches, this.picks[i] ?? []);
-      this.picks[i] = result.picked;
-      return { image: result.image };
-    });
+    if (patches.some(spot => !spot.path.length)) throw "A spot needs a point";
+    const result = mend(image, patches, this.picks);
+    this.picks = result.picked;
+    return { image: result.image };
   }
 
   finish() {
@@ -178,8 +174,8 @@ export default class Heal {
     return { spots: spots.toSpliced(i, 1) };
   }
 
-  display({ image }: Row) {
-    const { outputs, index } = all<Heal>(), result = outputs[index]?.image, picked = this.picks[index];
+  display({ image }: Partial<Row>, made?: Result) {
+    const result = made?.image, picked = this.picks;
     const { zoom, place, selected, editing, radius: next, clone: stamp, pan, hidden } = this;
     const { spots } = this, chosen = spots[selected], lens = image && frame(image, zoom, place);
     const edit = editing && chosen, radius = edit ? edit.radius : next, clone = edit ? edit.clone : stamp;

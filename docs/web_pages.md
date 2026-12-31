@@ -6,15 +6,15 @@ The element’s `set` and `get` methods exchange values with nodes through `page
 ```ts
 import { read, write } from "@gemma/core";
 
-type Result = { percent: number | null };
+type Result = { percent: number };
 
 export default class PageLevel {
   static meta = { name: "Page level" };
-  execute(): Result[] {
+  execute(): Result | undefined {
     const level = read("page:warmth");
     const percent = typeof level === "number" ? level * 100 : null;
     write("page:percent", percent);
-    return [{ percent }];
+    if (percent !== null) return { percent };
   }
 }
 ```
@@ -76,7 +76,8 @@ The page loads the decoder when it reads the file.
 A server with HTTP range support allows playback of part of a long recording before the whole file arrives.
 
 A page has no microphone input.
-Sound Input, `read("sound:")`, and `read("sound:Desk")` all return `null`.
+Sound Input has no value.
+Both `read("sound:")` and `read("sound:Desk")` return `null`.
 Gemma reports the unsupported input at export and never asks the visitor for microphone access.
 
 ## Conditional audio
@@ -88,19 +89,15 @@ An empty address would not have this effect.
 ```ts
 import { delta, read, write, type Address, type Sound } from "@gemma/core";
 
-type Row = { device: Address<"sound:", "save"> | null; audio: Sound | null };
+type Row = { device: Address<"sound:", "save">; audio: Sound };
 
 export default class OnCue {
   static meta = { name: "On cue" };
   device = "sound:";
-  execute(given: readonly Row[]) {
-    if (!read("page:listen")) return [];
-    for (const { device, audio } of given) {
-      if (!device || audio === null) continue;
-      delta();
-      write(device + "?append", audio);
-    }
-    return [];
+  execute({ device, audio }: Row) {
+    if (!device || !read("page:listen")) return;
+    delta();
+    write(device + "?append", audio);
   }
 }
 ```

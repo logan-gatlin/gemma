@@ -1,4 +1,4 @@
-import { all, type Color, type Several, type Table } from "@gemma/core";
+import { type Color, type Several, type Table } from "@gemma/core";
 import { loose, mustMatch, number, plugged, rowKeys } from "@gemma/core/internal.ts";
 import { canvas, column, moved, plate, screen } from "@gemma/ui";
 import { boundedColor, tint } from "./stops.ts";
@@ -6,7 +6,7 @@ import { boundedColor, tint } from "./stops.ts";
 const { max, min } = Math;
 const width = 292, left = 76, span = 132, percent = number({ min: 0, max: 1, unit: "%" });
 
-function sharesOf(colors: readonly (Color | null | undefined)[], names: readonly string[], weights: Table<number>, wired?: readonly (number | null)[] | null) {
+function sharesOf(colors: readonly (Color | undefined)[], names: readonly string[], weights: Table<number>, wired?: readonly number[]) {
   if (wired) mustMatch(["Weights", "Color"], wired, colors);
   const shares = new Array<number | null>(colors.length);
   let total = 0, count = 0;
@@ -27,14 +27,14 @@ function sharesOf(colors: readonly (Color | null | undefined)[], names: readonly
 
 type Row = {
   /** A color to mix in. */
-  color: Several<Color | null>;
+  color: Several<Color | undefined>;
   /** How much of each color goes in, instead of the faders. */
-  weights?: readonly (number | null)[] | null;
+  weights?: readonly number[];
 };
 
 type Result = {
   /** The mixed color. */
-  mixed: Color | null;
+  mixed: Color;
 };
 
 export default class Mix {
@@ -53,31 +53,28 @@ export default class Mix {
   faders: Record<string, number> = Object.freeze({});
   color: Color[] = [];
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ color: colors, weights }: Row): Result | undefined {
     const { faders } = this, names = rowKeys("color");
-    return given.map(({ color: colors, weights }) => {
-      if (weights === null) return { mixed: null };
-      const shares = sharesOf(colors, names, faders, weights);
-      if (shares.every(share => share === null)) return { mixed: null };
-      let r = 0, g = 0, b = 0, alpha = 0;
-      for (let i = 0; i < shares.length; i++) {
-        const share = shares[i], value = colors[i];
-        if (!share || !value) continue;
-        const color = boundedColor(value), part = share * color[3];
-        r += color[0] * part;
-        g += color[1] * part;
-        b += color[2] * part;
-        alpha += part;
-      }
-      const whole = alpha || 1;
-      const mixed: Color = [r / whole, g / whole, b / whole, alpha];
-      return { mixed };
-    });
+    const shares = sharesOf(colors, names, faders, weights);
+    if (shares.every(share => share === null)) return;
+    let r = 0, g = 0, b = 0, alpha = 0;
+    for (let i = 0; i < shares.length; i++) {
+      const share = shares[i], value = colors[i];
+      if (!share || !value) continue;
+      const color = boundedColor(value), part = share * color[3];
+      r += color[0] * part;
+      g += color[1] * part;
+      b += color[2] * part;
+      alpha += part;
+    }
+    const whole = alpha || 1;
+    const mixed: Color = [r / whole, g / whole, b / whole, alpha];
+    return { mixed };
   }
 
-  display({ color: colors, weights }: Row) {
+  display({ color: colors = [], weights }: Partial<Row>, result?: Result) {
     const { faders } = this, names = rowKeys("color");
-    const { outputs, index } = all<Mix>(), { mixed } = outputs[index] ?? {};
+    const { mixed } = result ?? {};
     const wired = plugged("weights");
     const shares = !wired || weights?.length === names.length ? sharesOf(colors, names, faders, weights) : [];
     const known = shares.filter(share => share != null).length;

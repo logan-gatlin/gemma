@@ -1,4 +1,4 @@
-import { dense, type Color, type Gappy, type Vector2 } from "@gemma/core";
+import { type Color, type Vector2 } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
 import { gathered, mapped, type Drawing, type Gradient, type Layer, type Paint } from "./drawing.ts";
 import type { Path } from "./knots.ts";
@@ -13,27 +13,25 @@ interface Sheet { layer: Layer; path: Path; id: string }
 interface Artwork { path: Path; drawing?: Drawing; sheets: Sheet[] }
 const empty: Path = { contours: [] };
 
-function clean(path: Gappy<Path>): Path {
-  const good = (c: typeof path.contours[number]) => !!c?.knots.length;
-  return dense(path.contours.every(good) ? path : { contours: path.contours.filter(good) });
+function clean(path: Path): Path {
+  const good = (c: typeof path.contours[number]) => !!c.knots.length;
+  return path.contours.every(good) ? path : { contours: path.contours.filter(good) };
 }
 
-function picture(value: Gappy<Drawing>): Drawing {
+function picture(value: Drawing): Drawing {
   const layers: Layer[] = [];
   for (const layer of value.layers) {
-    if (!layer?.path) continue;
     const path = "contours" in layer.path ? clean(layer.path) : layer.path.flatMap(part => {
-      if (!part?.path) return [];
       const path = clean(part.path);
       return path.contours.length ? [path === part.path ? part : { ...part, path }] : [];
     });
     if (!("contours" in path ? path.contours.length : path.length)) continue;
-    layers.push(dense(path === layer.path ? layer : { ...layer, path }));
+    layers.push(path === layer.path ? layer : { ...layer, path });
   }
-  return layers.length === value.layers.length && layers.every((layer, i) => layer === value.layers[i]) ? value as Drawing : { layers };
+  return layers.length === value.layers.length && layers.every((layer, i) => layer === value.layers[i]) ? value : { layers };
 }
 
-export const artwork = memo((value: Gappy<Shape>): Artwork => {
+export const artwork = memo((value: Shape): Artwork => {
   if ("contours" in value) {
     const path = clean(value);
     return { path, sheets: [{ id: "0", layer: { path, fill: [0, 0, 0, 1] }, path }] };
@@ -43,7 +41,7 @@ export const artwork = memo((value: Gappy<Shape>): Artwork => {
     drawing.layers.forEach((layer, i) => sheets.push({ layer, path: gathered(layer.path), id: key + i }));
   }
   if ("layers" in value) add(picture(value));
-  else for (const piece of value) if (piece) {
+  else for (const piece of value) {
     const [x, y] = piece.position;
     add(mapped(picture(piece.drawing), [1, 0, 0, 1, x, y]), piece.id + "/");
   }

@@ -277,6 +277,32 @@ impl<'a> Tree<'a> {
         let scale = self.scale;
         let mut el = div();
         *el.style() = part.style.project(scale);
+        if root
+            && let Some((editor, card)) = self.card
+            && editor.worker.snapshot.parents.contains_key(card.id)
+        {
+            for shadow in el.style().box_shadow.iter_mut().flatten() {
+                shadow.offset *= 0.55;
+                shadow.blur_radius *= 0.55;
+            }
+        }
+        if let Some(mount) = &part.mount {
+            let bays = self
+                .measuring
+                .as_ref()
+                .map(|(_, ask)| ask.bays)
+                .or_else(|| self.card.map(|(_, card)| card.layout.bays.as_slice()));
+            if let Some(bay) = bays.and_then(|bays| bays.iter().find(|b| b.mount == *mount)) {
+                let room = bay.room.size;
+                el = el.flex_none();
+                if el.style().size.width.is_none() {
+                    el = el.w(room.width * scale);
+                }
+                if el.style().size.height.is_none() {
+                    el = el.h(room.height * scale);
+                }
+            }
+        }
         if let Some(area) = part.shape() {
             let [x, y, width, height] = area.bounds().map(|n| px(n * scale));
             el = el.absolute().left(x).top(y).w(width).h(height);
@@ -832,21 +858,40 @@ impl Editor {
         let grabbed = self.drag.as_ref().and_then(Drag::control);
         let grabbed = grabbed.map(|held| held.node.clone());
         let time = self.pace.time;
-        for (id, layout) in self.layouts.iter_mut() {
+        let mut ids: Vec<_> = self
+            .layouts
+            .iter()
+            .filter(|(_, layout)| layout.needs_measurement())
+            .map(|(id, _)| id.clone())
+            .collect();
+        let snapshot = &self.worker.snapshot;
+        if !snapshot.parents.is_empty() {
+            ids.sort_by_cached_key(|id| std::cmp::Reverse(snapshot.ancestors(id).count()));
+        }
+        for id in &ids {
             let Some(display) = self.worker.previews.displays.get(id) else {
                 continue;
             };
+            let mut layout = self.layouts.remove(id).unwrap();
+            let opening = self
+                .dock
+                .as_ref()
+                .filter(|d| d.place.host == *id)
+                .and_then(|d| Some((d.place.field.as_str(), d.opening?)));
+            layout.size_bays(&self.layouts, opening);
             let before = layout.bounds;
-            if settle(display, layout, &self.worker.snapshot.interfaces[id]) {
+            if settle(display, &mut layout, &snapshot.interfaces[id]) {
+                layout.extend_rails(snapshot);
                 if still {
-                    self.glides.leave(id, None, layout);
+                    self.glides.leave(id, None, &layout);
                 }
                 self.glides
-                    .meet(id, layout, grabbed.as_ref() == Some(id), time);
+                    .meet(id, &layout, grabbed.as_ref() == Some(id), time);
                 self.canvas.owe([id.clone()]);
                 let seat = self.crowd.entry(id.clone());
                 seat.or_insert(Placement::Grown(before));
             }
+            self.layouts.insert(id.clone(), layout);
         }
         self.glides.measured();
         let (mut resized, mut open) = (false, vec![]);

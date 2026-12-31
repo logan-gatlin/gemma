@@ -32,13 +32,13 @@ fn update(live: &mut LiveGraph, graph: &Graph) {
     until(|| live.update(graph));
 }
 
-const VALUE: &str = "export default class { n = 1; static test = 'fields n:number; in n; out n:number'; execute(given) { return given; } };";
-const CLOCK: &str = "export default class { static test = 'out n:number'; execute() { return [{ n: performance.now() }]; } };";
+const VALUE: &str = "export default class { n = 1; static test = 'fields n:number; in n; out n:number'; execute(row) { return row; } };";
+const CLOCK: &str = "export default class { static test = 'out n:number'; execute() { return { n: performance.now() }; } };";
 const WORK: &str = "let runs = 0;
 export default class {
     runs = 0;
     static test = 'fields runs:number; in runs n:number; out n:number';
-    execute([{ n }]) { runs++; if (n > 1000) for (;;) Bun.sleepSync(1); return [{ n }]; }
+    execute({ n }) { runs++; if (n > 1000) for (;;) Bun.sleepSync(1); return { n }; }
     display() { return gp.text(runs); }
 };";
 
@@ -56,7 +56,7 @@ fn many_quick_nodes_may_take_longer_together_than_one_may_alone() {
     let _turn = alone();
     let ids: Vec<_> = (0..24).map(|i| format!("w{i}")).collect();
     let nodes = ids.iter().map(|id| (id.as_str(), json!({"kind": "work"})));
-    let work = "export default class { static test = 'out n:number'; execute() { Bun.sleepSync(12); return [{ n: 1 }]; } };";
+    let work = "export default class { static test = 'out n:number'; execute() { Bun.sleepSync(12); return { n: 1 }; } };";
     let mut live = live(200, &[("work", work)], &graph(nodes.collect()));
     let start = Instant::now();
     let progress = live.advance_to(ms(0), 1).unwrap();
@@ -73,7 +73,7 @@ fn only_the_slow_nodes_of_a_row_are_switched_off() {
     let work = "export default class {
         on = false;
         static test = 'fields on:boolean; in on; out n:number';
-        execute([{ on }]) { if (on) for (;;) Bun.sleepSync(1); return [{ n: 1 }]; }
+        execute({ on }) { if (on) for (;;) Bun.sleepSync(1); return { n: 1 }; }
     };";
     let nodes = ids.each_ref().map(|id| {
         let on = ["b", "d"].contains(&id.as_str());
@@ -137,7 +137,30 @@ fn a_node_on_a_clock_waits_before_it_tries_again_and_the_clock_outlives_every_st
     let at = tick.next_multiple_of(100) + 100;
     live.advance_to(ms(at), 100).unwrap();
     live.refresh_at(&["t".into()], ms(at)).unwrap();
-    assert_eq!(live.results()["t"]["n"][0], 2000 + at);
+    assert_eq!(live.results()["t"]["n"], 2000 + at);
+}
+
+#[test]
+fn a_loop_after_many_ticks_is_stopped_without_restarting_the_engine() {
+    let _turn = alone();
+    let work = "export default class {
+        static test = 'out n:number';
+        n = 0;
+        execute() {
+            performance.now();
+            if (++this.n > 30000) for (;;) Bun.sleepSync(1);
+            return { n: this.n };
+        }
+    };";
+    let graph = common::every_ms(json!({"w": {"kind": "work"}}));
+    let mut live = live(100, &[("work", work)], &graph);
+    let ids = ["w".to_owned()];
+    live.advance_to(ms(29_999), 30_000).unwrap();
+    live.refresh_at(&ids, ms(29_999)).unwrap();
+    assert_eq!(live.results()["w"]["n"], 30_000);
+    assert!(!live.advance_to(ms(30_000), 1).unwrap().restarted);
+    let frame = look(&mut live, &ids, None);
+    assert!(frame.errors["w"].contains("took longer than 0.1 s"));
 }
 
 #[test]
@@ -154,19 +177,19 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
     let count = "export default class {
         static test = 'out n:number';
         count = 0;
-        execute() { performance.now(); return [{ n: ++this.count }]; }
+        execute() { performance.now(); return { n: ++this.count }; }
     };";
     let block = "export default class {
         on = true;
         static test = 'fields on:boolean; in on; out n:number';
-        execute([{ on }]) { if (on && performance.now() > 4) Bun.sleepSync(60_000); return [{ n: 1 }]; }
+        execute({ on }) { if (on && performance.now() > 4) Bun.sleepSync(60_000); return { n: 1 }; }
         display() { return gp.div(); }
     };";
     let long = "export default class {
         n = 0;
         static test = 'fields n:number; in n; out list:number[][]';
-        execute(rows) { return rows.map(({ n }) => ({ list: Array.from({ length: 200 }, () => [n, 1]) })); }
-        display() { const outputs = all().outputs[0] ?? {}; return gp.text(String(outputs.list[199][0])); }
+        execute({ n }) { return { list: Array.from({ length: 200 }, () => [n, 1]) }; }
+        display(_, result) { const outputs = result ?? {}; return gp.text(String(outputs.list[199][0])); }
     };";
     let nodes = [
         ("count", count),
@@ -223,22 +246,22 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
     let ink = "export default class {
         on = false;
         static test = 'fields on:boolean; in on; out image:texture';
-        execute(rows) { return rows.map(({ on }) => ({ image: { width: 1, height: 1, data: () => {
-            if (on) for (;;) Bun.sleepSync(1); Bun.sleepSync(12); return new Uint8Array(4).fill(7); } } })); }
+        execute({ on }) { return { image: { width: 1, height: 1, data: () => {
+            if (on) for (;;) Bun.sleepSync(1); Bun.sleepSync(12); return new Uint8Array(4).fill(7); } } }; }
     };";
     let sum = "export default class {
-        static test = 'in p*:texture; out n:number';
-        execute([{ p }]) { let n = 0;
+        static test = 'in p*?:texture; out n:number';
+        execute({ p }) { let n = 0;
             for (const image of p) if (image) n += image.data[0];
-            return [{ n }]; }
+            return { n }; }
     };";
     let kinds = [("ink", ink), ("sum", sum)];
     let mut live = live(200, &kinds, &graph(nodes));
     let ids = ["good", "dark", "bad"].map(String::from);
     live.refresh_at(&ids, ms(0)).unwrap();
     live.refresh_at(&ids, ms(10)).unwrap();
-    assert_eq!(live.results()["good"]["n"][0], 7 * 24);
-    assert_eq!(live.results()["dark"]["n"][0], 7);
+    assert_eq!(live.results()["good"]["n"], 7 * 24);
+    assert_eq!(live.results()["dark"]["n"], 7);
     assert_eq!(live.errors().keys().collect::<Vec<_>>(), ["bad"]);
 }
 
@@ -249,7 +272,7 @@ fn a_blocked_face_retries_once_even_if_its_outputs_keep_changing() {
     let view = r#"import { appendFileSync } from "node:fs";
         export default class {
             static test = 'out time:number';
-            execute() { return [{ time: performance.now() }]; }
+            execute() { return { time: performance.now() }; }
             display() {
                 appendFileSync("tries", "-");
                 Bun.sleepSync(60_000);
@@ -374,26 +397,26 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
             "late-late":{"kind":"later","inputs":{"n":"late.n"}}
         });
         let tally = "export default class {
-            static test = 'in n:number image:texture; out n:number';
+            static test = 'in n?:number image?:texture; out n:number';
             count = 0;
-            execute([{ n, image }]) {
+            execute({ n, image }) {
                 performance.now();
                 if (image) try { image.data; } catch {}
                 this.count += (n ?? 0) + 1;
-                return [{ n: this.count }];
+                return { n: this.count };
             }
         }";
         let later = "export default class {
             static test = 'in n:number; out n:number';
-            queue = [null, null];
-            execute([{ n }]) { performance.now(); this.queue.push(n ?? 0); return [{ n: this.queue.shift() }]; }
+            queue = [undefined, undefined];
+            execute({ n }) { performance.now(); this.queue.push(n ?? 0); return { n: this.queue.shift() }; }
         }";
         let slow = "export default class {
             on = true;
             static test = 'fields on:boolean; in n:number on; out n:number image:texture';
-            execute([{ n, on }]) {
+            execute({ n, on }) {
                 if (on && n === 4) for (;;) Bun.sleepSync(1);
-                return [{ n, image: { width: 1, height: 1, data: () => { if (on) for (;;) Bun.sleepSync(1); return new Uint8Array(4); } } }];
+                return { n, image: { width: 1, height: 1, data: () => { if (on) for (;;) Bun.sleepSync(1); return new Uint8Array(4); } } };
             }
         }";
         let kinds = [("tally", tally), ("later", later), ("slow", slow)];

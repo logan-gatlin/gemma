@@ -1,4 +1,4 @@
-import { dense, type Numbers, type Picture, type Size, type Vector3 } from "@gemma/core";
+import type { Numbers, Picture, Size, Vector3 } from "@gemma/core";
 import { memo, vectors } from "@gemma/core/internal.ts";
 import { corner } from "@gemma/graphics/corner.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
@@ -93,7 +93,7 @@ export function paint(camera: View, size: Size & { readonly least?: number }, th
     })), ...scene.clouds.length ? [splats(scene, sceneSize.views[0].values, codes.length)] : []],
     codes: [...codes.map(code => shading(program(code))), ...scene.clouds.length ? [splatting] : []],
     own: shaders.map(shader => {
-      const { source, numbers, images, lists } = dense(shader);
+      const { source, numbers, images, lists } = shader;
       return { numbers: packed(program(source), numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) };
     }),
   });

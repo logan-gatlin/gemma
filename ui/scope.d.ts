@@ -83,6 +83,7 @@ declare global {
     tracks?: Map<string, Travel | Steady | Stay | InkTrace>;
   }
   interface Card {
+    readonly slots?: Table<{ readonly rack: boolean; readonly items: readonly { readonly node: string }[] }>;
     readonly guest?: boolean;
     readonly canvases?: Generator<void, void>[];
     prepare(paint: () => boolean): boolean;

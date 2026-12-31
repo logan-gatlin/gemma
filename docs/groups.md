@@ -65,7 +65,7 @@ An independent group has no separate rate setting.
 Its [live clock](time.md#live-playback) tracks the time between its own ticks.
 At the start of a tick each group reads the latest complete values from the others.
 
-- Outputs are `null` until the first result is ready.
+- Outputs are `undefined` until the first result is ready.
 - All outputs from the group belong to the same completed tick.
   Two hand positions, for example, refer to the same frame.
 - A brief pulse can fall between receiving ticks.

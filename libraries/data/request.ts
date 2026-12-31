@@ -1,4 +1,4 @@
-import { all, warn, type Picture, type Table } from "@gemma/core";
+import { warn, type Picture, type Table } from "@gemma/core";
 import { internal, plugged, mediaIn, pixelsAs, played, playPress, request, rises, type ServiceCall } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { page, width } from "./page.ts";
@@ -35,11 +35,10 @@ function refused(status: number) {
   return `The service refused the request (${status}).`;
 }
 
-function prepare(address: string, method: string, body: unknown, fields: Table<unknown> | null | undefined): ServiceCall {
+function prepare(address: string, method: string, body: unknown, fields: Table<unknown> | undefined): ServiceCall {
   const url = isAddress(address) && URL.parse(address);
   if (!url) throw "Enter an http:// or https:// address.";
   if (url.username || url.password) throw "Connect a record to Headers for the key.";
-  if (fields === null) throw "The headers are missing.";
   const headers = new Headers();
   for (const [name, value] of Object.entries(fields ?? {})) {
     if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") throw "Each header needs a value.";
@@ -79,20 +78,20 @@ function prepare(address: string, method: string, body: unknown, fields: Table<u
 
 type Row = {
   /** Where to send the request, starting with http:// or https://. */
-  address: string | null;
+  address: string;
   /** Text, a record sent as JSON or a picture sent as PNG. */
-  body: string | Table<unknown> | Picture | null;
+  body: string | Table<unknown> | Picture;
   /** A record of headers, which can take keys from a file to keep them out of the project. */
-  headers?: Table<unknown> | null;
+  headers?: Table<unknown>;
   /** Send once when this turns on, replacing any request on its way. */
-  send: boolean | null;
+  send: boolean;
 };
 
 type Result = {
   /** The last successful reply, even while waiting or after a failure. */
-  text: string | null;
+  text: string | undefined;
   /** On while waiting for the service to answer. */
-  waiting: boolean | null;
+  waiting: boolean;
 };
 
 export default class Request {
@@ -109,33 +108,26 @@ export default class Request {
   address = "";
   body = "";
   send = false;
-  sent: (boolean | null)[] = [];
-  errors: (string | null)[] = [];
+  private sent?: boolean;
+  private error?: string;
 
-  execute(given: readonly Row[]): Result[] {
-    const { method } = this;
-    this.errors.length = this.sent.length = given.length;
-    return given.map((row, i) => {
-      const address = row.address?.trim() ?? "", send = rises(row, { send: this.sent[i] }, "send") || played() === i + 1;
-      this.sent[i] = row.send;
-      const { text, waiting, error } = request(address, send ? () => {
-        const { headers } = row, body = method === "GET" ? undefined : row.body;
-        if (method !== "GET" && body == null) throw "The body is missing.";
-        return prepare(address, method, body, headers);
-      } : undefined, i);
-      this.errors[i] = error;
-      if (error) warn(given.length > 1 ? "Item " + (i + 1) + ": " + error : error);
-      return { text, waiting };
-    });
+  execute(row: Row): Result {
+    const { method } = this, address = row.address.trim();
+    const send = rises(row, { send: this.sent }, "send") || played() === 1;
+    this.sent = row.send;
+    const { text, waiting, error } = request(address, send ? () => prepare(address, method, method === "GET" ? undefined : row.body, row.headers) : undefined);
+    this.error = error ?? undefined;
+    if (error) warn(error);
+    return { text: text ?? undefined, waiting };
   }
 
-  display({ address }: Row) {
-    const { method } = this, { outputs, index } = all<Request>(), error = this.errors[index], { text, waiting } = outputs[index] ?? {};
+  display({ address }: Partial<Row>, output?: Result) {
+    const { method, error } = this, { text, waiting } = output ?? {};
     const paper = page(text ?? "", { rows: 5 }, (p, y) => {
       const color = waiting ? "hand" : error ? "fault" : "cable";
       p.show(!!waiting || !!error || text != null, 5, y, 24, 31, { color });
       p.show(waiting ? "Waiting…" : error || (text != null ? "Received" : "Ready"), 32, y, width - 122, 31, { align: "start", size: 13, color });
-      p.show("Send", width - 83, y, 83, 31, { fill: "key", onPress: playPress(index + 1) });
+      p.show("Send", width - 83, y, 83, 31, { fill: "key", onPress: playPress(1) });
     });
     const warning = !plugged("address") && holdsKey(address?.trim() ?? "") && canvas(width, 26, p => {
       p.rect(0, 0, width, 26, "glass");

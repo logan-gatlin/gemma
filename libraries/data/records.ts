@@ -29,8 +29,8 @@ const part = (value: unknown, step: string | number): unknown => typeof step ===
 
 function fit(value: unknown, type: Type, lists: number): unknown {
   if (lists && Array.isArray(value)) return value.map(item => fit(item, type, lists - 1));
-  if (lists || !known(value)) return null;
-  return type === "color" ? shades.from(value) : type === "any" || typeof value === type ? value : null;
+  if (lists || value === undefined) return;
+  return type === "color" ? shades.from(value) ?? undefined : type === "any" || typeof value === type ? value : undefined;
 }
 
 function take(value: unknown, path: Path, type: Type, lists: number, i = 0): unknown {
@@ -40,7 +40,7 @@ function take(value: unknown, path: Path, type: Type, lists: number, i = 0): unk
     value = part(value, step);
   }
   if (i === path.length) return fit(value, type, lists);
-  if (!known(value)) return null;
+  if (!known(value)) return;
   const items = Array.isArray(value) ? value : [value], taken = new Array<unknown>(items.length);
   for (let k = 0; k < taken.length; k++) taken[k] = take(items[k], path, type, lists, i + 1);
   return taken;

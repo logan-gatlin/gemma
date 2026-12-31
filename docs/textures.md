@@ -7,25 +7,22 @@ Its `data` holds the pixel values or a function that produces them.
 ```ts drawn
 import type { Color, PictureSource } from "@gemma/core";
 
-type Row = { ink: Color | null };
-type Result = { image: PictureSource | null };
+type Row = { ink: Color };
+type Result = { image: PictureSource };
 
 export default class Swatch {
   static meta = { name: "Swatch" };
   ink: Color = [1, 0.5, 0, 1];
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ ink }) => {
-      if (ink === null) return { image: null };
-      const [r, g, b, a] = ink;
-      const width = 240, height = 150;
-      function data() {
-        const pixel = [r, g, b, a].map(n => Math.round(255 * n));
-        const bytes = new Uint8Array(width * height * 4);
-        for (let i = 0; i < bytes.length; i += 4) bytes.set(pixel, i);
-        return bytes;
-      }
-      return { image: { width, height, data } };
-    });
+  execute({ ink }: Row): Result {
+    const [r, g, b, a] = ink;
+    const width = 240, height = 150;
+    function data() {
+      const pixel = [r, g, b, a].map(n => Math.round(255 * n));
+      const bytes = new Uint8Array(width * height * 4);
+      for (let i = 0; i < bytes.length; i += 4) bytes.set(pixel, i);
+      return bytes;
+    }
+    return { image: { width, height, data } };
   }
 }
 ```
@@ -65,7 +62,7 @@ A filter can capture the input picture and read `image.data` later.
 A time-dependent pattern can capture `const ms = performance.now()`.
 
 Reading a [clock](time.md#clocks) inside `data`, even with `Date.now()`, causes a fault at the node that made the texture.
-The same applies to `given`, [`all`](execute.md#all), `read()`, and `signal()`, even for a field that `execute` already read.
+The same applies to the input record, `read()`, and `signal()`, even for a field that `execute` already read.
 
 ## Pixel faults
 
@@ -73,7 +70,7 @@ A fault in `data` belongs to one picture.
 Its dimensions remain available.
 Other outputs, list items, and the receiving node can continue working.
 
-During playback the source node shows the fault, and a port that needs the pixels receives `null`.
+During playback the source node shows the fault, and a port that needs the pixels receives `undefined`.
 During [film export](time.md#exact-runs) the fault stops the film only when the pixels are read.
 
 ## Pixel access
@@ -104,17 +101,14 @@ Other textures keep their [pixel format](#pixel-order).
 import { glance, type Picture } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
 
-type Row = { image: Picture | null };
+type Row = { image: Picture };
 
 export default class FirstPixel {
   static meta = { name: "First pixel" };
-  execute(_given: readonly Row[]) {
-    return [];
-  }
-  display({ image }: Row) {
+  execute(_row: Row) {}
+  display({ image }: Partial<Row>) {
     const copy = image && glance(image);
-    const first = copy?.data[0] ?? null;
-    return plate(field("image"), readout(first));
+    return plate(field("image"), readout(copy?.data[0]));
   }
 }
 ```
@@ -182,7 +176,7 @@ Shader uses the Image port for the texture named `image`, or for the first textu
 The remaining inputs go into `parameters` in declaration order.
 For Disc, Radius comes first and Ink second.
 An unconnected control starts at the default in the code.
-A value of the wrong type leaves the pictures for that item empty and puts a warning on the card.
+A value of the wrong type leaves the picture outputs empty and puts a warning on the card.
 
 The additional outputs form a [group](io.md#input-groups) called `extras`.
 In [workspace.json](workspace.md#cables), Disc’s Glow is `extras0`.
@@ -205,7 +199,7 @@ A final comma followed by a double-quoted sentence supplies the port description
 | `array<f32>`, `array<vec2f>`, `array<vec3f>`, `array<color>` | | Indexed list. For `points[i]` the `i32` length is `pointsCount`, including [gaps](#gaps-in-a-shader-list). |
 
 For `gray` and `map`, the default fills an unconnected texture.
-A cable carrying `null` gives a transparent texture.
+A connected cable with no value gives a transparent texture.
 
 Shader accepts up to 16 textures, including `gray` and `map`, and up to 8 lists.
 The limit of 500 non-texture inputs counts each vector and each list once.
@@ -225,7 +219,7 @@ The `gray` and `map` types are input-only.
 
 ## Gaps in a shader list
 
-A [gap](execute.md#gaps) counts toward the length of a list.
+A `null` item counts toward the length of a list.
 Every component of the missing item is `NaN`.
 
 With `input points: array<vec2f>;` and `[[2, 3], null, [4, 5]]`, `pointsCount` is 3.
@@ -269,17 +263,14 @@ const code = `
   }
 `;
 
-type Row = { image: Picture | null; amount: Percent | null };
-type Result = { image: Picture | null };
+type Row = { image: Picture; amount: Percent };
+type Result = { image: Picture };
 
 export default class Fade {
   static meta = { name: "Fade" };
   amount = 0.5;
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ image, amount }) => {
-      if (image === null) return { image: null };
-      return pass(code, { image, amount }) ?? { image: null };
-    });
+  execute({ image, amount }: Row): Result {
+    return pass(code, { image, amount });
   }
 }
 ```

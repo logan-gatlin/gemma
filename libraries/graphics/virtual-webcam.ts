@@ -5,11 +5,11 @@ import { videoPanel } from "./video-panel.ts";
 
 type Row = {
   /** The picture to show. */
-  image: Picture | null;
+  image: Picture | undefined;
   /** The name other programs see in their list of cameras. */
-  name: Address<"camera:", "save"> | null;
+  name: Address<"camera:", "save">;
   /** Shows the picture to other programs while this is on. */
-  on: boolean | null;
+  on: boolean;
 };
 
 export default class VirtualWebcam {
@@ -25,25 +25,15 @@ export default class VirtualWebcam {
   name: Address<"camera:", "save"> = "camera:Gemma";
   on = false;
 
-  active = new Set<string>();
+  private active?: string;
 
-  execute(given: readonly Row[]) {
-    const next = new Set<string>();
-    const results = given.map(({ image, name, on }) => {
-      if (name) {
-        if (on) next.add(name);
-        else next.delete(name);
-        this.active.delete(name);
-        write(name, on ? image : null);
-      }
-      return {};
-    });
-    for (const name of this.active) write(name, null);
-    this.active = next;
-    return results;
+  execute({ image, name, on }: Row) {
+    if (this.active && this.active !== name) write(this.active, null);
+    if (name) write(name, on && image ? image : null);
+    this.active = on ? name : undefined;
   }
 
-  display({ image }: Row) {
+  display({ image }: Partial<Row>) {
     return plate(videoPanel(image).ports({ input: "image" }), field("name"), row(field("on"), sendLamp()));
   }
 }

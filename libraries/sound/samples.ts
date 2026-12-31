@@ -10,10 +10,14 @@ export function silence(rate = standard): Sound {
 
 export interface Source { rate?: number; key?: string; conversion?: Conversion; tail?: { samples: Float32Array; from: number } }
 
-export function incoming(sound: Sound | null, last?: Source | null, port = "sound"): { sound: Sound; source: Source; ended: boolean } | null {
-  if (last?.key && last.key !== soundKey(port)) last = null;
+interface Input { sound: Sound; source: Source; ended: boolean }
+
+export function incoming(sound: Sound, last?: Source, port?: string): Input;
+export function incoming(sound: Sound | undefined, last?: Source, port?: string): Input | undefined;
+export function incoming(sound: Sound | undefined, last?: Source, port = "sound"): Input | undefined {
+  if (last?.key && last.key !== soundKey(port)) last = undefined;
   if (!sound) {
-    if (!typeOf(port)) return null;
+    if (!typeOf(port)) return;
     const block = silence(last?.rate), { samples } = block, source: Source = { rate: block.rate, ...last?.key && { key: last.key } };
     let tail = last?.tail;
     if (!samples.length && last?.conversion) source.conversion = last.conversion;
@@ -34,23 +38,18 @@ export function incoming(sound: Sound | null, last?: Source | null, port = "soun
   return { sound: block.sound, ended: false, source: { rate: standard, ...block.state && { key: soundKey(port), conversion: block.state } } };
 }
 
-export type Sounds = readonly (Sound | null)[] | null;
+export type Sounds = Sound | readonly Sound[] | undefined;
 
 export function strips(sound: readonly Sounds[], names: readonly string[], levels?: Table<number>) {
-  return sound.map((list, i) => {
-    const name = names[i] ?? "sound" + i, key = soundKey(name), parts: Part[] = [];
-    list?.forEach((block, i) => {
-      if (block) {
-        const id = Reflect.get(block, "id");
-        parts.push([key + (id === undefined ? "." + i : ":" + id), block, levels?.[name] ?? 1]);
-      }
-    });
+  return sound.map((input, i) => {
+    const name = names[i] ?? "sound" + i, key = soundKey(name), gain = levels?.[name] ?? 1;
+    const list = !input ? [] : "samples" in input ? [input] : input;
+    const parts = list.map((block, i): Part => [key + "." + i, block, gain]);
     return { name, parts };
   });
 }
 
-export function unplugged(mixed: Sound, channels: Channels, previous?: Channels) {
-  if (!previous) return;
+export function unplugged(mixed: Sound, channels: Channels, previous: Channels) {
   for (const key in previous) {
     const last = previous[key];
     if (!last.end || channels[key]) continue;

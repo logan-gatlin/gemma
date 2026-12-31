@@ -61,7 +61,7 @@ fn nested_elements_share_the_validation_of_ports_and_actions() {
           bad = 0;
           flag = true;
           static test = 'fields bad:{"type":"number","unit":"%"} flag:boolean; in bad flag a:number; out v:number';
-          execute() { return [{v:3}]; }
+          execute() { return {v:3}; }
           display({ bad }) {
             const field = gp.text("a");
             switch(bad) {
@@ -117,7 +117,7 @@ fn actions_propose_atomic_patches_and_cannot_overwrite_driven_inputs() {
     engine
         .fixture(
             "source",
-            "export default class { static test = 'out out:number'; execute() { return [{out:0.75}]; } }",
+            "export default class { static test = 'out out:number'; execute() { return {out:0.75}; } }",
         ).unwrap();
     engine
         .fixture(
@@ -236,7 +236,7 @@ fn a_field_shows_the_value_of_the_file_that_its_input_refuses() {
           way = "In turn";
           word = "good";
           static test = 'fields count:number(,9) move:vector3 way:{"type":"choice","union":[{"type":"literal","literal":"In\u0020turn"},{"type":"literal","literal":"Together"}]} word:string; in count move way word; out sum:number';
-          execute(rows) { return rows.map(({count}) => ({ sum: count })); }
+          execute({count}) { return { sum: count }; }
           display({word}) { return gp.row().children([
             gp.text("").edit("count"), ...[0,1,2].map(i=>gp.text("").edit("move", { path: [i] })),
             gp.text(word).edit("word"),
@@ -278,7 +278,7 @@ fn an_unset_address_can_be_picked_or_typed() {
             }"#,
         ).unwrap();
     let mut live = engine.live(&single("reader")).unwrap();
-    assert_eq!(live.interfaces()["n"].config["file"], Value::Null);
+    assert!(!live.interfaces()["n"].config.contains_key("file"));
     let card = &look(&mut live, &["n".into()], None).displays["n"];
     assert!(card["error"].is_null(), "{card}");
     assert!(card.to_string().contains(r#""type":"file""#));
@@ -342,7 +342,7 @@ fn a_local_list_of_points_has_a_count_only_on_the_output() {
             r#"export default class {
                 at = [1, 2];
                 static test = 'fields at:vector2|vector2[]; in at; out value:vector2|vector2[]';
-                execute([{ at }]) { return [{ value: at }]; }
+                execute({ at }) { return { value: at }; }
             }"#,
         )
         .unwrap();
@@ -458,8 +458,8 @@ fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
         let executions = 0;
         export default class {
           static test = 'out n:number seconds:number';
-          execute() { return [{n:++executions,seconds:performance.now() / 1000}]; }
-          display() { const {n,seconds} = all().outputs[0] ?? {}; return gp.text(words(5)).children([gp.text(n),gp.text(seconds)]); }
+          execute() { return {n:++executions,seconds:performance.now() / 1000}; }
+          display(_, result) { const {n,seconds} = result ?? {}; return gp.text(words(5)).children([gp.text(n),gp.text(seconds)]); }
       }"#,
         ).unwrap();
     let mut live = engine.live(&single("clock")).unwrap();
@@ -499,8 +499,8 @@ fn a_short_list_and_a_record_stay_the_same_objects_while_nothing_in_them_changes
     const known = memo(() => ++made);
     export default class {
         static test = 'out now:number spot:record(x:number) few:number[]';
-        execute() { return [{now: performance.now(), spot: {x: 1}, few: [1, 2]}]; }
-        display() { const outputs = all().outputs[0] ?? {}; return gp.text(outputs.now).child(gp.text(known(outputs.spot) + " and " + known(outputs.few))); }
+        execute() { return {now: performance.now(), spot: {x: 1}, few: [1, 2]}; }
+        display(_, result) { const outputs = result ?? {}; return gp.text(outputs.now).child(gp.text(known(outputs.spot) + " and " + known(outputs.few))); }
     }"#;
     engine.fixture("still", source).unwrap();
     let mut live = engine.live(&single("still")).unwrap();
@@ -598,9 +598,9 @@ fn previews_preserve_media() {
             static test = 'out image:texture points:mesh(position:vector3)';
             execute() {
                 const image = { width:1,height:1, data: new Uint8Array([255,0,0,255]) };
-                return [{image, points:{position:[1,2,3,4,5,6,7,8,9]}}];
+                return {image, points:{position:[1,2,3,4,5,6,7,8,9]}};
             }
-            display() { const outputs = all().outputs[0] ?? {};
+            display(_, result) { const outputs = result ?? {};
                 if (glance(outputs.image).data[3] !== 255 ||
                     outputs.points.position[2] !== 3)
                     throw Error("invalid data");
@@ -612,8 +612,8 @@ fn previews_preserve_media() {
         .unwrap();
     let listed = "export default class {
         static test = 'out image:texture';
-        execute() { return [{ image: { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) } }]; }
-        display() { const {image} = all().outputs[0] ?? {}; return gp.image(image,{width:1,height:1}); }
+        execute() { return { image: { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) } }; }
+        display(_, result) { const {image} = result ?? {}; return gp.image(image,{width:1,height:1}); }
     }";
     engine.fixture("listed", listed).unwrap();
     let graph = json!({"nodes":{"n":{"kind":"media"},"listed":{"kind":"listed"}}});
@@ -653,12 +653,12 @@ fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
             seed = 0;
             stop = "";
             static test = 'fields seed:number stop:string; in seed stop; out color:texture gray:texture depth:texture solid:mesh(position:vector3,shade:number) none:mesh(position:vector3) digest:string';
-            EXECUTE([{ seed, stop }]) {
+            EXECUTE({ seed, stop }) {
                 if (stop === "simulation") process.exit(1);
                 const media = make(seed);
-                return [{ ...media, digest: digest(port => media[port]) }];
+                return { ...media, digest: digest(port => media[port]) };
             }
-            display(config) { const outputs = all().outputs[0] ?? {};
+            display(config, result) { const outputs = result ?? {};
                 if (config.stop === "display") process.exit(1);
                 return gp.text(outputs.digest === digest(port => outputs[port], (media, attribute) => attribute ? media[attribute] : glance(media).data) ? "Same " + config.seed : "Different");
             }
@@ -709,10 +709,10 @@ fn waiting_pictures_in_a_list_keep_their_samples_apart() {
     let source = r#"export default class {
         seed = 0;
         static test = 'fields seed:number; in seed; out list:{"type":"array","items":{"type":"texture"},"length":3}';
-        execute(rows) { return rows.map(({ seed }) => ({ list: [0, 1, 2].map(i => ({ width: 1, height: 1, data: () => {
+        execute({ seed }) { return { list: [0, 1, 2].map(i => ({ width: 1, height: 1, data: () => {
             if (i === 1) throw Error("torn");
             return new Uint8Array([seed, i, 7, 255]);
-        } })) })); }
+        } })) }; }
     }"#;
     engine.fixture("source", source).unwrap();
     for (kind, read) in [
@@ -774,18 +774,18 @@ fn a_node_reads_what_comes_in_by_its_fields() {
     let mut engine = editor();
     let source = r#"export default class {
         static test = 'out image:texture mesh:mesh(position:vector3) places:record(position:vector3,name?:string)[]';
-        execute() { return [{
+        execute() { return {
             image: { width: 2, height: 1, label: "image", data: () => Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]) },
             mesh: { position: [0, 0, 0, 1, 0, 0, 0, 1, 0], label: "mesh" },
             places: { length: 2, position: [0, 0, 0, 5, 0, 0], name: ["a", null], label: { text: "places" } },
-        }]; }
+        }; }
     }"#;
     let reader = r#"export default class {
         static test = 'in image:texture mesh:mesh(position:vector3) places:points(position:vector3,name?:string); out read:unknown';
-        execute([{ image, mesh, places }]) {
+        execute({ image, mesh, places }) {
             const lists = { image: image.data, mesh: mesh.position, places: places.position }, once = image.data === lists.image;
             const read = [...Object.values(lists), places.name].map(list => [list.constructor.name, ...list]);
-            return [{ read: [image.width, image.height, places.length, once, "data" in { ...image }, ...read] }];
+            return { read: [image.width, image.height, places.length, once, "data" in { ...image }, ...read] };
         }
         display(given) {
             let said = "";
@@ -810,7 +810,7 @@ fn a_node_reads_what_comes_in_by_its_fields() {
     let frame = arrived(&mut live, &mut gemma::Presenter::default(), &ids);
     for id in ["a", "b"] {
         assert_eq!(
-            live.results()[id]["read"][0],
+            live.results()[id]["read"],
             json!([
                 2,
                 1,
@@ -839,15 +839,15 @@ fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_get_colo
     export default class {
         read = false;
         static test = 'fields read:boolean; in read; out color:texture colors:texture gray:texture grays:texture number:texture vector:texture';
-        execute() { return [{
+        execute() { return {
             color: { width: 2, height: 2, data: new Uint8Array(color) },
             colors: { width: 4, height: 4, data: new Uint8Array(fourTimes(color, 4)) },
             gray: { width: 2, height: 2, data: new Uint8Array(gray) },
             grays: { width: 4, height: 4, data: new Uint8Array(fourTimes(gray, 1)) },
             number: { width: 2, height: 1, data: new Float32Array([-1, 0.5]) },
             vector: { width: 2, height: 1, data: new Float32Array([0, 0, -3, 0]) },
-        }]; }
-        display(config) { const outputs = all().outputs[0] ?? {};
+        }; }
+        display(config, result) { const outputs = result ?? {};
             const images = ["color", "colors", "gray", "grays", "number", "vector"].map(name => gp.image({ ...outputs[name] }, { width: 1, height: 1 }));
             const literal = config.read && glance(outputs.color).data.join() + " " + glance({ ...outputs.gray }).data.join() + " " + glance({ width: 1, height: 1, data: Float32Array.of(-3) }).data.join();
             return gp.div().children([...images, gp.text(literal)]);
@@ -906,8 +906,8 @@ fn a_new_picture_comes_with_its_pixels_beside_the_same_old_one() {
     let source = r#"export default class {
             level = 1;
             static test = 'fields level:number; in level still?:texture; out image:texture';
-            execute(rows) { return rows.map(({ level }) => ({ image: { width: 1, height: 1, data: new Uint8Array([level, level, level, 255]) } })); }
-            display({ level, still }) { const { image } = all().outputs[0] ?? {}; return gp.div().children([still, level < 2 ? still : image, ...level ? [] : [still]].flatMap(one => one ? [gp.image({ ...one }, { width: 1, height: 1 })] : [])); }
+            execute({ level }) { return { image: { width: 1, height: 1, data: new Uint8Array([level, level, level, 255]) } }; }
+            display({ level, still }, result) { const { image } = result ?? {}; return gp.div().children([still, level < 2 ? still : image, ...level ? [] : [still]].flatMap(one => one ? [gp.image({ ...one }, { width: 1, height: 1 })] : [])); }
         }"#;
     engine.fixture("pair", source).unwrap();
     let mut graph: Graph = serde_json::from_value(json!({"nodes": {
@@ -938,11 +938,11 @@ fn a_card_keeps_the_error_until_the_picture_is_replaced() {
     let source = r#"let tries = 0;
         export default class {
             static test = 'out image:texture';
-            execute() { return [{ image: { width: 1, height: 1, data: () => {
+            execute() { return { image: { width: 1, height: 1, data: () => {
                 if (!tries++) throw Error("out of ink");
                 return new Uint8Array([1, 2, 3, 255]);
-            } } }]; }
-            display() { const {image} = all().outputs[0] ?? {}; try { return gp.text(glance(image).data.join()); } catch (error) { return gp.text(error.message); } }
+            } } }; }
+            display(_, result) { const {image} = result ?? {}; try { return gp.text(glance(image).data.join()); } catch (error) { return gp.text(error.message); } }
         }"#;
     engine.fixture("ink", source).unwrap();
     let mut live = engine.live(&single("ink")).unwrap();
@@ -976,8 +976,8 @@ fn a_face_that_read_something_gets_it_at_once_from_then_on() {
             export default class {{
                 n = 0;
                 static test = 'fields n:number; in n; out port:{port}';
-                execute(rows) {{ return rows.map(({{ n }}) => ({{ port: {given} }})); }}
-                display() {{ const outputs = all().outputs[0] ?? {{}}; runs++; return gp.text({read} + ' in run ' + runs); }}
+                execute({{ n }}) {{ return {{ port: {given} }}; }}
+                display(_, result) {{ const outputs = result ?? {{}}; runs++; return gp.text({read} + ' in run ' + runs); }}
             }}"
         );
         engine.fixture("n", source).unwrap();
@@ -1001,8 +1001,8 @@ fn a_mesh_that_no_face_reads_is_not_worked_out() {
     let mut engine = editor();
     let source = "export default class {
         static test = 'out mesh:mesh(x:number)';
-        execute() { return [{ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: { type: 'number' } }, () => { throw Error('worked out'); }, 7) }]; }
-        display() { const outputs = all().outputs[0] ?? {}; return gp.text(Object.keys(outputs.mesh).includes('x') ? 'unread' : 'missing' ); }
+        execute() { return { mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: { type: 'number' } }, () => { throw Error('worked out'); }, 7) }; }
+        display(_, result) { const outputs = result ?? {}; return gp.text(Object.keys(outputs.mesh).includes('x') ? 'unread' : 'missing' ); }
     }";
     engine.fixture("n", source).unwrap();
     let mut live = engine.live(&single("n")).unwrap();
@@ -1028,9 +1028,9 @@ fn a_failed_thumbnail_stays_on_the_face_and_leaves_the_mesh_unread() {
                 const shape = lateMesh(columns, () => { throw "Read triangles"; }, 3, {
                     preview() { throw "Picture broke"; },
                 });
-                return [{ shape, n: 7 }];
+                return { shape, n: 7 };
             }
-            display() { const { shape } = all().outputs[0] ?? {};
+            display(_, result) { const { shape } = result ?? {};
                 return plate(canvas(200, 80, p => p.show(shape, 0, 0, 200, 80)), readout("Thumbnail"));
             }
         }"#;
@@ -1048,7 +1048,7 @@ fn a_failed_thumbnail_stays_on_the_face_and_leaves_the_mesh_unread() {
         assert!(card["error"].is_null() && card["media_error"].is_null());
         assert_eq!(frame.errors["n"], "Picture broke");
         assert!(live.errors().is_empty());
-        assert_eq!(live.results()["n"]["n"][0], 7);
+        assert_eq!(live.results()["n"]["n"], 7);
     }
 }
 
@@ -1065,8 +1065,8 @@ fn a_face_takes_places_that_are_still_on_the_graphics_card() {
             @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { position[id.x] = 1; }`;
         export default class {
             static test = 'out places:points(position:vector3)';
-            execute() { return [{ places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }]; }
-            display() { const outputs = all().outputs[0] ?? {}; return gp.text(withoutGaps(outputs.places).length + ' places'); }
+            execute() { return { places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }; }
+            display(_, result) { const outputs = result ?? {}; return gp.text(withoutGaps(outputs.places).length + ' places'); }
         };";
     let source = source.replace("ROOT", env!("GEMMA_TEST_ROOT"));
     engine.fixture("n", source).unwrap();
@@ -1091,7 +1091,7 @@ fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
             const make = draw => ({ width: 1, height: 1, data: draw });
             export default class {
                 static test = 'out list:texture[]';
-                execute() { return [{ list: [make(() => new Uint8Array([1, 2, 3, 4])), make(() => { tries++; throw Error("torn"); })] }]; }
+                execute() { return { list: [make(() => new Uint8Array([1, 2, 3, 4])), make(() => { tries++; throw Error("torn"); })] }; }
             }"#,
         ),
         (
@@ -1100,7 +1100,7 @@ fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
                 at = 0;
                 n = 0;
                 static test = 'fields at:number n:number; in at list:texture[] n; out tries:number';
-                execute() { performance.now(); return [{ tries }]; }
+                execute() { performance.now(); return { tries }; }
                 display(given) { return gp.text(glance(given.list[given.at]).data.join()); }
             }"#,
         ),
@@ -1129,7 +1129,7 @@ fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
             assert!(shown.displays["torn"]["error"].to_string().contains("torn"));
         }
         live.refresh(&ids).unwrap();
-        live.results()["good"]["tries"][0].as_f64().unwrap()
+        live.results()["good"]["tries"].as_f64().unwrap()
     };
     let first = tries(&mut live, 1);
     assert!(first > 0.);
@@ -1157,12 +1157,12 @@ fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let ink = r#"export default class {
         slow = true;
         static test = 'fields slow:boolean; in slow; out image:texture';
-        execute([{ slow }]) {
+        execute({ slow }) {
             const tick = Math.round(performance.now());
-            return [{ image: { width: 1, height: 1, data: () => {
+            return { image: { width: 1, height: 1, data: () => {
                 while (slow) Bun.sleepSync(1);
                 return new Uint8Array([tick, 2, 3, 4]);
-            } } }];
+            } } };
         }
     }"#;
     let view = r#"export default class {
@@ -1171,7 +1171,7 @@ fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     }"#;
     let sum = r#"export default class {
         static test = 'in image:texture; out sum:number';
-        execute(rows) { return rows.map(({ image }) => ({ sum: image && image.data.reduce((sum, n) => sum + n) })); }
+        execute({ image }) { return { sum: image && image.data.reduce((sum, n) => sum + n) }; }
     }"#;
     let kinds = [("ink", ink), ("view", view), ("sum", sum)];
     for (kind, source) in kinds {
@@ -1198,7 +1198,7 @@ fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let sketch = r#"globalThis.limitPictures();
     export default class {
         static test = 'out n:number';
-        execute() { return [{ n: 7 }]; }
+        execute() { return { n: 7 }; }
         display() {
             glance({ width: 1, height: 1, data: () => { while (true) Bun.sleepSync(1); } });
             return gp.div();
@@ -1251,7 +1251,7 @@ fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     });
     live.refresh(&["sketch".into()]).unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
-    assert_eq!(live.results()["sketch"]["n"][0], 7);
+    assert_eq!(live.results()["sketch"]["n"], 7);
 }
 
 fn complete(value: &mut Value, frame: &gemma::PreviewFrame) {
@@ -1338,7 +1338,7 @@ fn tempo_shows_the_clock_between_steps_without_consuming_the_beat() {
         let at = Duration::from_millis(ms);
         live.advance_to(at, 1).unwrap();
         live.refresh_at(&ids, at).unwrap();
-        assert_eq!(live.results()["t"]["pulse"][0], ms == 1);
+        assert_eq!(live.results()["t"]["pulses"], u8::from(ms == 1));
     }
 }
 
@@ -1355,15 +1355,15 @@ fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                 on = false;
                 static test = 'fields rate:number die:boolean quit:boolean on:boolean; in rate die quit on; out level:number picture:texture note:string rows:unknown page:string';
                 level = 0;
-                execute([{ die, rate }]) { performance.now();
+                execute({ die, rate }) { performance.now();
                     if (die) process.exit(1);
                     const level = this.level += rate;
                     const shade = Math.floor(level / 3) * 20 % 240;
                     const rows = Array.from({length:90}, (_, i) => ({i, turn:Math.floor(level / 4), gap:null}));
-                    return [{level, note:"\0" + shade, rows, page:"\0".repeat(5000) + Math.floor(level / 5),
-                        picture:{ width:1,height:1, data: new Uint8Array([shade,0,0,255]) }}];
+                    return {level, note:"\0" + shade, rows, page:"\0".repeat(5000) + Math.floor(level / 5),
+                        picture:{ width:1,height:1, data: new Uint8Array([shade,0,0,255]) }};
                 }
-                display(config) { const outputs = all().outputs[0] ?? {};
+                display(config, result) { const outputs = result ?? {};
                     if (config.quit) process.exit(1);
                     const level = outputs.level ?? 0, picture = outputs.picture;
                     const canvas = gp.canvas(({draw}) => {
@@ -1385,7 +1385,7 @@ fn frames_that_carry_only_changes_add_up_to_complete_ones() {
     let lever = "export default class {
         on = false;
         static test = 'fields on:boolean; in on; out on:boolean';
-        execute(given) { return given; }
+        execute(row) { return row; }
         display(config) { return gp.text(String(config.on)); }
     }";
     engine.fixture("lever", lever).unwrap();
@@ -1634,7 +1634,7 @@ fn a_press_uses_the_memory_of_the_display_that_offered_it() {
         export default class {
           n = 0;
           static test = 'fields n:number; in n';
-          execute([{ n }]) { this.stored = n + 42; return [{}]; }
+          execute({ n }) { this.stored = n + 42; return {}; }
           display() {
             const stored = this.stored;
             return canvas(96, 28, p => p.show("Restore", 0, 0, 96, 28, {
@@ -1713,7 +1713,7 @@ fn a_card_edits_fields_and_resets_them_without_saving_mouse_state() {
           presses = 0;
           way = "Up";
           static test = 'fields distance:number(0,20) way:{"type":"choice","union":[{"type":"literal","literal":"Up"},{"type":"literal","literal":"Down"}]}; out result:number';
-          execute() { return [{ result: this.distance + this.presses }]; }
+          execute() { return { result: this.distance + this.presses }; }
           display() { return plate(
             gp.div().id("press").size(80, 20).onPress(() => {
               this.presses++;
@@ -1735,7 +1735,7 @@ fn a_card_edits_fields_and_resets_them_without_saving_mouse_state() {
         hand.act(press, json!({}));
         assert_eq!(hand.saved("way"), &way);
         assert!(hand.saved("presses").is_null());
-        assert_eq!(hand.output("result"), &json!([expected]));
+        assert_eq!(hand.output("result"), &json!(expected));
     }
     assert!(hand.saved("distance").is_null());
 }
@@ -1749,8 +1749,8 @@ fn an_input_that_only_the_card_reads_runs_nothing() {
             size = 2;
             angle = 10;
             static test = 'fields size:number angle:number; in size angle; out runs:number';
-            execute(rows) { return rows.map(({ size }) => ({ runs: size && ++runs })); }
-            display(config) { const outputs = all().outputs[0] ?? {}; return gp.text(`${config.size} at ${config.angle}, run ${outputs.runs}`); }
+            execute({ size }) { return { runs: size && ++runs }; }
+            display(config, result) { const outputs = result ?? {}; return gp.text(`${config.size} at ${config.angle}, run ${outputs.runs}`); }
         }"#;
     engine.fixture("solid", source).unwrap();
     let mut graph = single("solid");
@@ -1865,7 +1865,7 @@ fn a_node_hands_its_group_the_values_it_makes_and_the_key_it_waits_for() {
     let mut engine = editor();
     let source = r#"import { wish } from "@gemma/core/internal.ts"; import { canvas, plate } from "@gemma/ui"; export default class {
         static test = 'out count:number image:texture';
-        execute() { return [{ count: 1, image: { width: 2, height: 1, data: new Uint8Array(8) } }]; }
+        execute() { return { count: 1, image: { width: 2, height: 1, data: new Uint8Array(8) } }; }
         display() {
             const key = () => canvas(80, 30, p => p.show("Get", 0, 0, 80, 30, { fill: "key", onPress: {} }));
             wish(80, 30, key, true);
@@ -1912,7 +1912,7 @@ fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     engine
         .fixture(
             "far",
-            "export default class { static test = 'out list:vector2[]'; execute() { return [{ list: [[1, 2], [3, 4], [5.5, 6]] }]; } }",
+            "export default class { static test = 'out list:vector2[]'; execute() { return { list: [[1, 2], [3, 4], [5.5, 6]] }; } }",
         ).unwrap();
     engine
         .fixture(
@@ -2161,7 +2161,7 @@ fn moving_fields_do_not_take_over_another_animation() {
             export default class {
               alpha = 1;
               static test = 'fields alpha:number; in alpha; out value:number';
-              execute() { return [{ value: performance.now() }]; }
+              execute() { return { value: performance.now() }; }
               display({ alpha }) { return plate(field("value").opacity(travel("value", alpha))); }
           }"#,
             None,
@@ -2203,7 +2203,7 @@ fn moving_fields_follow_the_names_in_memory() {
                 const value = performance.now();
                 if (value >= 25) this.marked = true;
                 if (value >= 150) this.items = value >= 200 ? [1, 2] : [1];
-                return [{ value: Math.min(value, 125) }];
+                return { value: Math.min(value, 125) };
               }
               display() {
                 const red = this.items ? this.items.length === 2 : this.marked;
@@ -2237,7 +2237,7 @@ fn moving_fields_keep_their_units_and_follow_the_display() {
             r#"import { field, plate } from "@gemma/ui";
             export default class {
               static test = 'out time:{"type":"number","unit":"ms"}';
-              execute() { return [{ time: performance.now() }]; }
+              execute() { return { time: performance.now() }; }
               display() { return plate(field("time", { label: "" })); }
           }"#,
         )
@@ -2363,10 +2363,10 @@ fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
     let ink = r#"export default class {
         torn = true;
         static test = 'fields torn:boolean; in torn; out image:texture';
-        execute(rows) { return rows.map(({ torn }) => ({ image: { width: 1, height: 1, data: () => {
+        execute({ torn }) { return { image: { width: 1, height: 1, data: () => {
             if (torn) throw Error("torn ink");
             return new Uint8Array([1, 2, 3, 4]);
-        } } })); }
+        } } }; }
     }"#;
     let card = |extra: &str, body: &str| {
         format!(
@@ -2489,7 +2489,7 @@ fn an_alarm_shows_every_digit_of_a_long_time() {
             r#"import { countdown } from "@gemma/motion/alarm-face.ts"; import { column } from "@gemma/ui"; export default class {
               left = 0;
               static test = 'fields left:number; in left; out remaining:number ringing:boolean';
-              execute() { return [{remaining: 0, ringing: false}]; }
+              execute() { return {remaining: 0, ringing: false}; }
               display({left}) { return column(countdown(left, false)); }
           }"#,
         ).unwrap();

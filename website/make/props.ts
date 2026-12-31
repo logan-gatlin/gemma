@@ -1,15 +1,15 @@
 import type { Color, Range, Vector2 } from "@gemma/core";
 
 interface Row {
-  speed: Range<0, 20> | null;
-  size: number | null;
-  place: Vector2 | null;
-  ink: Color | null;
-  name: string | null;
-  way: string | null;
-  level: Range<0, 1> | null;
-  width: number | null;
-  height: number | null;
+  speed: Range<0, 20>;
+  size: number;
+  place: Vector2;
+  ink: Color;
+  name: string;
+  way: string;
+  level: Range<0, 1>;
+  width: number;
+  height: number;
 }
 
 export default class Props {
@@ -22,7 +22,7 @@ export default class Props {
   level: Range<0, 1> = 0.5;
   width = 12;
   height = 5;
-  execute(given: Row[]) {
-    return given.map(({ width, height }) => ({ area: width == null || height == null ? null : width * height }));
+  execute({ width, height }: Row) {
+    return { area: width * height };
   }
 }

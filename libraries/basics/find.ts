@@ -1,4 +1,4 @@
-import { all, type Kind } from "@gemma/core";
+import type { Kind } from "@gemma/core";
 import { itemOf, equalValues, plugged, typeOf } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { belt, middle, row, tall, width } from "./belt.ts";
@@ -6,23 +6,16 @@ import { chip, chipWidth, example } from "./lists.ts";
 
 const height = 116, slot = 90;
 
-type List = readonly unknown[] | null;
-function find(list: List, value: unknown) {
-  if (!list || value === null) return null;
-  const at = typeof value === "object" ? list.findIndex(item => equalValues(item, value)) : list.indexOf(value);
-  return at < 0 ? null : at;
-}
-
 type Row = {
   /** The list to search. */
-  list: readonly unknown[] | null;
+  list: readonly unknown[];
   /** Wire the value to find from Text or Number. */
   value: unknown;
 };
 
 type Result = {
   /** Where the value first appears, counted from 0. */
-  index: number | null;
+  index: number;
 };
 
 export default class Find {
@@ -36,18 +29,20 @@ export default class Find {
     </svg>`,
   };
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ list, value }) => ({ index: find(list, value) }));
+  execute({ list, value }: Row): Result | undefined {
+    if (value === undefined) return;
+    const index = typeof value === "object" ? list.findIndex(item => equalValues(item, value)) : list.indexOf(value);
+    if (index >= 0) return { index };
   }
 
-  display({ list, value }: Row) {
-    const view = all<Find>(), { index } = view.outputs[view.index] ?? {};
+  display({ list, value }: Partial<Row>, output?: Result) {
+    const { index } = output ?? {};
     const preview = !plugged("list") && !plugged("value"), kind = itemOf(typeOf<Kind>("list"));
     const values = preview ? example : list ?? [], wanted = preview ? example[1] : value, place = preview ? 1 : index ?? null;
     const pitch = 6 + chipWidth(kind, wanted ?? values[0]);
     return plate(canvas(width, height, p => {
-      belt(p, 0, { list: values, kind, pitch, place, preview, color: "cable", dim: wanted != null });
-      p.path([[0, slot], [middle - 36, slot]], { stroke: wanted == null || preview ? "faint" : "#ffb45f", width: 2.4 });
+      belt(p, 0, { list: values, kind, pitch, place, preview, color: "cable", dim: wanted !== undefined });
+      p.path([[0, slot], [middle - 36, slot]], { stroke: wanted === undefined || preview ? "faint" : "#ffb45f", width: 2.4 });
       if (place != null) p.path([[middle, tall], [middle, slot - 15]], { stroke: preview ? "faint" : "#58cdb5", width: 2 });
       chip(p, wanted, middle, slot, 72, 30, kind, preview ? 0.48 : 1);
       p.show(place, width - 56, slot - 15, 56, 30, { fill: "glass", size: 16, color: preview ? "quiet" : "cable" });

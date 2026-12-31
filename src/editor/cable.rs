@@ -686,9 +686,25 @@ impl Editor {
         let spec = self.worker.snapshot.interfaces.get(&end.node)?;
         let row = row_of(spec, &end.port, input)?;
         let layout = self.shown(&end.node)?;
-        let corner = self.seen_at(&end.node)?;
-        let seat = layout.ports.seat(input, row)?.moved(corner);
-        Some((seat, layout.bounds + corner))
+        let pose = self.pose(&end.node)?;
+        if !pose.visible {
+            for host in self.worker.snapshot.ancestors(&end.node) {
+                let case = self.pose(host)?;
+                if !case.visible {
+                    continue;
+                }
+                let shell = self.shown(host)?;
+                if let Some((_, seat)) = shell
+                    .hidden_ports
+                    .iter()
+                    .find(|(s, _)| s.input == input && s.endpoint == *end)
+                {
+                    return Some((case.port(*seat), case.bounds(shell.bounds)));
+                }
+            }
+        }
+        let seat = pose.port(layout.ports.seat(input, row)?);
+        Some((seat, pose.bounds(layout.bounds)))
     }
 
     pub(super) fn port_seat(&self, end: &Endpoint, input: bool) -> Option<Berth> {

@@ -1,4 +1,4 @@
-import { type Table, all } from "@gemma/core";
+import type { Table } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { recorder } from "./recorder.ts";
 
@@ -18,12 +18,12 @@ function sample(name: keyof typeof functions, degrees: number) {
 
 type Row = {
   /** The angle, in degrees. */
-  angle: number | null;
+  angle: number;
 };
 
 type Result = {
   /** The sine, cosine or tangent of the angle. */
-  result: number | null;
+  result: number;
 };
 
 export default class Trig {
@@ -39,18 +39,14 @@ export default class Trig {
   };
   op: "Sin" | "Cos" | "Tan" = "Sin";
 
-  execute(given: readonly Row[]): Result[] {
-    const { op } = this;
-    return given.map(({ angle }) => {
-      if (angle === null) return { result: null };
-      const result = sample(op, angle);
-      if (result === null) throw `${op} has no value at ${angle}°`;
-      return { result };
-    });
+  execute({ angle }: Row): Result {
+    const result = sample(this.op, angle);
+    if (result === null) throw `${this.op} has no value at ${angle}°`;
+    return { result };
   }
 
-  display({ angle }: Row) {
-    const { outputs, index } = all<Trig>(), result = outputs[index]?.result;
+  display({ angle }: Partial<Row>, output?: Result) {
+    const result = output?.result;
     const { op } = this;
     return plate(
       recorder(op, angle, result, degrees => sample(op, degrees), functions[op].color).ports({ input: "angle", output: "result" }),

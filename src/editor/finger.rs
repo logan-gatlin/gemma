@@ -211,9 +211,7 @@ impl Editor {
                 Some(Drag::Control(drag)) => {
                     !matches!(&drag.gesture, Gesture::Draw { draw, .. } if draw.clicks())
                 }
-                Some(
-                    Drag::Create { .. } | Drag::Swap(..) | Drag::Wire { .. } | Drag::Item { .. },
-                ) => true,
+                Some(Drag::Create { .. } | Drag::Swap(..) | Drag::Wire { .. }) => true,
                 _ => false,
             };
         if !operates {

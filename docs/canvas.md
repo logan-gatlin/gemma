@@ -7,21 +7,19 @@ A pen draws the contents in order, with later shapes covering earlier ones.
 import type { Percent } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
 
-type Row = { level: Percent | null };
+type Row = { level: Percent };
 
 export default class Level {
   static meta = { name: "Level" };
   level = 0.5;
-  execute(_given: readonly Row[]) {
-    return [];
-  }
-  display({ level }: Row) {
+  execute(_row: Row) {}
+  display({ level }: Partial<Row>) {
     return plate(
       canvas(212, 80, p => {
         const x = 20 + 172 * (level ?? 0);
         p.rect(0, 0, 212, 80, "glass");
         p.path([[20, 24], [192, 24]], { stroke: "faint", width: 10 });
-        if (level !== null) {
+        if (level !== undefined) {
           p.path([[20, 24], [x, 24]], { stroke: "#6db8ff", width: 10 });
           p.circle(x, 24, 7, "bright");
         }
@@ -35,8 +33,8 @@ export default class Level {
 
 The level meter spans x = 20 to x = 192.
 At 50 % the dot is halfway along the track at x = 106.
-A `null` input leaves the track and the empty readout.
-Level needs the input for its face alone, so `execute` returns an empty list.
+An empty input leaves the track and the empty readout.
+Level needs the input for its face alone, so `execute` returns nothing.
 
 ### canvas(width, height, paint)
 
@@ -93,7 +91,7 @@ p.show(0.5, 0, 0, 96, 56, { unit: "%", size: 22 });
 | Text | Wrapped lines ending in an ellipsis when space runs out. SVG appears as text. [`gp.svg(markup)`](boxes.md#gp-svg) renders the image. |
 | Number | A formatted number with its unit, such as 20 % or 1:05. |
 | Boolean | A lamp, on or off. |
-| `null` | A dash or, in a larger space, the reason the node is waiting or failed. |
+| `undefined` or `null` | A dash or, in a larger space, the reason the node is waiting or failed. |
 | Cable color | A patch of color with checks visible through transparency. |
 | Texture, drawing, sound, or mesh | A preview fitted to the available space. A drawing fits by its [bounds](drawings.md#bounds). |
 | Other list or record | A description such as “3 books”. |

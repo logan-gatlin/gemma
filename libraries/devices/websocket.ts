@@ -1,7 +1,6 @@
-import { all, gp, read, write } from "@gemma/core";
+import { gp, read, write } from "@gemma/core";
 import { mediaIn, plugged, plural, sendLamp, soon, string } from "@gemma/core/internal.ts";
 import { canvas, plate, travel, words } from "@gemma/ui";
-import { Changes } from "./arrivals.ts";
 import { addressOf, unveiled, veiled } from "./web-address.ts";
 
 const glow = 150, width = 244, row = 44, cord = 76, glass = 2 * row + cord, strip = 34, height = glass + 13 + strip;
@@ -9,7 +8,7 @@ const line = row + cord / 2, socket = width - 74, tip = 14, open = 84;
 
 const plain = (_: string, value: unknown) => ArrayBuffer.isView(value) ? Array.from(value as Uint8Array) : value;
 function written(message: unknown) {
-  if (message == null || message === "") return null;
+  if (message === undefined || message === "") return null;
   if (typeof message === "string") return message;
   const medium = mediaIn(message);
   if (medium && medium !== "points") throw "Only texts, numbers and records can be sent";
@@ -34,7 +33,7 @@ function heard(address: `wss://${string}`) {
 }
 
 interface Socket {
-  message: string | null;
+  message: string | undefined;
   connected: boolean;
   lost: string | null;
   odd: string | null;
@@ -45,18 +44,18 @@ interface Socket {
 
 type Row<T> = {
   /** What to send when it changes and after each new connection, as JSON unless it is a text. */
-  message?: T | null;
+  message?: T;
   /** Where the other program listens, such as wss://example.com/chat. */
-  address: string | null;
+  address: string;
 };
 
 type Result = {
   /** The newest text message of this connection. */
-  message: string | null;
+  message: string | undefined;
   /** On while the other program is there. */
-  connected: boolean | null;
+  connected: boolean;
   /** Every text message since the last picture, in order. */
-  arrived: readonly (string | null)[] | null;
+  arrived: readonly string[];
 };
 
 export default class Websocket<T = unknown> {
@@ -71,41 +70,36 @@ export default class Websocket<T = unknown> {
   };
   message?: T;
   address = "";
-  protected sockets: Socket[] = [];
+  protected socket?: Socket;
 
-  execute(given: readonly Row<T>[]): Result[] {
-    this.sockets.length = given.length;
-    const changes = new Changes();
-    const rows = given.map(({ message, address: input }, i) => {
-      const address = input === null ? null : addressOf(input);
-      if (!address) {
-        delete this.sockets[i];
-        return { message: null, connected: false, arrived: [] };
-      }
-      const before = this.sockets[i]?.to === address ? this.sockets[i] : undefined;
-      const { connected, lost, came, news } = heard(address), text = written(message), stays = connected && before?.connected;
-      let said = stays ? before.said : null;
-      if (stays && text !== said && (text === null || write(address + (address.includes("?") ? "&" : "?") + "append", text))) said = text;
-      const old = !connected || stays ? before : undefined, odd = news === undefined ? old?.odd ?? null : news;
-      const until = news !== undefined ? performance.now() + glow : before?.until ?? 0, lit = until > 0 && performance.now() < until;
-      if (lit || connected && !stays) soon();
-      came.forEach((message, at) => changes.add(at, i, { message }));
-      const received = came.at(-1) ?? old?.message ?? null;
-      this.sockets[i] = { message: received, connected, lost, odd, to: address, said, until: lit ? until : 0 };
-      return { message: received, arrived: came, connected };
-    });
-    return changes.send(rows, "message");
+  execute({ message, address: input }: Row<T>): Result {
+    const address = addressOf(input);
+    if (!address) {
+      this.socket = undefined;
+      return { message: undefined, connected: false, arrived: [] };
+    }
+    const before = this.socket?.to === address ? this.socket : undefined;
+    const { connected, lost, came, news } = heard(address), text = written(message), stays = connected && before?.connected;
+    let said = stays ? before.said : null;
+    if (stays && text !== said && (text === null || write(address + (address.includes("?") ? "&" : "?") + "append", text))) said = text;
+    const old = !connected || stays ? before : undefined, odd = news === undefined ? old?.odd ?? null : news;
+    const until = news !== undefined ? performance.now() + glow : before?.until ?? 0, lit = until > 0 && performance.now() < until;
+    if (lit || connected && !stays) soon();
+    const received = came.at(-1) ?? old?.message;
+    this.socket = { message: received, connected, lost, odd, to: address, said, until: lit ? until : 0 };
+    return { message: received, arrived: came, connected };
   }
 
-  display({ message, address }: Row<T>) {
-    const { message: latest, connected, lost, odd, said, until } = this.sockets[all().index] ?? {};
+  display({ message, address }: Partial<Row<T>>, result?: Result) {
+    const { message: latest, connected } = result ?? {};
+    const { lost, odd, said, until } = this.socket ?? {};
     const wired = plugged("address"), shown = veiled(address ?? "");
     const apart = travel("apart", connected ? 0 : open), plug = socket - apart, ink = connected ? "cable" : "faint";
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, glass, "glass");
       const show = (text: string | null | undefined, y: number, room: number, look: { readonly align: "start" | "end"; readonly color: string }) =>
         p.show(text == null ? null : text.slice(0, 200).toWellFormed(), 12, y, room, row - 8, { size: text != null && text.length > 24 ? 13 : 18, ...look });
-      show(said ?? (message == null || message === "" ? null : words(message)), 5, width - 48, { align: "start", color: "hand" });
+      show(said ?? (message === undefined || message === "" ? null : words(message)), 5, width - 48, { align: "start", color: "hand" });
       show(latest, row + cord + 3, width - 24, { align: "end", color: "cable" });
       p.path(`M6 ${row + cord - 8}C28 ${row + cord - 8} ${plug - 76} ${line} ${plug - 48} ${line}`, { stroke: ink, width: 5 });
       p.path(`M${socket + 46} ${line}C${socket + 62} ${line} ${width - 22} ${row + 8} ${width - 6} ${row + 8}`, { stroke: ink, width: 5 });

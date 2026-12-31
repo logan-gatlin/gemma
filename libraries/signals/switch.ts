@@ -1,24 +1,24 @@
-import { all, type Several } from "@gemma/core";
+import type { Several } from "@gemma/core";
 import { loose, plugged, rowKeys } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 import { reading } from "./reading.ts";
 
-type Index = number | boolean | null;
+type Index = number | boolean;
 function selected(cases: readonly unknown[], index: Index | undefined, manual: number) {
-  if (index === undefined) return manual >= 0 ? manual : cases.findIndex(value => value != null);
+  if (index === undefined) return plugged("index") ? -1 : manual >= 0 ? manual : cases.findIndex(value => value !== undefined);
   const n = typeof index === "boolean" ? Number(index) : index;
-  return n !== null && Number.isSafeInteger(n) && n >= 0 && n < cases.length ? n : -1;
+  return Number.isSafeInteger(n) && n >= 0 && n < cases.length ? n : -1;
 }
 
 type Row<T> = {
   /** Which value passes, counted from 0 at the top. */
   index?: Index;
   /** A picture, number or anything else that the switch can let through. */
-  case: Several<T | null, 2>;
+  case: Several<T | undefined, 2>;
 };
 type Result<T> = {
   /** The value that was chosen. */
-  selected: T | null;
+  selected: T;
 };
 
 const pitch = 47, pane = 96, rail = 64, axis = pane + rail / 2, row = (i: number) => (i + 1.5) * pitch;
@@ -35,13 +35,14 @@ export default class Switch<T> {
   };
   chosen = "";
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
+  execute({ index, case: cases }: Row<T>): Result<T> | undefined {
     const manual = rowKeys("case").indexOf(this.chosen);
-    return given.map(({ index, case: cases }) => ({ selected: cases[selected(cases, index, manual)] ?? null }));
+    const value = cases[selected(cases, index, manual)];
+    if (value !== undefined) return { selected: value };
   }
 
-  display({ index, case: values }: Row<T>) {
-    const view = all<Switch<T>>(), { selected: result } = view.outputs[view.index] ?? {};
+  display({ index, case: values = [] }: Partial<Row<T>>, output?: Result<T>) {
+    const { selected: result } = output ?? {};
     const count = values.length, height = pitch * (count + 1), tap = row((count - 1) / 2);
     const keys = rowKeys("case"), manual = keys.indexOf(this.chosen);
     const position = selected(values, index, manual), locked = plugged("index"), auto = !locked && manual < 0;

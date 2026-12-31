@@ -1,4 +1,4 @@
-import { warn, type Numbers, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { type Numbers, type Picture, type Table, type Vector2 } from "@gemma/core";
 import { plugged, sentence, texture } from "@gemma/core/internal.ts";
 import { field } from "@gemma/ui";
 import { compile, fromRecord, isPicture, kindOf, levelsOf, paintedOf } from "./pass.ts";
@@ -71,28 +71,18 @@ function evenly(value: number) {
   return made;
 }
 
-class ParameterError extends TypeError {}
-const wrong = (name: string, type: string) => new ParameterError(`${name} has to be ${types[type].means}`);
+const wrong = (name: string, type: string) => new TypeError(`${name} has to be ${types[type].means}`);
 
-export function withParameters<T>(made: Program, parameters: readonly unknown[], index: number, run: (values: Table<unknown>) => T) {
-  try {
-    const values: Record<string, unknown> = Object.create(null);
-    if (parameters.length > made.parameters.length) throw new ParameterError(`This code takes ${made.parameters.length} parameters, got ${parameters.length}`);
-    for (const [i, { entry: { name, type, value }, key, local }] of made.parameters.entries()) {
-      const given = parameters[i];
-      if (given === null && plugged(key)) {
-        values[name] = null;
-        continue;
-      }
-      if (given != null && types[type].holds.startsWith("texture") && !isPicture(given)) throw wrong(name, type);
-      values[name] = given ?? (local ? value : types[type].list ? [] : undefined);
-    }
-    return run(values);
-  } catch (error) {
-    if (!(error instanceof ParameterError)) throw error;
-    warn(`Item ${index + 1}: ${error.message}`);
-    return null;
+export function withParameters<T>(made: Program, parameters: readonly unknown[], run: (values: Table<unknown>) => T) {
+  const values: Record<string, unknown> = Object.create(null);
+  if (parameters.length > made.parameters.length) throw new TypeError(`This code takes ${made.parameters.length} parameters, got ${parameters.length}`);
+  for (const [i, { entry: { name, type, value }, key, local }] of made.parameters.entries()) {
+    const given = parameters[i], texture = types[type].holds.startsWith("texture");
+    if (given === undefined && plugged(key) && !texture) return;
+    if (given === null || given !== undefined && texture && !isPicture(given)) throw wrong(name, type);
+    values[name] = given ?? (local ? value : types[type].list ? [] : undefined);
   }
+  return run(values);
 }
 
 export function feed({ settings, textures, arrays }: Program, values: Table<unknown>) {

@@ -168,14 +168,6 @@
             "in4": "down.transform"
           }
         },
-        "turned": {
-          "kind": "parent",
-          "inputs": { "parent": "middle.transform", "child": "ways.value" }
-        },
-        "cameras": {
-          "kind": "camera",
-          "inputs": { "position": "turned.transform", "lens": "lens.lens" }
-        },
         "sharp": { "kind": "@gemma/basics#number", "values": { "value": 0.7 } },
         "share": {
           "kind": "@gemma/math#math",
@@ -196,35 +188,11 @@
           "inputs": { "size": "square.value" },
           "values": { "viewAngle": 92 }
         },
-        "pictures": {
-          "kind": "render",
-          "inputs": { "camera": "cameras.camera", "object0": "in.Object", "light0": "in.Light" }
-        },
-        "ahead-picture": {
-          "kind": "@gemma/basics#item",
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 0 }
-        },
-        "left-picture": {
-          "kind": "@gemma/basics#item",
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 1 }
-        },
-        "right-picture": {
-          "kind": "@gemma/basics#item",
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 2 }
-        },
-        "up-picture": {
-          "kind": "@gemma/basics#item",
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 3 }
-        },
-        "down-picture": {
-          "kind": "@gemma/basics#item",
-          "inputs": { "list": "pictures.image" },
-          "values": { "index": 4 }
-        },
+        "ahead-picture": { "kind": "@gemma/basics#item", "inputs": {"list": "views.list"}, "values": {"index": 0} },
+        "left-picture": { "kind": "@gemma/basics#item", "inputs": {"list": "views.list"}, "values": {"index": 1} },
+        "right-picture": { "kind": "@gemma/basics#item", "inputs": {"list": "views.list"}, "values": {"index": 2} },
+        "up-picture": { "kind": "@gemma/basics#item", "inputs": {"list": "views.list"}, "values": {"index": 3} },
+        "down-picture": { "kind": "@gemma/basics#item", "inputs": {"list": "views.list"}, "values": {"index": 4} },
         "fisheye": {
           "kind": "@gemma/graphics#shader",
           "inputs": {
@@ -241,6 +209,21 @@
             "size": [2048, 2048],
             "resize": true
           }
+        },
+        "view": {
+          "name": "Render View",
+          "inputs": { "Item": null, "Parent": "middle.transform", "Lens": "lens.lens", "Object": "in.Object", "Light": "in.Light" },
+          "outputs": { "Result": "pictures.image" },
+          "nodes": {
+            "turned": { "kind": "parent", "inputs": {"parent": "in.Parent", "child": "in.Item"} },
+            "cameras": { "kind": "camera", "inputs": {"position": "turned.transform", "lens": "in.Lens"} },
+            "pictures": { "kind": "render", "inputs": {"camera": "cameras.camera", "object0": "in.Object", "light0": "in.Light"} }
+          }
+        },
+        "views": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "ways.value" },
+          "slots": { "step": {"node": "view", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
         }
       }
     }

@@ -12,17 +12,93 @@ pub struct Portion {
     pub specs: Interfaces,
 }
 
-fn columns<'a>(fields: impl Iterator<Item = (&'a String, &'a Shape)>) -> String {
-    let fields = fields.map(|(name, kind)| format!("{}: {} | null", json!(name), shape(kind)));
+#[derive(Default)]
+struct Aliases {
+    types: Vec<String>,
+    visiting: Vec<(usize, usize)>,
+}
+
+fn columns<'a>(
+    aliases: &mut Aliases,
+    fields: impl Iterator<Item = (&'a String, &'a Shape)>,
+) -> String {
+    let fields = fields.map(|(name, kind)| format!("{}: {}", json!(name), describe(aliases, kind)));
     format!("{{ {} }}", fields.collect::<Vec<_>>().join(", "))
 }
 
-fn shape(port: &Shape) -> String {
+fn describe(aliases: &mut Aliases, port: &Shape) -> String {
+    let mut shape = |part: &Shape| describe(aliases, part);
     match port {
-        Shape::Any | Shape::One => "unknown".into(),
+        Shape::Any => "unknown".into(),
+        Shape::Undefined => "undefined".into(),
         Shape::Number => "number".into(),
         Shape::Boolean => "boolean".into(),
         Shape::String | Shape::Address => "string".into(),
+        Shape::Date => "Date".into(),
+        Shape::Bigint => "bigint".into(),
+        Shape::Buffer { shared } => if *shared {
+            "SharedArrayBuffer"
+        } else {
+            "ArrayBuffer"
+        }
+        .into(),
+        Shape::Typed { array, parts } => format!("{array}<{}>", shape(&parts[0])),
+        Shape::Set { parts, readonly } | Shape::Map { parts, readonly } => {
+            let prefix = if *readonly { "Readonly" } else { "" };
+            let collection = if parts.len() == 2 { "Map" } else { "Set" };
+            format!(
+                "{prefix}{collection}<{}>",
+                parts.iter().map(&mut shape).collect::<Vec<_>>().join(", ")
+            )
+        }
+        Shape::Tuple {
+            parts,
+            rest,
+            readonly,
+        } => {
+            let prefix = if *readonly { "readonly " } else { "" };
+            let items = parts.iter().enumerate().map(|(i, part)| {
+                let item = shape(part);
+                if *rest == Some(i) {
+                    format!("...({item})[]")
+                } else if matches!(part, Shape::Optional { .. }) {
+                    format!("({item})?")
+                } else {
+                    item
+                }
+            });
+            format!("{prefix}[{}]", items.collect::<Vec<_>>().join(", "))
+        }
+        Shape::Template { texts, parts } => {
+            let mut result = String::from("`");
+            for (i, text) in texts.iter().enumerate() {
+                result.push_str(
+                    &text
+                        .replace('\\', "\\\\")
+                        .replace('`', "\\`")
+                        .replace("${", "\\${"),
+                );
+                if let Some(part) = parts.get(i) {
+                    result.push_str(&format!("${{{}}}", shape(part)));
+                }
+            }
+            result + "`"
+        }
+        Shape::Recursive { id, body } => {
+            let n = aliases.types.len();
+            aliases.types.push(String::new());
+            aliases.visiting.push((*id, n));
+            let text = describe(aliases, body);
+            aliases.visiting.pop();
+            aliases.types[n] = format!("type Part{n} = {text};\n");
+            format!("Part{n}")
+        }
+        Shape::Reference { id } => aliases
+            .visiting
+            .iter()
+            .rev()
+            .find(|(key, _)| key == id)
+            .map_or_else(|| "unknown".into(), |(_, n)| format!("Part{n}")),
         Shape::Texture => "Gemma.Picture".into(),
         Shape::Sound => "Gemma.Sound".into(),
         Shape::Vector {
@@ -52,10 +128,11 @@ fn shape(port: &Shape) -> String {
                 };
                 format!("{}{mark}: {}", json!(name), shape(kind))
             });
+            let mut columns = fields.collect::<Vec<_>>();
             let keys = index
                 .iter()
                 .map(|kind| format!("[key: string]: {}", shape(kind)));
-            let columns = fields.chain(keys).collect::<Vec<_>>();
+            columns.extend(keys);
             if columns.is_empty() {
                 "unknown".into()
             } else {
@@ -64,7 +141,7 @@ fn shape(port: &Shape) -> String {
         }
         Shape::Optional { optional } => shape(optional),
         Shape::Literal { literal } => json!(literal).to_string(),
-        Shape::Union { union } => union.iter().map(shape).collect::<Vec<_>>().join(" | "),
+        Shape::Union { union } => union.iter().map(&mut shape).collect::<Vec<_>>().join(" | "),
     }
 }
 
@@ -175,13 +252,10 @@ impl Portion {
                         outputs.insert(&wire.from.port, output);
                     }
                 }
-                let given = columns(inputs.iter().map(|(key, kind)| (*key, kind)));
-                let result = columns(outputs.iter().map(|(key, kind)| (*key, *kind)));
-                let empty = outputs
-                    .keys()
-                    .map(|key| format!("{}: null", json!(key)))
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                let mut types = Aliases::default();
+                let given = columns(&mut types, inputs.iter().map(|(key, kind)| (*key, kind)));
+                let result = columns(&mut types, outputs.iter().map(|(key, kind)| (*key, *kind)));
+                let aliases = types.types.concat();
                 let kind = (1..)
                     .map(|i| format!("border-{i}"))
                     .find(|kind| names.insert(kind.clone()))
@@ -190,9 +264,9 @@ impl Portion {
                     hold.own(&format!("nodes/{kind}.ts")),
                     format!(
                         "import type * as Gemma from '@gemma/core';
-export default class {{
-    execute(rows: {given}[]): {result}[] {{
-        return rows.map(() => ({{ {empty} }}));
+{aliases}export default class {{
+    execute(row: {given}): {result} | undefined {{
+        return undefined;
     }}
 }}"
                     ),

@@ -187,7 +187,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       return make.cards({ ...api, seen(step, ...args) {
         const sample = api.seen(step, ...args), note = step && notes.get(step.kind);
         if (step && note && sample?.inputs) {
-          note.got = api.bundler(step.def.names, step.wants, step.def.signature.inputs)(api.lists.bare(sample.inputs));
+          note.got = api.bundler(step.def.names, step.wants)(api.lists.bare(sample.inputs));
           note.gave = api.lists.bare(sample.value);
         }
         return sample;
@@ -208,23 +208,22 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       if (watched.has(local)) return local;
       watched.add(local);
       const { execute, display } = local;
-      const rows = <T>(values: readonly T[]) => Object.freeze(values.map(read));
       if (execute) local.execute = given => {
         note.fell = undefined;
         try {
-          const answer = execute(rows(given));
+          const answer = execute(read(given));
           if (answer instanceof Promise) return answer.catch(fail);
           if (answer && typeof answer === "object" && "next" in answer && typeof answer.next === "function") {
             const next = answer.next.bind(answer);
-            answer.next = (value: unknown) => next(Array.isArray(value) ? rows(value) : value).catch(fail);
+            answer.next = (value: unknown) => next(value === undefined ? value : read(value)).catch(fail);
           }
           return answer;
         } catch (error) { fail(error); }
       };
-      if (display) local.display = given => {
+      if (display) local.display = (given, result) => {
         traces.kept(core.gp);
         note.fell = undefined;
-        try { return traces.displayed(note, display(read(given))); }
+        try { return traces.displayed(note, display(read(given), result && read(result))); }
         catch (error) { fail(error); }
       };
       return local;
@@ -395,7 +394,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       const all = homes.map(({ notes }) => notes.get(kind)).filter(note => !!note), reads: Trace["reads"] = {}, parts = Object.assign({}, ...all.map(({ parts }) => parts));
       for (const { reads: some } of all) for (const key in some) reads[key] = [...new Set([...reads[key] ?? [], ...some[key]])];
       const values = (part: Results = {}) => Object.fromEntries(Object.entries(part).map(([key, value]) => [key, brief(value)]));
-      const note = { got: values(got), gave: gave && Object.values(gave).every(value => value === null) ? null : values(gave), reads, parts, fell: all.flatMap(({ fell }) => fell ?? []) }, key = stage + ":" + kind, text = JSON.stringify(note);
+      const note = { got: values(got), gave: values(gave), reads, parts, fell: all.flatMap(({ fell }) => fell ?? []) }, key = stage + ":" + kind, text = JSON.stringify(note);
       if (told.get(key) !== text) {
         told.set(key, text);
         fresh[kind] = JSON.parse(text);

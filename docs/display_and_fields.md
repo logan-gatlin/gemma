@@ -7,17 +7,15 @@ The `display` function defines a custom layout.
 ```plan ts drawn [{},{"inputs":{"height":6}}]
 import { field, plate, row } from "@gemma/ui";
 
-type Row = { width: number | null; height: number | null };
-type Result = { area: number | null };
+type Row = { width: number; height: number };
+type Result = { area: number };
 
 export default class Area {
   static meta = { name: "Area" };
   width = 12;
   height = 5;
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ width, height }) => ({
-      area: width === null || height === null ? null : width * height,
-    }));
+  execute({ width, height }: Row): Result {
+    return { area: width * height };
   }
   display() {
     return plate(                           | The whole card
@@ -33,16 +31,18 @@ The local values 12 and 5 give an area of 60.
 A cable carrying 6 to Height changes the result to 72 and replaces the editable field with a display of the incoming value.
 For that drawing, `display` can read 6 from its argument and 5 from `this.height`.
 
-### display(given)
+### display(row, result)
 
 Returns the [box](boxes.md) for the whole card.
-`given` is the input record for the [displayed item](execute.md#lists-on-the-face).
-With `display({ height }: Row)`, Area could use the incoming Height directly.
+`row` contains the input values, with `undefined` for any missing ones.
+`result` is the node’s last result, or `undefined` if there is none.
+Gemma still draws the card when it [skips `execute`](execute.md#empty-inputs).
+With `display({ height }: Partial<Row>, result?: Result)`, Area could read 6 from `height` and 72 from `result?.area`.
 `execute` and `display` run on the same instance.
 Both methods can read [local state](execute.md#memory) through `this`.
 The editor can draw a card before its first execution.
 The first drawing can read fields initialized by the class, assigned by the constructor, or set by [saved field values](workspace.md#title-and-saved-values).
-An output field such as `field("area")` shows the result for the displayed item.
+An output field such as `field("area")` shows the value of that output.
 
 Gemma requests drawings for visible cards.
 Simulation ticks take priority over redraws.
@@ -108,6 +108,7 @@ The [type](types.md) determines the control.
 | Boolean or choice | A key for each option. A choice output marks the active key. A boolean output shows a lamp. |
 | Color | A color patch and code with a wheel that opens on click. |
 | Texture, drawing, sound, or mesh | A screen for an output or a name for an input. |
+| [Slot](slots.md) | The card in the slot or a place to drop one. |
 | Other values | A short description such as “3 books”. |
 
 Options such as `label` and `unit` affect only this control.
@@ -132,7 +133,7 @@ An explicit field can provide typed entry alongside another control.
 Displays a texture, drawing, sound, or mesh on glass.
 It takes the value itself.
 For an image stored in `this.image`, `screen(this.image).ports({ output: "image" })` places the output port beside the preview.
-For an input, the corresponding expression is `screen(given.image).ports({ input: "image" })`.
+For an input, the corresponding expression is `screen(row.image).ports({ input: "image" })`.
 
 [`glance`](textures.md#glance) supplies a copy of the pixels for calculations on the face.
 
@@ -145,7 +146,7 @@ The [look](canvas.md#look) controls its label, size, color, and unit.
 readout(60, { label: "Area", size: 24 })
 ```
 
-## Dials, sliders and keys
+## Dials, sliders, and keys
 
 ### knob(name)
 
@@ -190,18 +191,17 @@ Gemma skips the calculation while the face is out of view.
 ```ts drawn
 import { field, plate, readout } from "@gemma/ui";
 
-type Row = { list: readonly (number | null)[] | null };
-type Result = { count: number | null };
+type Row = { list: readonly number[] };
+type Result = { count: number };
 
 export default class ListLength {
   static meta = { name: "List length" };
   list = [8, 4, 7];
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ list }) => ({ count: list?.length ?? null }));
+  execute({ list }: Row): Result {
+    return { count: list.length };
   }
-  display({ list }: Row) {
-    const sorted = list?.filter(n => n !== null)
-      .sort((a, b) => a - b).join(", ") ?? null;
+  display({ list }: Partial<Row>) {
+    const sorted = list?.toSorted((a, b) => a - b).join(", ");
     return plate(
       field("list"), field("count"), readout(sorted)
     );

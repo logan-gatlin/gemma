@@ -33,15 +33,8 @@
           "kind": "color-from-picture",
           "inputs": { "image": "resize.image", "places": "grid.places" }
         },
-        "bright": {
-          "kind": "@gemma/math#compare",
-          "values": { "op": ">", "b": 0.5 },
-          "inputs": { "a": "sample.brightness" }
-        },
-        "keep": {
-          "kind": "@gemma/basics#filter",
-          "inputs": { "list": "sample.places", "keep": "bright.result" }
-        },
+        "bright": { "kind": "@gemma/math#compare", "values": {"op": ">", "b": 0.5} },
+        "keep": { "kind": "@gemma/basics#filter", "inputs": {"list": "sample.places", "keep": "mask.list"} },
         "force": {
           "kind": "force",
           "values": {
@@ -59,6 +52,12 @@
             "variation": 0.6
           },
           "inputs": { "places": "keep.kept", "force0": "force.force" }
+        },
+        "levels": { "kind": "@gemma/basics#filter", "inputs": {"list": "sample.brightness"} },
+        "mask": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "levels.kept" },
+          "slots": { "step": {"node": "bright", "inputs": {"item": "a"}, "outputs": {"result": "result"}} }
         }
       }
     },

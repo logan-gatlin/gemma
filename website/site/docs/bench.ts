@@ -550,15 +550,15 @@ export class Bench {
     if (this.shownNote !== shown) {
       this.shownNote = shown;
       const row = (name: string, parts: Content) => el("div", null, el("dt", null, name), el("dd", null, parts)), value = (port: string, said?: string) => [el("b", null, port), " ", said];
-      const { groups = {} } = spec, gets = [...new Set([...Object.keys(spec.inputs).map(port => this.group(port) ?? port), ...Object.keys(groups)])], gives = Object.keys(spec.outputs), nothing = note.gave === null;
+      const { groups = {} } = spec, gets = [...new Set([...Object.keys(spec.inputs).map(port => this.group(port) ?? port), ...Object.keys(groups)])], gives = Object.keys(spec.outputs);
       const chip = (port: string) => {
         const wired = this.members(port).some(port => port in node.given), many = port in groups;
-        return el("button", { type: "button", class: wired ? "value wired" : "value", "data-feed": port, "data-word": port, title: wired ? many ? "Cables bring these values. Click to change them." : "A cable brings this value. Click to change it." : many ? "Click to plug in a cable for every value." : "Click to plug in a cable with another value." }, value(port, note.got?.[port] ?? (many ? "[]" : "null")));
+        return el("button", { type: "button", class: wired ? "value wired" : "value", "data-feed": port, "data-word": port, title: wired ? many ? "Cables bring these values. Click to change them." : "A cable brings this value. Click to change it." : many ? "Click to plug in a cable for every value." : "Click to plug in a cable with another value." }, value(port, note.got?.[port] ?? (many ? "[]" : "undefined")));
       };
       const tree = el("dl", null,
         gets.length > 0 && row("Gets", gets.map(chip)),
         this.outer(desk.outside),
-        gives.length > 0 && row("Gives", gives.map((port, i) => nothing ? el("span", { class: "value", style: i > 0 ? "visibility:hidden" : undefined }, "null") : el("span", { class: "value", "data-word": port }, value(port, note.gave?.[port] ?? "null")))),
+        gives.length > 0 && row("Gives", gives.map(port => el("span", { class: "value", "data-word": port }, value(port, note.gave?.[port] ?? "undefined")))),
         note.kept && row("Keeps", el("span", { class: "value" }, note.kept)));
       if (this.toldTree && this.told.firstChild) patch(this.told.firstChild, this.toldTree, tree);
       else this.told.replaceChildren(make(tree));
@@ -747,7 +747,7 @@ export class Bench {
     field.innerHTML = `<label><b></b><input spellcheck="false" autocomplete="off"></label><button type="submit">Plug in</button><button type="button">Pull out</button>`;
     field.querySelector("b")!.textContent = name;
     const [input] = field.getElementsByTagName("input"), [, out] = field.getElementsByTagName("button");
-    input.value = !wired.length || group && read(got) ? got : JSON.stringify(group ? wired.map(port => given[port]) : given[name]);
+    input.value = !wired.length || group && read(got) ? got : JSON.stringify(group ? wired.map(port => given[port]) : given[name]) ?? "undefined";
     out.hidden = !wired.length;
     this.tape.querySelector(".feed")?.remove();
     this.told.after(field);
@@ -759,7 +759,7 @@ export class Bench {
     field.addEventListener("focusout", ({ relatedTarget }) => { if (!(relatedTarget instanceof Node) || !field.contains(relatedTarget)) setTimeout(over, 120); });
     field.addEventListener("submit", event => {
       event.preventDefault();
-      const text = input.value.trim(), value = read(text, group ? read(`[${text}]`, [text]) : text || null);
+      const text = input.value.trim(), value = text === "undefined" ? undefined : read(text, group ? read(`[${text}]`, [text]) : text);
       this.feed(name, group ? Object.fromEntries([value].flat().map((one, i) => [name + i, one])) : { [name]: value });
       over();
     });

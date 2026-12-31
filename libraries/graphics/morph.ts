@@ -1,4 +1,4 @@
-import { all, type Span, type Unit } from "@gemma/core";
+import { type Span, type Unit } from "@gemma/core";
 import { plugged } from "@gemma/core/internal.ts";
 import { column, field, plate, row } from "@gemma/ui";
 import { around, blank, handle, outline, picture, plot, toneFor } from "./board.ts";
@@ -34,19 +34,19 @@ function sample(path: Path, name: "from" | "to", grip: Prepared["grip"]) {
   }).ports({ input: name });
 }
 
-type Shape = Path | Drawing | readonly (Piece | null)[];
+type Shape = Path | Drawing | readonly Piece[];
 type Row<A, B> = {
   /** The starting path, drawing or letters. */
-  from: A | null;
+  from: A;
   /** The final path, drawing or letters. */
-  to: B | null;
+  to: B;
   /** How far the shape has changed, from 0 to 1. */
-  progress: Span<0, 1> & Unit<"%"> | null;
+  progress: Span<0, 1> & Unit<"%">;
 };
 
 type Result<A, B> = {
   /** The changing outline, including paint when either input is a drawing or letters. */
-  shape: (A extends Path ? B extends Path ? Path : Drawing : Drawing) | null;
+  shape: A extends Path ? B extends Path ? Path : Drawing : Drawing;
 };
 
 export default class Morph<A extends Shape, B extends Shape> {
@@ -62,33 +62,25 @@ export default class Morph<A extends Shape, B extends Shape> {
   progress: Span<0, 1> & Unit<"%"> = 0.5;
   first = 0;
   last: number | null = null;
-  private history: Memory[] = [];
+  private history: Memory = {};
 
-  execute(given: readonly Row<A, B>[]): Result<A, B>[] {
+  execute({ from, to, progress }: Row<A, B>): Result<A, B> {
     const { first, last } = this;
-    this.history.length = given.length;
-    return given.map(({ from, to, progress }, i) => {
-      if (!from || !to || progress === null) {
-        this.history[i] = {};
-        return { shape: null };
-      }
-      const known = this.history[i] ?? {};
-      const a = artwork(from), b = artwork(to);
-      const same = known.a === a && known.b === b && known.first === first && known.last === last;
-      const prepared = same && known.prepared || prepare(a, b, first, last, known.prepared);
-      if (!same) this.history[i] = { a, b, prepared, first, last };
-      return { shape: morph(a, b, prepared, progress) };
-    }) as Result<A, B>[];
+    const known = this.history;
+    const a = artwork(from), b = artwork(to);
+    const same = known.a === a && known.b === b && known.first === first && known.last === last;
+    const prepared = same && known.prepared || prepare(a, b, first, last, known.prepared);
+    if (!same) this.history = { a, b, prepared, first, last };
+    return { shape: morph(a, b, prepared, progress) } as Result<A, B>;
   }
 
-  display({ from, to, progress }: Row<A, B>) {
+  display({ from, to, progress }: Partial<Row<A, B>>, made?: Result<A, B>) {
     const { first, last } = this;
-    const { outputs, index } = all<Morph<A, B>>(), made = outputs[index];
     const a = artwork(from ?? stone), b = artwork(to ?? ring);
     const preview = !plugged("from") || !plugged("to");
     const prepared: Prepared | undefined = preview && a.path.contours.every(c => c.closed) && b.path.contours.every(c => c.closed)
-      ? prepare(a, b, first, last) : this.history[index]?.prepared;
-    const shown = preview && prepared && progress !== null ? morph(a, b, prepared, progress) : made?.shape;
+      ? prepare(a, b, first, last) : this.history.prepared;
+    const shown = preview && prepared && progress !== undefined ? morph(a, b, prepared, progress) : made?.shape;
     const { path: result = null, drawing: art } = shown ? artwork(shown) : {};
     const at = around(boxOf(together([a.path, b.path])), big, 22);
     const tone = toneFor(art);

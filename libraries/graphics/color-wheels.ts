@@ -1,5 +1,5 @@
-import { rgba, type Handler, all, type Picture, type Color, type Percent } from "@gemma/core";
-import { controlDrag, filled, shades } from "@gemma/core/internal.ts";
+import { rgba, type Handler, type Picture, type Color, type Percent } from "@gemma/core";
+import { controlDrag, shades } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, screen } from "@gemma/ui";
 import { foreseePass, pass } from "./shading.ts";
 
@@ -29,24 +29,24 @@ const neutral = rgba(1, 1, 1);
 
 type Row = {
   /** The picture to change. */
-  image: Picture | null;
+  image: Picture;
   /** The color to tint the dark parts with. */
-  shadows: Color | null;
+  shadows: Color;
   /** How much brighter the dark parts get, from -1 to 1. @label Brightness */
-  shadowsLevel: Percent<-1, 1> | null;
+  shadowsLevel: Percent<-1, 1>;
   /** The color to tint the middle parts with. */
-  middle: Color | null;
+  middle: Color;
   /** How much brighter the middle parts get, from -1 to 1. @label Brightness */
-  middleLevel: Percent<-1, 1> | null;
+  middleLevel: Percent<-1, 1>;
   /** The color to tint the bright parts with. */
-  highlights: Color | null;
+  highlights: Color;
   /** How much brighter the bright parts get, from -1 to 1. @label Brightness */
-  highlightsLevel: Percent<-1, 1> | null;
+  highlightsLevel: Percent<-1, 1>;
 };
 
 type Result = {
   /** The changed picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class ColorWheels {
@@ -66,16 +66,13 @@ export default class ColorWheels {
   highlights: Color = neutral;
   highlightsLevel: Percent<-1, 1> = 0;
 
-  execute(rows: readonly Row[]): Result[] {
+  execute(given: Row): Result {
     foreseePass(() => [code]);
-    return rows.map(given => {
-      if (!filled(given)) return { image: null };
-      return pass(code, { image: given.image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => given[key]) });
-    });
+    return pass(code, { image: given.image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => given[key]) });
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<ColorWheels>(), image = outputs[index]?.image;
+  display(given: Partial<Row>, result?: Result) {
+    const image = result?.image;
     return plate(screen(image, { width: 266, height: 154 }).ports({ input: "image", output: "image" }), ...keys.map(key => {
       const level = levelOf(key), tint = given[key], value = given[level], { hue, saturation, value: brightness } = shades.split(tint ?? neutral);
       const x = reach * saturation * Math.cos(tau * hue), y = reach * saturation * Math.sin(tau * hue);
@@ -94,7 +91,7 @@ export default class ColorWheels {
         p.rect(mid - run - 2, 5, 2 * run + 4, 18, "hole");
         p.rect(mid - run, 7, 2 * run, 14, ["#000000", "#ffffff", 90]);
         p.rect(0, 0, rail, 28, { cursor: "ew-resize", onDrag: controlDrag(level, ({ from, dx }) => ({ [level]: moved(0, from.x - mid + dx, 1 / run, limits) })) });
-        if (value !== null) p.rect(at - 11, 0, 22, 28, { fill: "handle", cursor: "ew-resize", onDrag: controlDrag(level, ({ dx }) => ({ [level]: moved(value, dx, 1 / run, limits) })) },
+        if (value !== undefined) p.rect(at - 11, 0, 22, 28, { fill: "handle", cursor: "ew-resize", onDrag: controlDrag(level, ({ dx }) => ({ [level]: moved(value, dx, 1 / run, limits) })) },
           () => p.path([[at, 5], [at, 23]], { stroke: "bright", width: 3 }));
       });
       return row(wheel, column(field(key).size(rail, 34), slide, field(level).width(rail)));

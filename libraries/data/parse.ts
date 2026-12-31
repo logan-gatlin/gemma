@@ -1,4 +1,3 @@
-import { all, warn } from "@gemma/core";
 import { nodeError, plugged } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
 import { firstRow, formOf, placeOf, read, type Form } from "./formats.ts";
@@ -33,7 +32,7 @@ function inks(line: string, form: Form | undefined, names: { readonly separator?
 
 type Row = {
   /** The JSON, CSV or XML text to read. */
-  text: string | null;
+  text: string;
 };
 
 type Result = {
@@ -54,22 +53,13 @@ export default class Parse {
   form: "Auto" | "JSON" | "CSV" | "XML" = "Auto";
   names: "Auto" | "First row" | "None" = "Auto";
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    const { form, names } = this;
-    return given.map(({ text }, i) => {
-      if (!text?.trim()) return { data: null };
-      try {
-        return { data: read(text, form, names) };
-      } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") throw error;
-        warn(given.length > 1 ? `Item ${i + 1}: ${error}` : String(error));
-        return { data: null };
-      }
-    });
+  async execute({ text }: Row): Promise<Result | undefined> {
+    if (!text.trim()) return;
+    return { data: read(text, this.form, this.names) };
   }
 
-  display({ text: source }: Row) {
-    const view = all<Parse>(), { data } = view.outputs[view.index] ?? {};
+  display({ text: source }: Partial<Row>, output?: Result) {
+    const { data } = output ?? {};
     const { form: chosen, names } = this, error = nodeError();
     const preview = !plugged("text"), text = preview ? examples[chosen === "Auto" ? "JSON" : chosen] : (source ?? "").replace(/^\ufeff/, "");
     const form = chosen === "Auto" ? formOf(text) : chosen, csv = form === "CSV" && firstRow(text);
@@ -81,9 +71,9 @@ export default class Parse {
       inks: (words, line) => inks(words, form, { separator: csv ? csv.separator : undefined, titled: titled && line === 1 }),
     }, (p, y) => {
       const color = wrong ? "fault" : preview ? "faint" : "cable";
-      if (!preview) p.show(wrong || value != null, 6, y, 22, 31, { color });
+      if (!preview) p.show(wrong || value !== undefined, 6, y, 22, 31, { color });
       if (form) p.show(form, preview ? 11 : 30, y, 52, 31, { align: "start", color: wrong || preview ? color : "quiet", size: 13 });
-      const result = place ? "Line " + place.line : wrong ? error : value != null ? measure(value) : "";
+      const result = place ? "Line " + place.line : wrong ? error : value !== undefined ? measure(value) : "";
       const left = form ? 82 : 30;
       p.show(result, left, y, width - left - 12, 31, { align: "end", color, size: form ? 13 : 12 });
     });

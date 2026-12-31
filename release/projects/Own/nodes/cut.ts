@@ -5,13 +5,14 @@ import { cutOut } from "@gemma/graphics/matte.ts";
 const whole = `import ${JSON.stringify(models.module)}; export const separate = async ({ picture: { width, height } }) => new Uint8Array(width * height).fill(255);`;
 const own = { needed: () => ({ name: "Cut", missing: () => [], open: async () => true }), parts: () => [], module: "data:text/javascript," + encodeURIComponent(whole) };
 
-type Row = { image?: Picture | null };
-type Result = { image: Picture | null };
+type Row = { image: Picture };
+type Result = { image: Picture };
 
 export default class Cut {
   static meta = { name: "Cut" };
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    return Promise.all(given.map(async ({ image }) => ({ image: (await cutOut({ image: image ?? null, edgeWidth: 0 }, own))?.image ?? null })));
+  async execute({ image }: Row): Promise<Result | undefined> {
+    const result = await cutOut({ image, edgeWidth: 0 }, own);
+    if (result) return { image: result.image };
   }
 }

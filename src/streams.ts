@@ -1,3 +1,4 @@
+import { contents } from "./native.ts";
 import { rounding, stereo } from "../libraries/core/blocks.ts";
 import type { Sound } from "../libraries/core/index.ts";
 import type { Clock, Clocks } from "./types.ts";
@@ -29,7 +30,7 @@ function size(value: unknown): number {
     }
     sound ||= isSound(item);
     bytes += 8;
-    for (const child of Array.isArray(item) ? item : Object.values(item)) count(child);
+    for (const child of contents(item)) count(child);
   }
   count(value);
   const total = sound ? bytes : 0;
@@ -235,13 +236,13 @@ export class Stream {
 
   read(current: unknown, clocks: Clocks, clock: Clock, now = clock.ms) {
     this.sent = this.ready;
-    if (this.fault) return null;
+    if (this.fault) return;
     if (this.remote) {
       if (plainSound(current)) {
         const count = clocks.span(this.remote.rate, clock).count;
         if (!Number.isSafeInteger(count) || count * 8 > limit) {
           this.overflow();
-          return null;
+          return;
         }
         return this.remote.read(now, count, clock.hz);
       }
@@ -249,19 +250,15 @@ export class Stream {
     }
     const first = this.ready ? this.queue[0] : current;
     if (!plainSound(first)) {
-      if (this.rate && Array.isArray(first) && first.length === 1 && first[0] === null) {
-        const count = clocks.span(this.rate, clock).count;
-        if (Number.isSafeInteger(count) && count * 8 <= limit) return Object.freeze({ rate: this.rate, samples: stereo(count) });
-      }
       this.behind = 0;
-      return this.ready ? this.drop() : size(current) ? null : current;
+      return this.ready ? this.drop() : size(current) ? undefined : current;
     }
     const { rate } = first;
     const count = clocks.span(rate, clock).count + (rate === this.rate ? this.behind : 0);
     this.rate = rate;
     if (!Number.isSafeInteger(count) || count * 8 > limit) {
       this.overflow();
-      return null;
+      return;
     }
     const samples = stereo(count);
     let at = 0;

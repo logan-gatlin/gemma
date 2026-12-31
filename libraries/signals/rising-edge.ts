@@ -1,17 +1,17 @@
-import { all, type Seconds } from "@gemma/core";
+import type { Seconds } from "@gemma/core";
 import { rises } from "@gemma/core/internal.ts";
 import { monitor, Signal } from "./detector.ts";
 
 type Row = {
   /** Makes a pulse each time this turns on. */
-  trigger: boolean | null;
+  trigger: boolean | undefined;
   /** How many seconds the pulse stays on, starting over with each new hit. */
-  hold: Seconds<0> | null;
+  hold: Seconds<0>;
 };
 
 type Result = {
   /** On for a moment each time Trigger turns on. */
-  pulse: boolean | null;
+  pulse: boolean;
 };
 
 export default class RisingEdge {
@@ -25,18 +25,14 @@ export default class RisingEdge {
     </svg>`,
   };
   hold: Seconds<0> = 0.1;
-  private signals: Signal[] = [];
+  private signal = new Signal();
 
-  execute(given: readonly Row[]): Result[] {
-    this.signals.length = given.length;
-    const limit = Math.max(2, Math.min(512, Math.floor(65536 / given.length)));
-    return given.map((row, i) => {
-      const signal = this.signals[i] ??= new Signal();
-      return { pulse: signal.update(row.trigger, row.hold, rises(row, { trigger: signal.value }, "trigger"), limit) };
-    });
+  execute(row: Row): Result {
+    const fire = rises(row, { trigger: this.signal.value }, "trigger");
+    return { pulse: this.signal.update(row.trigger, row.hold, fire) };
   }
 
-  display({ trigger }: Row) {
-    return monitor(this.signals[all().index], trigger, "rise");
+  display({ trigger }: Partial<Row>) {
+    return monitor(this.signal, trigger, "rise");
   }
 }

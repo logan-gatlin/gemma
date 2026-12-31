@@ -121,7 +121,6 @@ export function tracer() {
 
 const exact = new Intl.NumberFormat("en", { maximumSignificantDigits: 4, useGrouping: false });
 export function brief(value: unknown, room = 90): string {
-  if (value === undefined) return "";
   if (typeof value === "number") return exact.format(value).replace("∞", "Infinity");
   if (typeof value === "string") return JSON.stringify(value.length > room ? value.slice(0, room) + "…" : value);
   if (value === null || typeof value !== "object") return String(value);

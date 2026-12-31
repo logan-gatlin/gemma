@@ -10,17 +10,14 @@ const levels = 24, haze = 0.54, { dot, minus, plus, times } = vectors;
 type Axis = readonly [axis: 0 | 1 | 2, sign: number];
 interface Plane { readonly name: string; readonly right: Axis; readonly up: Axis; readonly through: 0 | 1 | 2 }
 export interface Zone { readonly center: Vector3; readonly reach: number; readonly soft: number; readonly normal: Vector3 | null; readonly edge: boolean }
-type Places = readonly (Vector3 | null)[];
-type Weights = readonly (number | null)[];
 interface Radar {
-  readonly position: Vector2 | Vector3 | null;
+  readonly position: Vector2 | Vector3 | undefined;
   readonly rotation: number;
   readonly tilt: number;
   readonly angle: boolean;
   readonly field: Zone | null;
-  readonly places: Places;
-  readonly weights: Weights;
-  readonly chosen: number;
+  readonly place: Vector3 | null;
+  readonly weight?: number;
   weightAt(at: Numbers): number;
 }
 
@@ -33,8 +30,8 @@ const planes: readonly Plane[] = [
   { name: "XZ", right: [0, 1], up: [2, -1], through: 1 },
   { name: "ZY", right: [2, 1], up: [1, 1], through: 0 },
 ];
-function fitOf(found: readonly Vector3[], field: Zone | null, still: boolean) {
-  const places = found.length < 2 && field ? [field.center, ...found] : found;
+function fitOf(place: Vector3 | null, field: Zone | null, still: boolean) {
+  const places = [field?.center, place].filter(point => point != null);
   const box = boundsOf(places), span = box.map(([min, max]) => max - min);
   const plane = planes.reduce((best, plane) => span[plane.through] < span[best.through] ? plane : best), { right, up, through } = plane;
   const flat = ([axis, sign]: Axis) => sign * (box[axis][0] + span[axis] / 2);
@@ -43,8 +40,8 @@ function fitOf(found: readonly Vector3[], field: Zone | null, still: boolean) {
   const half = gp.roundUp(clamp(extent ? Math.max(1.3 * extent, need) : Math.max(500, 1.1 * need), 1e-6, 1e12), [1, 1.5, 2, 3, 4, 5, 7.5]), step = half / 4;
   const centered = (axis: Axis) => {
     const middle = Math.round(flat(axis) / step) * step;
-    if (!field || field.normal || !still || found.length !== 1) return middle;
-    const [i, sign] = axis, center = sign * field.center[i], point = sign * found[0][i];
+    if (!field || field.normal || !still || !place) return middle;
+    const [i, sign] = axis, center = sign * field.center[i], point = sign * place[i];
     const space = half * (i === right[0] ? plot.w / plot.h : 1) * 0.94;
     const low = Math.max(center + rim, point) - space, high = Math.min(center - rim, point) + space;
     return low <= high ? clamp(middle, low, high) : middle;
@@ -116,56 +113,18 @@ function paintField(p: Pen, field: Zone, view: View, section: Section, weightAt:
   if (front > 0) p.circle(x, y, front + 0.8, { stroke: "#ffb45c", width: 1.6 });
 }
 
-function paintBlips(p: Pen, view: View, places: Places, weights: Weights, chosen: number) {
-  const shades = 16, groups = new Map<number, string>(), crowd = places.length > 400;
-  const add = (share: number | null, d: string) => {
-    const level = share === null ? -1 : Math.round(share * shades);
-    groups.set(level, (groups.get(level) ?? "") + d);
-  };
-  const r = crowd ? 1.7 : Math.max(2, Math.min(5, 34 / Math.sqrt(places.length)));
-  if (crowd) {
-    const cells = new Map<string, { readonly x: number; readonly y: number; share: number | null }>(), pitch = 4;
-    places.forEach((at, i) => {
-      if (!at) return;
-      const [x, y] = view.screen(view.flatten(at)).map(n => Math.floor(n / pitch)), key = x + " " + y;
-      const cell = cells.get(key);
-      if (!cell) cells.set(key, { x, y, share: weights[i] });
-      else cell.share = Math.max(cell.share ?? 0, weights[i] ?? 0);
-    });
-    for (const { x, y, share } of cells.values()) add(share, `M${x * pitch} ${y * pitch}h3v3h-3Z`);
-  } else places.forEach((at, i) => {
-    if (!at) return;
-    add(weights[i], gp.oval(view.screen(view.flatten(at)), r));
-  });
-  for (const [level, d] of [...groups].sort(([a], [b]) => a - b)) {
-    const share = Math.max(0, level) / shades;
-    if (share > 0.3 && !crowd) p.path(d, { stroke: gp.fade("#8ffbdc", 0.35 * share), width: 3.5 });
-    p.path(d, { fill: level < 0 ? "#3a4c4f" : gp.blend("#47605f", "#8ffbdc", share) });
-  }
-  const spot = places[chosen];
-  if (places.length < 2 || !spot) return;
-  const [x, y] = view.screen(view.flatten(spot));
-  if (crowd) p.circle(x, y, 3, { fill: gp.blend("#47605f", "#8ffbdc", weights[chosen] ?? 0) });
-  p.circle(x, y, r + 4, { stroke: "#0c1517", width: 3.4 });
-  p.circle(x, y, r + 4, { stroke: "#fffef5", width: 1.4 });
-}
-
-function paintWeights(p: Pen, view: View, places: Places, weights: Weights) {
-  if (places.length > 8) return;
-  const taken: Vector2[] = [];
-  places.forEach((at, i) => {
-    const weight = weights[i];
-    if (!at || weight === null) return;
-    const [x, y] = view.screen(view.flatten(at));
-    if (x < 14 || x > plot.w - 14 || y < 10 || y > plot.h - 4 || taken.some(([a, b]) => Math.abs(a - x) < 27 && Math.abs(b - y) < 24)) return;
-    taken.push([x, y]);
-    p.show(String(Math.round(weight * 100) / 100), x, y + (y < 26 ? 15 : -15), undefined, undefined, { size: 11, color: "#fffef5" });
-  });
+function paintBlip(p: Pen, view: View, place: Vector3, weight?: number) {
+  const [x, y] = view.screen(view.flatten(place)), d = gp.oval([x, y], 5);
+  const share = Math.round((weight ?? 0) * 16) / 16;
+  if (share > 0.3) p.path(d, { stroke: gp.fade("#8ffbdc", 0.35 * share), width: 3.5 });
+  p.path(d, { fill: weight === undefined ? "#3a4c4f" : gp.blend("#47605f", "#8ffbdc", share) });
+  if (weight === undefined || x < 14 || x > plot.w - 14 || y < 10 || y > plot.h - 4) return;
+  p.show(String(Math.round(weight * 100) / 100), x, y + (y < 26 ? 15 : -15), undefined, undefined, { size: 11, color: "#fffef5" });
 }
 
 export function radar(data: Radar) {
-  const { field, places, weights, chosen, weightAt } = data, found = places.filter(place => place !== null);
-  const fit = fitOf(found, field, !typeOf("reach") && !typeOf("fadeWidth"));
+  const { field, place, weight, weightAt } = data;
+  const fit = fitOf(place, field, !typeOf("reach") && !typeOf("fadeWidth"));
   const view = viewOf(steady(fit, old => old.plane === fit.plane && old.half >= fit.need)), section = field && sectionOf(field, view);
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
@@ -177,7 +136,7 @@ export function radar(data: Radar) {
     p.show("1", 112, y, undefined, undefined, quiet);
     p.rect(120, y - 4, 43, 8, { fill: ["#ffb45c89", "#ffb45c00", 90] });
     p.show("0", 170, y, undefined, undefined, quiet);
-    p.show(weights[chosen] ?? null, 182, y, width - 192, undefined, { size: 14, align: "end" });
+    p.show(weight, 182, y, width - 192, undefined, { size: 14, align: "end" });
     p.rect(plot.x, plot.y, plot.w, plot.h, {}, () => {
       let lines = "";
       for (let i = -4; i <= 4; i++) {
@@ -187,8 +146,7 @@ export function radar(data: Radar) {
       }
       p.path(lines, { stroke: "#2e494c", width: 0.8 });
       if (field && section) paintField(p, field, view, section, weightAt);
-      paintBlips(p, view, places, weights, chosen);
-      paintWeights(p, view, places, weights);
+      if (place) paintBlip(p, view, place, weight);
     });
     if (field && section) handles(p, field, view, section, data);
   }).ports({ output: "weight", at: (height - 14) / height });

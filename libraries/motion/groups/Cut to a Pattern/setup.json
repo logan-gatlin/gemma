@@ -2,7 +2,24 @@
   "source": "bed9a73830ae49e18a6eb9e74cce4fb9",
   "main": "cut",
   "description": "Show the next of several pictures at every lit pad. Open it to paint the pattern, and wire Position to a Tempo's Bar Position",
-  "tags": ["cut", "edit", "switch", "pattern", "rhythm", "beat", "sequencer", "music video", "slideshow", "strobe", "visualizer", "vj", "dj", "bpm", "sync", "next picture"],
+  "tags": [
+    "cut",
+    "edit",
+    "switch",
+    "pattern",
+    "rhythm",
+    "beat",
+    "sequencer",
+    "music video",
+    "slideshow",
+    "strobe",
+    "visualizer",
+    "vj",
+    "dj",
+    "bpm",
+    "sync",
+    "next picture"
+  ],
   "nodes": {
     "cut": {
       "name": "Cut to a Pattern",
@@ -13,30 +30,48 @@
         "hits": {
           "kind": "steps",
           "at": [0, 0],
-          "values": { "pads": [true, false, false, true, false, false, true, false, false, false, true, false, false, false, false, false] },
+          "values": {
+            "pads": [true, false, false, true, false, false, true, false, false, false, true, false, false, false, false, false]
+          },
           "inputs": { "position": "in.Position" }
         },
         "next": {
           "name": "Next Picture",
           "at": [720, 0],
           "inputs": { "Pictures": "in.Pictures", "Trigger": "hits.on" },
-          "outputs": { "Picture": "pick.item", "Index": "index.result" },
-          "ends": [[-480, 300], [3400, 120]],
+          "outputs": { "Picture": "pick.item", "Index": "round.result" },
+          "ends": [[-480, 220], [1920, 120]],
           "nodes": {
             "count": { "kind": "@gemma/signals#counter", "at": [0, 0], "inputs": { "trigger": "in.Trigger" } },
-            "gaps": { "kind": "@gemma/math#equals", "at": [0, 480], "inputs": { "a": "in.Pictures" } },
-            "slots": { "kind": "@gemma/basics#total", "at": [480, 480], "values": { "way": "Count" }, "inputs": { "list": "gaps.result" } },
-            "length": { "kind": "@gemma/math#math", "at": [960, 480], "values": { "op": "Max", "b": 1 }, "inputs": { "a": "slots.value" } },
-            "round": { "kind": "@gemma/math#math", "at": [1440, 0], "values": { "op": "Mod" }, "inputs": { "a": "count.total", "b": "length.result" } },
-            "scene": { "kind": "@gemma/basics#item", "at": [1920, 480], "inputs": { "list": "slots.soFar", "index": "round.result" } },
-            "index": { "kind": "@gemma/math#math", "at": [2400, 480], "values": { "op": "Subtract", "b": 1 }, "inputs": { "a": "scene.item" } },
-            "pick": { "kind": "@gemma/basics#item", "at": [2880, 0], "inputs": { "list": "in.Pictures", "index": "index.result" } }
+            "slots": {
+              "kind": "@gemma/basics#total",
+              "at": [0, 480],
+              "values": { "way": "Count" },
+              "inputs": { "list": "in.Pictures" }
+            },
+            "length": {
+              "kind": "@gemma/math#math",
+              "at": [480, 480],
+              "values": { "op": "Max", "b": 1 },
+              "inputs": { "a": "slots.value" }
+            },
+            "round": {
+              "kind": "@gemma/math#math",
+              "at": [960, 0],
+              "values": { "op": "Mod" },
+              "inputs": { "a": "count.total", "b": "length.result" }
+            },
+            "pick": { "kind": "@gemma/basics#item", "at": [1440, 0], "inputs": { "list": "in.Pictures", "index": "round.result" } }
           }
         }
       },
       "at": [0, 0]
     },
-    "pictures": { "kind": "@gemma/basics#list", "at": [-480, 120], "inputs": { "in0": "picture-1.image", "in1": "picture-2.image", "in2": "picture-3.image" } },
+    "pictures": {
+      "kind": "@gemma/basics#list",
+      "at": [-480, 120],
+      "inputs": { "in0": "picture-1.image", "in1": "picture-2.image", "in2": "picture-3.image" }
+    },
     "picture-1": {
       "kind": "@gemma/graphics#gradient",
       "at": [-1000, -580],

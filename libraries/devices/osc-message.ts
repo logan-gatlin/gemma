@@ -1,6 +1,6 @@
 import { words as written } from "@gemma/ui";
 
-type Argument = string | number | boolean;
+export type Argument = string | number | boolean;
 export const words = (value: unknown): string => Array.isArray(value) ? value.map(words).join("  ")
   : typeof value === "number" ? written(value) : String(value);
 
@@ -17,12 +17,12 @@ function argument(value: Argument): readonly [string, Buffer] {
   return [typeof value === "boolean" ? "i" : "f", bytes];
 }
 
-export function message(address: string, value: readonly (Argument | readonly (Argument | null)[] | null)[]) {
-  const parts = value.flat().filter(part => part !== null).map(argument);
+export function message(address: string, value: Argument | readonly Argument[]) {
+  const parts = (Array.isArray(value) ? value : [value]).map(argument);
   return parts.length ? Buffer.concat([text(address), text("," + parts.map(([tag]) => tag).join("")), ...parts.map(([, bytes]) => bytes)]) : null;
 }
 
-export function unpack(packet: Uint8Array, address: string, tell: (parts: Argument[], pulse: boolean, start: number) => void, depth = 0) {
+export function unpack(packet: Uint8Array, address: string, tell: (parts: Argument[], pulse: boolean) => void, depth = 0) {
   const bytes = Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength);
   let at = 0;
   function take(size: number) {
@@ -65,6 +65,6 @@ export function unpack(packet: Uint8Array, address: string, tell: (parts: Argume
     }
   } catch { return; }
   const values = parts.filter(value => typeof value !== "number" || Number.isFinite(value));
-  if (tapped) tell([true], true, packet.byteOffset);
-  else if (values.length) tell(values, false, packet.byteOffset);
+  if (tapped) tell([true], true);
+  else if (values.length) tell(values, false);
 }

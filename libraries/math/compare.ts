@@ -1,4 +1,4 @@
-import { gp, all } from "@gemma/core";
+import { gp } from "@gemma/core";
 import { canvas, field, plate, travel } from "@gemma/ui";
 
 const passing = { "<": "<", "≤": "<=", "≥": "=>", ">": ">" };
@@ -8,7 +8,7 @@ const panes: readonly (readonly [sign: string, from: number, to: number])[] = [[
 const at = (angle: number, r: number) => gp.point([x + r * Math.sin(angle), y - r * Math.cos(angle)]);
 const pane = (from: number, to: number) => `M${at(from, 77)}A77 77 0 0 1 ${at(to, 77)}L${at(to, 58)}A58 58 0 0 0 ${at(from, 58)}Z`;
 
-const meter = (a: number | null, b: number | null, result: boolean | null | undefined, op: Test) => canvas(width, height, p => {
+const meter = (a: number | undefined, b: number | undefined, result: boolean | undefined, op: Test) => canvas(width, height, p => {
   p.rect(0, 0, 168, height, { fill: "hole", radius: 7, lift: 1.2 });
   p.rect(6, 6, 156, 84, "paper");
   for (const [sign, from, to] of panes) {
@@ -23,7 +23,7 @@ const meter = (a: number | null, b: number | null, result: boolean | null | unde
   }
   p.path(marks, { stroke: "quiet", width: 1.2 });
   let reading = -1.16;
-  if (a !== null && b !== null) {
+  if (a !== undefined && b !== undefined) {
     const range = Math.max(1, Math.abs(a), Math.abs(b)), delta = a / range - b / range;
     reading = Math.sign(delta) * (0.33 + 0.5 * Math.min(1, Math.abs(delta)));
   }
@@ -37,14 +37,14 @@ const meter = (a: number | null, b: number | null, result: boolean | null | unde
 
 type Row = {
   /** The number to test. */
-  a: number | null;
+  a: number;
   /** The number to compare it with. */
-  b: number | null;
+  b: number;
 };
 
 type Result = {
   /** Whether the comparison is true. */
-  result: boolean | null;
+  result: boolean;
 };
 
 export default class Compare {
@@ -59,16 +59,13 @@ export default class Compare {
   op: "<" | "≤" | "≥" | ">" = ">";
   b = 0;
 
-  execute(given: readonly Row[]): Result[] {
+  execute({ a, b }: Row): Result {
     const { op } = this;
-    return given.map(({ a, b }) => {
-      if (a === null || b === null || a !== a || b !== b) return { result: null };
-      return { result: op === "<" ? a < b : op === "≤" ? a <= b : op === "≥" ? a >= b : a > b };
-    });
+    return { result: op === "<" ? a < b : op === "≤" ? a <= b : op === "≥" ? a >= b : a > b };
   }
 
-  display({ a, b }: Row) {
-    const { outputs, index } = all<Compare>(), result = outputs[index]?.result;
+  display({ a, b }: Partial<Row>, output?: Result) {
+    const result = output?.result;
     return plate(
       meter(a, b, result, this.op).ports({ input: "a", output: "result" }),
       field("op", { label: "" }),

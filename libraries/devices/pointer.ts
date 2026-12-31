@@ -1,4 +1,4 @@
-import { all, read, type Vector2 } from "@gemma/core";
+import { read, type Vector2 } from "@gemma/core";
 import { clamp, grid } from "@gemma/core/internal.ts";
 import { canvas, plate, readout } from "@gemma/ui";
 
@@ -6,11 +6,11 @@ const width = 216, height = 130, edge = 10, w = width - 2 * edge, h = height - 2
 
 type Result = {
   /** Where the mouse or finger is, in pixels from the middle of the window, or of the scene on a page. */
-  position: Vector2 | null;
+  position: Vector2;
   /** The width and height of the window, or of the scene on a web page, in pixels. */
-  size: Vector2 | null;
+  size: Vector2;
   /** On while the mouse button is held, or a finger is down. */
-  pressed: boolean | null;
+  pressed: boolean;
 };
 
 export default class Pointer {
@@ -25,20 +25,19 @@ export default class Pointer {
   };
   position: Vector2 = [0, 0];
 
-  execute(): Result[] {
+  execute(): Result {
     const at = read("mouse:");
-    return [at ? { position: [at.x, at.y], size: [at.width, at.height], pressed: at.buttons.includes("Left") } : { position: this.position, size: screen, pressed: false }];
+    return at ? { position: [at.x, at.y], size: [at.width, at.height], pressed: at.buttons.includes("Left") } : { position: this.position, size: screen, pressed: false };
   }
 
-  display() {
-    const view = all<Pointer>(), outputs = view.outputs[view.index] ?? {};
-    const [x, y] = outputs.position ?? this.position, [wide, high] = outputs.size ?? screen;
+  display(_: unknown, result?: Result) {
+    const [x, y] = result?.position ?? this.position, [wide, high] = result?.size ?? screen;
     const cx = width / 2 + clamp(x / wide, -0.5, 0.5) * w, cy = height / 2 - clamp(y / high, -0.5, 0.5) * h;
     const pad = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       grid(p, edge, edge, width - edge, height - edge);
       p.path(`M${cx} ${edge}v${h}M${edge} ${cy}h${w}`, { stroke: "cable", opacity: 0.65 });
-      p.circle(cx, cy, outputs.pressed ? 8 : 6, "cable");
+      p.circle(cx, cy, result?.pressed ? 8 : 6, "cable");
     }).cursor("crosshair").onDrag(({ x, y }) => ({
       position: [Math.round(clamp((x - width / 2) / w, -0.5, 0.5) * screen[0]), Math.round(clamp((height / 2 - y) / h, -0.5, 0.5) * screen[1])],
     }), { follows: true });
@@ -51,6 +50,6 @@ export default class Pointer {
       });
     }).ports({ output: "position" }),
     readout(`${wide} × ${high}`, { align: "center" }).ports({ output: "size" }),
-    canvas(width, 28, p => p.show(outputs.pressed ?? false, width - 28, 0, 28, 28)).ports({ output: "pressed" }));
+    canvas(width, 28, p => p.show(result?.pressed ?? false, width - 28, 0, 28, 28)).ports({ output: "pressed" }));
   }
 }

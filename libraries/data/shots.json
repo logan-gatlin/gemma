@@ -32,17 +32,9 @@
       }
     },
     "waiting": { "inputs": { "date": "load.text" }, "nodes": { "load": { "kind": "load" } } },
-    "list": {
-      "inputs": { "date": "list.value" },
-      "nodes": {
-        "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" }
-        },
-        "text": { "kind": "@gemma/basics#text", "values": { "text": "2026-12-24" } },
-        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "2026-12-31" } },
-        "text-3": { "kind": "@gemma/basics#text", "values": { "text": "2027-01-06" } }
-      }
+    "midnight": {
+      "inputs": { "date": "text.text" },
+      "nodes": { "text": { "kind": "@gemma/basics#text", "values": { "text": "2026-12-24" } } }
     }
   },
   "folder": {
@@ -58,16 +50,9 @@
         "folder-2": { "kind": "@gemma/basics#text", "values": { "text": "tests/images" } }
       }
     },
-    "list": {
-      "inputs": { "folder": "list.value" },
-      "nodes": {
-        "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "text.text", "in1": "text-2.text" }
-        },
-        "text": { "kind": "@gemma/basics#text", "values": { "text": "tests/sounds" } },
-        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "tests/images" } }
-      }
+    "sounds": {
+      "inputs": { "folder": "text.text" },
+      "nodes": { "text": { "kind": "@gemma/basics#text", "values": { "text": "tests/sounds" } } }
     }
   },
   "load": {
@@ -89,18 +74,10 @@
         "every": { "kind": "@gemma/basics#number", "values": { "value": 60 } }
       }
     },
-    "list": {
-      "inputs": { "file": "list.value" },
+    "missing-wired": {
+      "inputs": { "file": "text-3.text" },
       "error": "There is no such file",
-      "nodes": {
-        "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" }
-        },
-        "text": { "kind": "@gemma/basics#text", "values": { "text": "package.json" } },
-        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "justfile" } },
-        "text-3": { "kind": "@gemma/basics#text", "values": { "text": "nothing.txt" } }
-      }
+      "nodes": { "text-3": { "kind": "@gemma/basics#text", "values": { "text": "nothing.txt" } } }
     }
   },
   "looks": {
@@ -492,30 +469,14 @@
         "load": { "kind": "load" }
       }
     },
-    "list": {
-      "inputs": { "field0": "list.value", "field1": "list-2.value" },
+    "mixed": {
+      "inputs": { "field0": "text.text", "field1": "number.value" },
       "values": {
-        "fields": [
-          { "id": 0, "name": "city", "text": "" },
-          { "id": 1, "name": "temperature", "text": "" },
-          { "id": 2, "name": "year", "text": "2026" }
-        ]
+        "fields": [{"id": 0, "name": "city", "text": ""}, {"id": 1, "name": "temperature", "text": ""}, {"id": 2, "name": "year", "text": "2026"}]
       },
       "nodes": {
-        "list": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "text.text", "in1": "text-2.text", "in2": "text-3.text" }
-        },
         "text": { "kind": "@gemma/basics#text", "values": { "text": "Lisbon" } },
-        "text-2": { "kind": "@gemma/basics#text", "values": { "text": "Oslo" } },
-        "text-3": { "kind": "@gemma/basics#text", "values": { "text": "Quito" } },
-        "list-2": {
-          "kind": "@gemma/basics#list",
-          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
-        },
-        "number": { "kind": "@gemma/basics#number", "values": { "value": 17.4 } },
-        "number-2": { "kind": "@gemma/basics#number", "values": { "value": -3.2 } },
-        "number-3": { "kind": "@gemma/basics#number", "values": { "value": 12 } }
+        "number": { "kind": "@gemma/basics#number", "values": { "value": 17.4 } }
       }
     },
     "names": {

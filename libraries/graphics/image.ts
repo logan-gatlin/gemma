@@ -1,20 +1,18 @@
-import { signal, all, warn, type Address, type Picture } from "@gemma/core";
+import { signal, warn, type Address, type Picture } from "@gemma/core";
 import { busy, fileName, texture, watchFile } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
 import { videoPanel } from "./video-panel.ts";
 import { readImage } from "./image-file.ts";
 import { fromRecord } from "./pass.ts";
 
-const peaks = new WeakMap<Image, number[]>();
-
 type Row = {
   /** The path of the picture. */
-  file: Address<"image/*"> | null;
+  file: Address<"image/*">;
 };
 
 type Result = {
   /** The picture in the file. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Image {
@@ -29,28 +27,19 @@ export default class Image {
   };
   file: Address<"image/*"> = "";
 
-  async execute(given: readonly Row[]): Promise<Result[]> {
-    const levels: number[] = [];
-    const pictures = await Promise.all(given.map(async ({ file }, i) => {
-      if (!file?.trim()) return { image: null };
-      try {
-        const { brightest = 1, clipped, ...source } = await readImage(watchFile(fileName(file)), signal(), file.trim());
-        if (clipped) warn("This picture has light beyond 65,504. Gemma clipped it to fit.");
-        if (brightest > 1) levels[i] = brightest;
-        return { image: fromRecord(texture(), source) };
-      } catch (error) {
-        if (given.length === 1 || signal().aborted) throw error;
-        warn(String(error));
-        return { image: null };
-      }
-    }));
-    peaks.set(this, levels);
-    return pictures;
+  private peak?: number;
+
+  async execute({ file }: Row): Promise<Result | undefined> {
+    if (!file.trim()) return;
+    const { brightest = 1, clipped, ...source } = await readImage(watchFile(fileName(file)), signal(), file.trim());
+    if (clipped) warn("This picture has light beyond 65,504. Gemma clipped it to fit.");
+    this.peak = brightest > 1 ? brightest : undefined;
+    return { image: fromRecord(texture(), source) };
   }
 
-  display() {
-    const { outputs, index } = all<Image>(), image = outputs[index]?.image;
-    const brightest = image && peaks.get(this)?.[index];
+  display(_row: Partial<Row>, result?: Result) {
+    const image = result?.image;
+    const brightest = image && this.peak;
     const above = brightest && !busy() ? `Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white` : undefined;
     return plate(videoPanel(image, above).ports({ output: "image" }), field("file"));
   }

@@ -1,16 +1,16 @@
-import type { Several, Vector2, Vector3, Vector4 } from "@gemma/core";
+import type { Several } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 
-type Row = {
+type Row<T> = {
   /** One number of the vector. */
-  in: Several<number | null, 2>;
+  in: T;
 };
-type Result = {
+type Result<T> = {
   /** All components as one vector, from top to bottom. */
-  value: Vector2 | Vector3 | Vector4 | null;
+  value: T;
 };
 
-export default class Vector {
+export default class Vector<T extends Several<number, 2>> {
   static meta = {
     name: "Vector",
     description: "Combine two, three or four numbers into a vector",
@@ -22,21 +22,15 @@ export default class Vector {
   };
   in = [0, 0];
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ in: parts }) => {
-      const [x, y, z, w] = parts;
-      if (x == null || y == null || parts.includes(null)) return { value: null };
-      if (parts.length === 2) return { value: [x, y] };
-      if (z == null) return { value: null };
-      if (parts.length === 3) return { value: [x, y, z] };
-      return { value: w == null || parts.length !== 4 ? null : [x, y, z, w] };
-    });
+  execute({ in: parts }: Row<T>): Result<T> {
+    if (parts.length < 2 || parts.length > 4) throw "A vector needs two, three or four numbers";
+    return { value: parts };
   }
 
-  display({ in: parts }: Row) {
+  display({ in: parts }: Partial<Row<T>>) {
     const panel = field("in", { step: 1 }).ports({ output: "value", label: "Vector" });
-    parts.forEach((_, i) => panel.ports({ input: "in" + i, label: "XYZW"[i] }));
-    if (parts.length >= 4) panel.hide("in");
+    parts?.forEach((_, i) => panel.ports({ input: "in" + i, label: "XYZW"[i] }));
+    if (parts && parts.length >= 4) panel.hide("in");
     return plate(panel);
   }
 }

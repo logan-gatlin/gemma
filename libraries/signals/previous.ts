@@ -1,15 +1,14 @@
-import { all } from "@gemma/core";
 import { canvas, plate } from "@gemma/ui";
 import { reading } from "./reading.ts";
 
 type Row<T> = {
   /** The value to watch. */
-  value: T | null;
+  value: T;
 };
 
 type Result<T> = {
   /** What the value was before its last change. */
-  previous: T | null;
+  previous: T;
 };
 
 export default class Previous<T> {
@@ -24,22 +23,19 @@ export default class Previous<T> {
     tags: ["last", "before", "earlier", "old", "past", "history", "delta", "memory", "change", "difference", "moment ago"],
   };
 
-  private history: { current: T | null; previous: T | null }[] = [];
+  private current?: T;
+  private previous?: T;
 
-  execute(given: readonly Row<T>[]): Result<T>[] {
-    this.history.length = given.length;
-    return given.map(({ value }, i) => {
-      const entry = this.history[i] ??= { current: null, previous: null };
-      if (entry.current !== value) {
-        entry.previous = entry.current;
-        entry.current = value;
-      }
-      return { previous: entry.previous };
-    });
+  execute({ value }: Row<T>): Result<T> | undefined {
+    if (this.current !== value) {
+      this.previous = this.current;
+      this.current = value;
+    }
+    if (this.previous !== undefined) return { previous: this.previous };
   }
 
-  display({ value }: Row<T>) {
-    const view = all<Previous<T>>(), { previous } = view.outputs[view.index] ?? {};
+  display({ value }: Partial<Row<T>>, output?: Result<T>) {
+    const { previous } = output ?? {};
     return plate(canvas(212, 56, p => {
       p.rect(0, 0, 212, 56, "hole");
       p.rect(1, 5, 210, 46, ["#fefbf3", "#eee8cf"]);

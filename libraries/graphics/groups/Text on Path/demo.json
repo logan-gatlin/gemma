@@ -45,24 +45,26 @@
           "inputs": { "data": "letters.textPieces" },
           "values": { "picks": [{ "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 }] }
         },
-        "shifted": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "across.value0", "b": "in.Shift" },
-          "values": { "op": "Add", "b": 0 }
-        },
         "whole": { "kind": "point-on-path", "inputs": { "path": "in.Path" } },
-        "share": {
-          "kind": "@gemma/math#math",
-          "inputs": { "a": "shifted.result", "b": "whole.length" },
-          "values": { "op": "Divide" }
+        "instance": { "kind": "@gemma/scene#instance", "inputs": {"original": "letters.textPieces", "places": "along.list"} },
+        "letter": {
+          "name": "Place Letter",
+          "inputs": { "Item": null, "Start": "start.result", "End": "end.result", "Path": "in.Path" },
+          "outputs": { "Result": "spots.transform" },
+          "nodes": {
+            "share": { "kind": "@gemma/math#range", "inputs": {"value": "in.Item", "low": "in.Start", "high": "in.End"} },
+            "spots": { "kind": "point-on-path", "inputs": {"path": "in.Path", "progress": "share.progress"} }
+          }
         },
-        "spots": { "kind": "point-on-path", "inputs": { "path": "in.Path", "progress": "share.result" } },
-        "instance": {
-          "kind": "@gemma/scene#instance",
-          "inputs": { "original": "letters.textPieces", "places": "spots.transform" }
-        }
-      },
-      "at": [0, 0]
+        "along": {
+          "kind": "@gemma/basics#map",
+          "inputs": { "list": "across.value0" },
+          "slots": { "step": {"node": "letter", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
+        },
+        "zero": { "kind": "@gemma/basics#number", "values": {"value": 0} },
+        "start": { "kind": "@gemma/math#math", "values": {"op": "Subtract", "b": 0}, "inputs": {"a": "zero.value", "b": "in.Shift"} },
+        "end": { "kind": "@gemma/math#math", "values": {"op": "Add"}, "inputs": {"a": "whole.length", "b": "start.result"} }
+      }
     },
     "text": {
       "kind": "@gemma/basics#text",

@@ -30,7 +30,7 @@ export function levels(mask: Picture, frame: Size, settings: { readonly channel:
   return fromRecord(texture(), { ...size, data: coverage(small, size, settings) });
 }
 
-export function monitors(image: Picture | null | undefined, feeds: Table<Picture | null>, width = 211) {
+export function monitors(image: Picture | null | undefined, feeds: Table<Picture | undefined>, width = 211) {
   const inputs = Object.entries(feeds).map(([input, value]) => screen(value, feed).ports({ input }));
   return row(column(...inputs), canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");

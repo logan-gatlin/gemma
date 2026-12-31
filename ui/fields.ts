@@ -169,6 +169,12 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
   }
   function field(name: string, options: Writing = {}): Element {
     const card = currentCard();
+    const slot = card.slots && Object.hasOwn(card.slots, name) ? card.slots[name] : undefined;
+    if (slot) {
+      const pocket = (child?: string) => new Element({ mount: { field: name, mode: "slot", ...child && { child } } });
+      if (!slot.rack) return pocket(slot.items[0]?.node);
+      return gp.row().gap(0).children([...slot.items.map(item => pocket(item.node)), pocket()]);
+    }
     if (!card.groups.includes(name)) {
       const part = fieldFor(name, options);
       const place = placeOf(name);

@@ -8,24 +8,21 @@ The path and drawing functions come from `@gemma/graphics`.
 import { rgba, type Color } from "@gemma/core";
 import { drawings, ellipse, type Drawing } from "@gemma/graphics";
 
-type Row = { ink: Color | null };
-type Result = { seal: Drawing | null };
+type Row = { ink: Color };
+type Result = { seal: Drawing };
 
 export default class Seal {
   static meta = { name: "Seal" };
   ink = rgba(0.8, 0.2, 0.1);
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ ink }) => {
-      if (ink === null) return { seal: null };
-      const path = ellipse({ width: 180, height: 180 });
-      const fill = {
-        gradient: "Linear", from: [0, -90], to: [0, 90],
-        stops: [[0, 1, 0.7, 0.3, 1], [1, 1, 1, 1, 1]],
-      } as const;
-      const stroke = { paint: ink, width: 8, dash: [16, 8] };
-      const layers = [{ path, fill }, { path, stroke }];
-      return { seal: drawings.from(layers) };
-    });
+  execute({ ink }: Row): Result {
+    const path = ellipse({ width: 180, height: 180 });
+    const fill = {
+      gradient: "Linear", from: [0, -90], to: [0, 90],
+      stops: [[0, 1, 0.7, 0.3, 1], [1, 1, 1, 1, 1]],
+    } as const;
+    const stroke = { paint: ink, width: 8, dash: [16, 8] };
+    const layers = [{ path, fill }, { path, stroke }];
+    return { seal: drawings.from(layers) };
   }
 }
 ```
@@ -56,7 +53,7 @@ Overlapping regions with the same winding stay filled.
 ## Path measurements and operations
 
 Geometry operations expect paths and point lists without gaps.
-[`dense`](execute.md#dense) checks incoming lists before an operation such as `measure(dense(outline))`.
+For example, declare the points for `polyline` as `readonly Vector2[]`.
 
 ### measure(path)
 
@@ -127,26 +124,23 @@ Width and height are in pixels.
 ```ts drawn {"output":"sign"}
 import { assemble, cut, drawings, silhouette, typeset, type Drawing, type Path } from "@gemma/graphics";
 
-type Row = { text: string | null };
-type Result = { sign: Drawing | null; outline: Path | null };
+type Row = { text: string };
+type Result = { sign: Drawing; outline: Path };
 
 export default class Lettering {
   static meta = { name: "Lettering" };
   text = "Open";
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ text }) => {
-      if (text === null) return { sign: null, outline: null };
-      const layout = typeset({
-        text, size: 72, weight: "Medium", align: "Center",
-        position: [0, 0], tracking: 0, leading: 1.25,
-      });
-      const pieces = cut(layout, "Letters", [1, 0.8, 0.5, 1]);
-      const letters = assemble(pieces);
-      const outline = silhouette(pieces);
-      const stroke = { paint: [0.1, 0.05, 0, 1], width: 2 } as const;
-      const layers = [...letters.layers, { path: outline, stroke }];
-      return { sign: drawings.from(layers), outline };
+  execute({ text }: Row): Result {
+    const layout = typeset({
+      text, size: 72, weight: "Medium", align: "Center",
+      position: [0, 0], tracking: 0, leading: 1.25,
     });
+    const pieces = cut(layout, "Letters", [1, 0.8, 0.5, 1]);
+    const letters = assemble(pieces);
+    const outline = silhouette(pieces);
+    const stroke = { paint: [0.1, 0.05, 0, 1], width: 2 } as const;
+    const layers = [...letters.layers, { path: outline, stroke }];
+    return { sign: drawings.from(layers), outline };
   }
 }
 ```

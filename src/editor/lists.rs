@@ -9,7 +9,10 @@ pub struct Lists(HashMap<String, [HashMap<String, Option<usize>>; 2]>);
 
 fn always_list(shape: &Shape) -> bool {
     match shape {
-        Shape::Union { union } => !union.is_empty() && union.iter().all(always_list),
+        Shape::Union { union } => {
+            union.iter().any(always_list)
+                && union.iter().all(|part| part.nullish() || always_list(part))
+        }
         _ => shape.is_list(),
     }
 }

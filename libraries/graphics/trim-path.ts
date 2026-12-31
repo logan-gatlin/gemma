@@ -1,6 +1,6 @@
-import { all, dense, type Pull, type Unit, type Span, type Range } from "@gemma/core";
+import { type Pull, type Unit, type Span, type Range } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
-import { clamp, filled, plugged } from "@gemma/core/internal.ts";
+import { clamp, plugged } from "@gemma/core/internal.ts";
 import { fitBoard, outline, plot, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { type Path } from "./knots.ts";
@@ -21,16 +21,16 @@ function railOf(path: Path, contours: string) {
 
 type Row = {
   /** The path to cut. */
-  path: Path | null;
+  path: Path;
   /** Where the kept part begins, from 0 to 1 along the path. */
-  start: Unit<"%"> & Span<0, 1> | null;
+  start: Unit<"%"> & Span<0, 1>;
   /** Where the kept part ends, from 0 to 1 along the path. */
-  end: Unit<"%"> & Span<0, 1> | null;
+  end: Unit<"%"> & Span<0, 1>;
 };
 
 type Result = {
   /** The part that is kept. */
-  path: Path | null;
+  path: Path;
 };
 
 export default class TrimPath {
@@ -50,16 +50,14 @@ export default class TrimPath {
   contours: "In turn" | "Together" = "In turn";
   square: Range<0.000001> | null = null;
 
-  execute(given: readonly Row[]): Result[] {
-    const { contours } = this;
-    return given.map((row: Row) => ({ path: filled(row) ? cut(dense(row.path), row, contours) : null }));
+  execute(row: Row): Result {
+    return { path: cut(row.path, row, this.contours) };
   }
 
-  display({ path: input, start, end }: Row) {
+  display({ path: input, start, end }: Partial<Row>, result?: Result) {
     const { contours } = this;
-    const { outputs, index } = all<TrimPath>(), result = outputs[index];
-    const path = plugged("path") ? dense(input) : practice, size = fitBoard(sheet, path && boxOf(path), this.square), at = view(size);
-    const values = { start, end }, kept = path === practice && filled(values) ? cut(path, values, contours) : dense(result?.path ?? null);
+    const path = plugged("path") ? input : practice, size = fitBoard(sheet, path && boxOf(path), this.square), at = view(size);
+    const values = start !== undefined && end !== undefined && { start, end }, kept = path === practice && values ? cut(path, values, contours) : result?.path;
     const line = path && railOf(path, contours);
     const face = plot({ ...size, zoomTo: value => { this.square = value; }, lines(p) {
       outline(p, path, at, sheet, accent, { trace: true });
@@ -67,7 +65,7 @@ export default class TrimPath {
     } }, p => {
       if (!path) return void p.show(null, 0, 0, sheet.width, sheet.height);
       if (path === practice) p.rect(0, 0, sheet.width, sheet.height, { fill: "#f7f3e4", opacity: 0.45 });
-      if (!line || !filled(values)) return;
+      if (!line || !values) return;
       const { start, end } = values, low = start <= end ? "start" : "end", high = low === "start" ? "end" : "start";
       const roomy = abs(end - start) * line.length * at.scale > 44;
       const placeOf = (n: number) => line.ring ? n : clamp(n);

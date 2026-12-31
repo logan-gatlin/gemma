@@ -1,4 +1,4 @@
-import { all, gp, type Color as Tint, type Degrees, type Percent, type Pull, type Shade, type Vector2 } from "@gemma/core";
+import { gp, type Color as Tint, type Degrees, type Percent, type Pull, type Shade, type Vector2 } from "@gemma/core";
 import { controlDrag, loose, plugged, shades } from "@gemma/core/internal.ts";
 import { traced } from "./board.ts";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
@@ -11,18 +11,18 @@ const channelsOf = ({ hue, saturation, value }: Shade) => ({ hue: short(360 * hu
 
 type Row = {
   /** Which color of the rainbow it is, in degrees around the wheel. */
-  hue: Degrees | null;
+  hue: Degrees;
   /** How strong the color is, from 0 for gray to 1. */
-  saturation: Percent | null;
+  saturation: Percent;
   /** How bright the color is, from 0 for black to 1. */
-  brightness: Percent | null;
+  brightness: Percent;
   /** How solid the color is, from 0 for clear to 1. */
-  opacity: Percent | null;
+  opacity?: Percent;
 };
 
 type Result = {
   /** Red, green, blue and opacity, each from 0 to 1. */
-  color: Tint | null;
+  color: Tint;
 };
 
 export default class Color {
@@ -43,16 +43,12 @@ export default class Color {
   opacity: Percent = 1;
   alpha = false;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(({ hue, saturation, brightness, opacity }) => {
-      const alpha = this.alpha ? opacity : 1;
-      return { color: hue === null || saturation === null || brightness === null || alpha === null ? null
-        : join({ hue: hue / 360, saturation, value: brightness }, alpha) };
-    });
+  execute({ hue, saturation, brightness, opacity = this.opacity }: Row): Result {
+    return { color: join({ hue: hue / 360, saturation, value: brightness }, this.alpha ? opacity : 1) };
   }
 
-  display({ hue, saturation, brightness }: Row) {
-    const { outputs, index } = all<Color>(), color = outputs[index]?.color, alpha = this.alpha;
+  display({ hue, saturation, brightness }: Partial<Row>, result?: Result) {
+    const color = result?.color, alpha = this.alpha;
     const turn = (hue ?? 0) * Math.PI / 180, spot: Vector2 = [half + reach * (saturation ?? 0) * Math.cos(turn), half - reach * (saturation ?? 0) * Math.sin(turn)];
     const under = ({ from, dx, dy }: Pull) => {
       const across = (from.x + dx - half) / reach, up = (half - from.y - dy) / reach;
@@ -78,14 +74,14 @@ export default class Color {
       canvas(252, side, p => {
         const free = loose("brightness");
         p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: controlDrag(["hue", "saturation"], under) });
-        const full = hue === null || saturation === null ? null : gp.hex(join({ hue: hue / 360, saturation, value: 1 }));
+        const full = hue === undefined || saturation === undefined ? null : gp.hex(join({ hue: hue / 360, saturation, value: 1 }));
         if (full) p.circle(...spot, 9.5, { fill: "handle", color: color ? gp.hex([color[0], color[1], color[2]]) : full, cursor: "grab", onDrag: controlDrag(["hue", "saturation"], near) });
         p.rect(strip, top - 2, 8, 2 * reach + 4, { fill: "hole", opacity: free });
         p.rect(strip + 24, top - 2, 14, 2 * reach + 4, { fill: [full ?? "#828b8d", "#000000"], radius: 4 });
         p.rect(strip - 12, top - 12, 32, 2 * reach + 24, { cursor: "ns-resize", onDrag: ({ from, dy }) => ({ brightness: moved(1, from.y - top + dy, -1 / (2 * reach), { min: 0, max: 1 }) }) });
-        if (brightness !== null) p.rect(strip - 12, top + 2 * reach * (1 - brightness) - 12, 32, 24, { fill: "handle", opacity: free, cursor: "ns-resize", onDrag: ({ dy }) => ({ brightness: moved(brightness, -dy, 1 / (2 * reach), { min: 0, max: 1 }) }) }, () =>
+        if (brightness !== undefined) p.rect(strip - 12, top + 2 * reach * (1 - brightness) - 12, 32, 24, { fill: "handle", opacity: free, cursor: "ns-resize", onDrag: ({ dy }) => ({ brightness: moved(brightness, -dy, 1 / (2 * reach), { min: 0, max: 1 }) }) }, () =>
           p.path([[strip - 6, top + 2 * reach * (1 - brightness)], [strip + 14, top + 2 * reach * (1 - brightness)]], { stroke: "bright", width: 3 }));
-        if (brightness !== null) traced(p, `M${strip + 21} ${top + 2 * reach * (1 - brightness)}h20`, 1 - free);
+        if (brightness !== undefined) traced(p, `M${strip + 21} ${top + 2 * reach * (1 - brightness)}h20`, 1 - free);
       }).ports({ input: "hue", at }).ports({ input: "saturation", at }).ports({ input: "brightness", at }),
       row(
         canvas(166, bar, p => p.show(color, 0, 0, 166, bar, "glass")),

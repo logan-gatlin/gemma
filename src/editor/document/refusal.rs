@@ -189,7 +189,7 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
         let number = doc.add("number").unwrap();
-        doc.connect(port(&number, "value"), port(&repeat, "list"))
+        doc.connect(port(&number, "value"), port(&repeat, "item"))
             .unwrap();
         let mix = "mix-3".to_owned();
         let group = doc.group(&["color-2".into(), mix.clone()], &[], 0).unwrap();
@@ -204,7 +204,7 @@ mod tests {
         let mut engine = gemma::Engine::new().unwrap();
         let list = "export default class {
             static meta = { name: 'List' };
-            static test = 'in in:T; out value:T[]'; execute(rows) { return rows.map(row => ({ value: [row.in] })); }
+            static test = 'in in:T; out value:T[]'; execute(row) { return { value: [row.in] }; }
         }";
         engine.fixture("list", list).unwrap();
         let mut doc = Document::new(engine.live(&Graph::default()).unwrap());

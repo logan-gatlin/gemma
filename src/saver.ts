@@ -406,8 +406,8 @@ export default (api: Surroundings) => {
     });
   }
 
-  function here(index?: number) {
-    const spot = quiet ? undefined : place(index);
+  function here() {
+    const spot = quiet ? undefined : place();
     if (!spot) return idle;
     const key = JSON.stringify(spot), known: Keeper = savers.get(key) ?? { id: spot[0], takes: new Set(), turn: 0, film: null, name: null, trouble: null, last: {}, asked: 0, gone: false };
     note(() => { savers.set(key, Object.assign(known, { asked: wall(), gone: false })); });

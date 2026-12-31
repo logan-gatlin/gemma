@@ -1,3 +1,4 @@
+import { collection, contents as children, date, isCollection, restoredView, storedView } from "./native.ts";
 import { array, boolean, number, optional, string, struct, union, vector, literal } from "../libraries/core/internal.ts";
 import type { Format, Glance, Kind, Mesh, Picture, PictureSource, Size, Table } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
@@ -394,6 +395,10 @@ export default (api: Shared & Values & Kinds) => {
   function settle(item: unknown, find: Find): unknown {
     if (typeof item === "bigint") return find(item);
     if (item === null || typeof item !== "object") return item;
+    const view = restoredView(item);
+    if (view) return own(view);
+    if (date(item)) return own(item instanceof Date ? item : new Date(Date.prototype.getTime.call(item)));
+    if (isCollection(item)) return own(collection(item, value => settle(value, find)));
     if (!lists.isTyped(item) && !Object.isFrozen(item)) settleAll(item, find);
     return own(Array.isArray(item) ? lists.mark(item) : item);
   }
@@ -403,7 +408,9 @@ export default (api: Shared & Values & Kinds) => {
     if (!cuts && pictures.isPlain(root)) return { value: root, media, handles: known };
     let pending = false;
     const copy = (given: unknown): unknown => {
-      if (given === null || typeof given !== "object" || lists.isTyped(given)) return given;
+      if (given === null || typeof given !== "object" || date(given)) return given;
+      if (lists.isTyped(given)) return storedView(given);
+      if (isCollection(given)) return collection(given, copy);
       const item = lists.solid(given) as object;
       if (!places.has(item)) {
         const weight = cuts ? pictures.find(item) : NaN;
@@ -478,6 +485,8 @@ export default (api: Shared & Values & Kinds) => {
   function brief(value: unknown): unknown {
     if (typeof value === "bigint") return String(value);
     if (value === null || typeof value !== "object") return value;
+    if (isCollection(value)) return Array.from(value, brief);
+    if (lists.isTyped(value)) return Array.from(value as Uint8Array, brief);
     if (lists.isPacked(value)) return value.rows ? brief(value.open()) : value.open();
     const known = about.get(value);
     if (known || pictures.isPlain(value)) return known ?? value;
@@ -495,7 +504,7 @@ export default (api: Shared & Values & Kinds) => {
     if (lists.isTable(value)) return sizeOf(lists.tableOf(value), held);
     if (lists.isTyped(value)) return value.byteLength;
     let bytes = 32 + extra;
-    if (Array.isArray(value)) for (const item of value) bytes += sizeOf(item, held);
+    if (Array.isArray(value) || isCollection(value)) for (const item of children(value)) bytes += sizeOf(item, held);
     else for (const [key, item] of Object.entries(value)) bytes += 16 + key.length * 2 + sizeOf(item, held);
     return bytes;
   }

@@ -1,5 +1,5 @@
-import { gp, type Pull, type Vector2, all, type Picture, type Range, type Step } from "@gemma/core";
-import { clamp, filled, loose, plugged } from "@gemma/core/internal.ts";
+import { gp, type Pull, type Vector2, type Picture, type Range, type Step } from "@gemma/core";
+import { clamp, loose, plugged } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, roundUp, row, screen } from "@gemma/ui";
 import { guide } from "./ring.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
@@ -31,18 +31,18 @@ const placesOf = ({ black, gamma, white }: Record<typeof keys[number], number>) 
 
 type Row = {
   /** The picture to change. */
-  image: Picture | null;
+  image: Picture;
   /** What becomes black: everything this dark or darker, from 0 to 1, or a distance in a depth map. */
-  black: number | null;
+  black: number;
   /** How bright the middle tones are; above 1 is brighter. */
-  gamma: Range<0.1, 10> & Step<0.01> | null;
+  gamma: Range<0.1, 10> & Step<0.01>;
   /** What becomes white: everything this bright or brighter, from 0 to 1, or a distance in a depth map. */
-  white: number | null;
+  white: number;
 };
 
 type Result = {
   /** The changed picture. */
-  image: Picture | null;
+  image: Picture;
 };
 
 export default class Levels {
@@ -60,18 +60,15 @@ export default class Levels {
   gamma: Range<0.1, 10> & Step<0.01> = 1;
   white = 1;
 
-  execute(rows: readonly Row[]): Result[] {
+  execute({ image, black, gamma, white }: Row): Result {
     foreseePass(() => [code]);
     foreseePass(() => tonesOf().map(counted), { format: "r32f" });
-    return rows.map(({ image, black, gamma, white }) => {
-      if (!image || black === null || gamma === null || white === null) return { image: null };
-      const values = { image, black, span: spanOf(black, white), gamma };
-      return { image: later(image, [image], () => (holdsNumbers(kindOf(image)) ? shaded(counted(toneOf(image)), values, { format: "r32f" }) : pass(code, values)).image) };
-    });
+    const values = { image, black, span: spanOf(black, white), gamma };
+    return { image: later(image, [image], () => (holdsNumbers(kindOf(image)) ? shaded(counted(toneOf(image)), values, { format: "r32f" }) : pass(code, values)).image) };
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Levels>(), result = outputs[index]?.image;
+  display(given: Partial<Row>, made?: Result) {
+    const result = made?.image;
     const { image } = given, numeric = !!image && holdsNumbers(kindOf(image)), room = numeric ? short : full;
     const { low, high, counts } = image ? survey(image) : { low: 0, high: 1, counts: null };
     const wide = high - low, foot = room.y + room.h, free = keys.filter(key => !plugged(key));
@@ -82,12 +79,13 @@ export default class Levels {
       for (let i = 0; i <= 4; i++) p.path(`M${room.x + room.w * i / 4} ${room.y}V${foot}`, { stroke: "faint", opacity: 0.42 });
       if (counts) p.path(skyline(counts, room), { fill: "#7fcfba" });
       p.rect(room.x, foot + 4, room.w, 7, ["#000000", "#ffffff", 90]);
-      if (!filled(given, ...keys)) return;
-      const { black, white, gamma } = given, span = spanOf(black, white), unit = wide / room.w;
+      const { black, white, gamma } = given;
+      if (black === undefined || white === undefined || gamma === undefined) return;
+      const span = spanOf(black, white), unit = wide / room.w;
       const line = Array.from({ length: 81 }, (_, i): Vector2 => [room.x + room.w * i / 80,
         foot - room.h * clamp((low + wide * i / 80 - black) / span) ** (1 / gamma)]);
       guide(p, gp.trail(line), !free.length);
-      const places = placesOf(given).map(value => clamp((value - low) / wide) * room.w);
+      const places = placesOf({ black, white, gamma }).map(value => clamp((value - low) / wide) * room.w);
       const onDrag = ({ from, dx }: Pull) => {
         if (!dx) return;
         const order = dx < 0 ? [0, 2, 1] : [2, 0, 1], distance = (i: number) => abs(places[i] + room.x - from.x);

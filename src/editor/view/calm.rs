@@ -297,7 +297,7 @@ impl Editor {
         hidden: bool,
     ) -> Option<Strung> {
         let mut laid = std::mem::take(&mut self.canvas.laid);
-        if hidden || !self.quiet() {
+        if hidden || !self.quiet() || plan.cables.iter().any(|cable| cable.cards.is_none()) {
             return None;
         }
         let facts = self.wiring();
@@ -472,6 +472,13 @@ impl Editor {
                     spun.gathers = moves;
                     spun.sway = Sway::faded(fade);
                     spun.loose = fades.map(|own| (own > fade).then_some(fade));
+                    if cable.cards.is_none() {
+                        for (loose, end) in spun.loose.iter_mut().zip([&wire.from, &wire.to]) {
+                            if self.pose(&end.node).is_some_and(|pose| !pose.visible) {
+                                *loose = Some(fade);
+                            }
+                        }
+                    }
                 }
                 wires.push(Rc::new(self.spin(
                     spun,

@@ -45,10 +45,7 @@
       },
       "values": { "size": [1020, 680] }
     },
-    "transform-image": {
-      "kind": "transform-image",
-      "inputs": { "image": "cel.image", "transform": "look-at.transforms" }
-    },
+    "transform-image": { "kind": "transform-image", "inputs": {"image": "cel.image", "transform": "look-at.transform"} },
     "cel": {
       "kind": "cel",
       "inputs": { "drawing0": "paint.drawing" },

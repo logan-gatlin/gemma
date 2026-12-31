@@ -1,5 +1,5 @@
-import { all, dense, type Pull, type Handler, type Vector2, type Range, type Span, type Step, type Mesh, type Kind, type Vector3, type Degrees, type Percent } from "@gemma/core";
-import { clamp, filled, nodeError, vectors, plugged } from "@gemma/core/internal.ts";
+import type { Pull, Handler, Vector2, Range, Span, Step, Mesh, Kind, Vector3, Degrees, Percent } from "@gemma/core";
+import { clamp, nodeError, vectors, plugged } from "@gemma/core/internal.ts";
 import { field, moved, plate, row } from "@gemma/ui";
 import { stepsOf } from "./surface.ts";
 import { home } from "./orbit.ts";
@@ -62,22 +62,22 @@ function handles(way: NonNullable<ReturnType<typeof guides>>, { at, right, up }:
 
 type Row = {
   /** The way to go along. */
-  path: Path | null;
+  path: Path;
   /** The outline that is carried along. */
-  profile: Path | null;
+  profile: Path;
   /** How far the outline is turned, in degrees. */
-  rotation: Degrees | null;
+  rotation: Degrees;
   /** Where on the path the mesh begins, from 0 to 1. */
-  start: Percent & Span<0, 1> | null;
+  start: Percent & Span<0, 1>;
   /** Where on the path the mesh ends, from 0 to 1. */
-  end: Percent & Span<0, 1> | null;
+  end: Percent & Span<0, 1>;
   /** How many pieces each curve is cut into; more look smoother. */
-  curveSteps: Range<1, 32> & Step<1> & Span<1, 32> | null;
+  curveSteps: Range<1, 32> & Step<1> & Span<1, 32>;
 };
 
 type Result = {
   /** The finished mesh. */
-  mesh: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3>; uv: Kind<Vector2>; face: Kind<number> }> | null;
+  mesh: Mesh<{ position: Kind<Vector3>; normal: Kind<Vector3>; uv: Kind<Vector2>; face: Kind<number> }>;
 };
 
 export default class Sweep {
@@ -98,27 +98,24 @@ export default class Sweep {
   end: Percent & Span<0, 1> = 1;
   curveSteps: Range<1, 32> & Step<1> & Span<1, 32> = 16;
 
-  execute(given: readonly Row[]): Result[] {
-    const { join } = this;
-    return given.map(({ path, profile, rotation, start, end, curveSteps }) => {
-      if (!path || !profile || rotation === null || start === null || end === null || curveSteps === null) return { mesh: null };
-      return { mesh: solids(dense(profile), dense(path), stepsOf(curveSteps), join, start, end, rotation) };
-    });
+  execute({ path, profile, rotation, start, end, curveSteps }: Row): Result {
+    return { mesh: solids(profile, path, stepsOf(curveSteps), this.join, start, end, rotation) };
   }
 
-  display(given: Row) {
-    const { outputs, index } = all<Sweep>(), mesh = outputs[index]?.mesh;
-    const config = { view: this.view, join: this.join, curveSteps: given.curveSteps };
+  display(given: Partial<Row>, result?: Result) {
+    const mesh = result?.mesh;
+    const config = { view: this.view, join: this.join, curveSteps: given.curveSteps ?? null };
     const preview = !plugged("path") && !plugged("profile"), error = nodeError();
-    const able = (path: Path | null) => path && fits(path) ? path : null, path = preview ? bend : error ? null : able(dense(given.path)), profile = preview ? dieShape : error ? null : able(dense(given.profile));
-    const { rotation, start, end } = given, values = { path, profile, rotation, start, end };
+    const able = (path: Path | undefined) => path && fits(path) ? path : null, path = preview ? bend : error ? null : able(given.path), profile = preview ? dieShape : error ? null : able(given.profile);
+    const { rotation, start, end } = given;
+    const values = profile && rotation !== undefined && start !== undefined && end !== undefined ? { profile, rotation, start, end } : undefined;
     const guide = path && guides(path), note = !path ? "—" : !guide ? "The path has no length" : profile && !sections(profile, 1, true).walls.length ? "The profile is empty" : null;
     const look = note || !path ? null : lookAt(config, path, profile);
     return plate(
       solidGlass(this, { preview, mesh, scale: look?.scale, note },
-        draw => { if (look && path) paintSweep(draw, look, config, { ...values, path }); },
-        look && guide && filled(values) ? handles(guide, look, values) : []).ports({ input: "profile", at: 0.73 }),
-      row(field("rotation", { step: 1 }).width(238).height(50).fontSize(20), dieFace(config, profile, rotation)),
+        draw => { if (look && path) paintSweep(draw, look, config, path, values); },
+        look && guide && values ? handles(guide, look, values) : []).ports({ input: "profile", at: 0.73 }),
+      row(field("rotation", { step: 1 }).width(238).height(50).fontSize(20), dieFace(config, profile, rotation ?? null)),
       field("start"), field("end"), field("curveSteps"), field("join", { label: "Corners" }),
     );
   }

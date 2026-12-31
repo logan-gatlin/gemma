@@ -40,7 +40,7 @@ fn a_ring_becomes_two_closed_lines() {
                 const light = shown * 255 * Math.min(1, Math.max(0, Math.min(80.5 - far, far - 39.5)));
                 return [light, light, light, 255];
             });
-            return [{ image: { width: 200, height: 200, data: Uint8Array.from(data.flat()) } }];
+            return { image: { width: 200, height: 200, data: Uint8Array.from(data.flat()) } };
         }
     };";
     let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
@@ -60,13 +60,14 @@ fn a_ring_becomes_two_closed_lines() {
         let tick = graph.step().unwrap().tick.unwrap();
         graph.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
         assert_eq!(graph.errors(), &Default::default());
-        graph.results()["one"]["path"][0]["contours"]
-            .as_array()
+        graph.results()["one"]
+            .get("path")
+            .and_then(|path| path["contours"].as_array())
             .is_some_and(|lines| !lines.is_empty())
     });
     let results = graph.results();
-    assert_eq!(results["none"]["path"], json!([null]));
-    let lines = results["one"]["path"][0]["contours"].as_array().unwrap();
+    assert!(!results["none"].contains_key("path"));
+    let lines = results["one"]["path"]["contours"].as_array().unwrap();
     assert_eq!(lines.len(), 2);
     for (line, radius) in lines.iter().zip([80.0, 40.0_f64]) {
         assert_eq!(line["closed"], true);

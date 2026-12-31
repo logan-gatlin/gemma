@@ -45,6 +45,7 @@ impl Editor {
     pub(in crate::editor) fn end_drag(&mut self) {
         match self.drag.take() {
             Some(Drag::Move(carry)) => self.land(&carry),
+            Some(Drag::Create { .. }) => self.dock(None),
             Some(Drag::Control(drag)) => {
                 self.drop_control(*drag);
                 self.worker.begin_step();
@@ -121,6 +122,7 @@ impl Editor {
             )
         );
         if unfinished || self.wire_source.is_some() {
+            self.dock(None);
             self.cancel_wire();
             self.drag = None;
             return;

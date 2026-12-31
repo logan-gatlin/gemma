@@ -59,10 +59,10 @@ pub enum Aim {
 }
 
 pub struct Pasted {
-    cards: Vec<String>,
+    pub(super) cards: Vec<String>,
     pub layout: Layout,
     aim: Aim,
-    brought: Luggage,
+    pub(super) brought: Luggage,
 }
 
 pub(super) struct Handful {
@@ -100,7 +100,9 @@ impl Paste {
         let mut layout = clip.layout;
         layout.rename(&ids);
         let routes = doc.routes();
-        let cards = ids.into_values().filter(|id| routes.home(id) == canvas);
+        let cards = ids
+            .into_values()
+            .filter(|id| routes.home(id) == canvas && doc.graph.mounted(id).is_none());
         Ok(Pasted {
             cards: cards.collect(),
             layout,
@@ -151,6 +153,7 @@ impl Editor {
         let (block, anchor) = self.held_block()?;
         let clip = self.parcel()?.text();
         let grip = anchor - block.origin;
+        self.dock(None);
         self.drag = None;
         let held = self.empty_hand(cx);
         Some(held.unwrap_or(Handful {
@@ -162,6 +165,7 @@ impl Editor {
 
     pub(super) fn empty_hand(&mut self, cx: &mut Context<Self>) -> Option<Handful> {
         let mut hand = self.hand.take()?;
+        self.dock(None);
         self.drag = None;
         self.travel(history::Way::Undo, cx);
         let brought = std::mem::take(&mut hand.brought);
@@ -221,7 +225,9 @@ impl Editor {
     fn paste_cards(&mut self, aim: Option<Pos>, view: gpui::Size<Pixels>, cx: &mut Context<Self>) {
         match self.clipped(cx) {
             Some(Clip::Cards(clip)) => {
-                self.bring("paste", *clip, vec![], Aim::At(self.aim(aim, view)))
+                let at = self.aim(aim, view);
+                let edit = self.pasting("paste", *clip, vec![], Aim::At(at));
+                self.worker.queue(self.paste_at(at, edit));
             }
             Some(Clip::Broken(error)) => self.refuse(format!("Could not paste. {error}")),
             Some(Clip::Files(paths)) => {
@@ -254,14 +260,23 @@ impl Editor {
         feeds: Vec<Connection>,
         aim: Aim,
     ) {
-        let canvas = self.open_group().map(str::to_owned);
-        self.worker.queue(Edit::Paste(Box::new(Paste {
+        self.worker.queue(self.pasting(name, clip, feeds, aim));
+    }
+
+    fn pasting(
+        &self,
+        name: &'static str,
+        clip: Workspace,
+        feeds: Vec<Connection>,
+        aim: Aim,
+    ) -> Edit {
+        Edit::Paste(Box::new(Paste {
             name,
             clip,
-            canvas,
+            canvas: self.open_group().map(str::to_owned),
             feeds,
             aim,
-        })));
+        }))
     }
 
     pub(super) fn settle_paste(&mut self, pasted: Pasted) {
@@ -274,10 +289,19 @@ impl Editor {
         if let Some(hand) = &mut self.hand {
             hand.brought = brought;
         }
-        self.settle_cards(cards, aim);
+        if cards
+            .first()
+            .is_some_and(|id| self.worker.snapshot.parents.contains_key(id))
+        {
+            self.selected = cards.into_iter().collect();
+            self.selected_wire = None;
+        } else {
+            self.settle_cards(cards, aim);
+        }
     }
 
     pub(super) fn drop_on_bar(&mut self) {
+        self.dock(None);
         if self.hand.take().is_some() {
             self.drag = None;
             self.settle_cards(self.groupable(), Aim::Hand(Pos::default()));
@@ -401,7 +425,7 @@ mod tests {
                     static meta = {{ name: \"Own\" }};
                     static test = 'args picture:address(image/*); out sum:number';
                     constructor(picture = '') {{ this.picture = picture; }}
-                    execute() {{ return [{{ sum: add({factor}) }}]; }}
+                    execute() {{ return {{ sum: add({factor}) }}; }}
                 }}"
             )
         };
@@ -454,7 +478,7 @@ mod tests {
             ((name, path, sum), brought)
         };
         let (first, brought) = paste();
-        assert_eq!(first, ("own-2".into(), json!("assets/a.png"), json!([3])));
+        assert_eq!(first, ("own-2".into(), json!("assets/a.png"), json!(3)));
         let (again, nothing) = paste();
         assert_eq!(again, first);
         catalog.give_back(&mut doc, nothing).unwrap();

@@ -1,4 +1,4 @@
-import { warn, type Color, type Gappy, type Kind, type Range, type Step } from "@gemma/core";
+import type { Color, Kind, Range, Step } from "@gemma/core";
 import { clamp, itemOf, kindsOf, plural, sendLights, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { lines, universe, universeField, type Protocol } from "./dmx.ts";
@@ -7,7 +7,7 @@ import { nowhere, sendTo } from "./network.ts";
 const width = 264, height = 112, edge = 10, left = 24, foot = 22;
 const most = 512;
 const destination = (protocol: Protocol) => protocol === "sACN" ? "" : "127.0.0.1";
-type Levels = Gappy<readonly (number | Color | readonly number[])[]>;
+type Levels = readonly (number | Color | readonly number[] | null)[];
 const isColored = () => {
   const lists = kindsOf(itemOf(typeOf<Kind>("levels"))).filter(({ items }) => items);
   return lists.length > 0 && lists.every(({ name }) => name === "color");
@@ -35,27 +35,19 @@ function pack(levels: Levels, order: string, depth: Depth) {
       channel(level);
     } else if (colored) {
       room(wires.length);
-      const [red, green, blue, opacity] = level as Color ?? [0, 0, 0, 0];
+      const [red, green, blue, opacity] = (level ?? [0, 0, 0, 0]) as Color;
       const w = white ? Math.min(red, green, blue) : 0;
       const values: Record<string, number> = { R: red - w, G: green - w, B: blue - w, W: w };
       for (const wire of wires) channel(values[wire] * opacity);
     } else {
       for (const value of level ?? [0]) {
         room(1);
-        channel(value ?? 0);
+        channel(value);
       }
     }
   }
   const colors = colored && levels.every(level => typeof level !== "number") ? wires.flatMap(wire => Array<string>(size).fill(tints[wire])) : [];
   return { bytes, starts, colors, colored };
-}
-
-function shown(index: number, { bytes, starts }: ReturnType<typeof pack>, protocol: Protocol, host: string, universe: number) {
-  const { last, port } = lines[protocol];
-  if (universe + starts.length - 1 > last) return `The last universe is ${last}`;
-  const data = Uint8Array.from(bytes);
-  sendLights(index, [Buffer.from(JSON.stringify({ protocol, host, port, universe })), ...starts.map((start, i) => data.subarray(start, starts[i + 1]))]);
-  return null;
 }
 
 function strip(order: string) {
@@ -79,11 +71,11 @@ function strip(order: string) {
 
 type Row = {
   /** Levels from 0 to 1 in channel order, or colors for RGB or RGBW lamps. */
-  levels: readonly (number | Color | readonly (number | null)[] | null)[] | null;
+  levels: Levels;
   /** The network address of the receiver, or blank for sACN multicast. */
-  sendTo?: string | null;
+  sendTo?: string;
   /** Which group of 512 channels, counted from 0 for Art-Net or 1 for sACN. */
-  universe?: Range<0, 63999> & Step<1> | null;
+  universe?: Range<0, 63999> & Step<1>;
 };
 
 export default class Lights {
@@ -101,23 +93,19 @@ export default class Lights {
   sendTo?: string;
   depth: Depth = "8 bit";
   order = "RGB";
-  streams = 0;
 
-  execute(given: readonly Row[]) {
-    for (let i = given.length; i < this.streams; i++) sendLights(i, null);
-    this.streams = given.length;
+  execute({ levels, sendTo: host = destination(this.protocol), universe: value }: Row) {
     const { protocol, order, depth } = this;
-    return given.map(({ levels, sendTo: host = destination(protocol), universe: value }, i) => {
-      const data = pack(levels ?? [], order, depth), to = host?.trim();
-      const error = !data.bytes.length || to === undefined || value === null ? null
-        : !to && protocol === "Art-Net" ? nowhere : shown(i, data, protocol, to, universe(protocol, value));
-      if (error !== null || !data.bytes.length || to === undefined || value === null) sendLights(i, null);
-      if (error) warn(error);
-      return {};
-    });
+    const { bytes, starts } = pack(levels, order, depth);
+    if (!bytes.length) return sendLights(null);
+    const { last, port } = lines[protocol], first = universe(protocol, value);
+    if (!host.trim() && protocol === "Art-Net") throw nowhere;
+    if (first + starts.length - 1 > last) throw `The last universe is ${last}`;
+    const data = Uint8Array.from(bytes);
+    sendLights([Buffer.from(JSON.stringify({ protocol, host: host.trim(), port, universe: first })), ...starts.map((start, i) => data.subarray(start, starts[i + 1]))]);
   }
 
-  display({ levels, sendTo: host }: Row) {
+  display({ levels, sendTo: host }: Partial<Row>) {
     const { order, depth } = this;
     const { bytes, colors, colored } = pack(levels ?? [], order, depth), count = bytes.length;
     const board = canvas(width, height, p => {

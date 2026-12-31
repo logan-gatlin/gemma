@@ -89,7 +89,7 @@ function placed({ path, at }: Part) {
   const { contours } = mappedPath(path, at);
   return last && ++last.sights > 2 && lasts(path) ? last.contours = frozen(contours) : contours;
 }
-export const stacked = <T>(lists: readonly (readonly (T | null)[] | null | undefined)[]) => lists.flatMap(list => list ?? []).filter(item => item !== null);
+export const stacked = <T>(lists: readonly (T | readonly T[] | undefined)[]) => lists.flatMap(list => list ?? []);
 export const gathered = (path: Layer["path"]): Path => isPath(path) ? unbroken(path) : { contours: partsOf(path).flatMap(placed) };
 const onePath = (path: Layer["path"]): Path => isPath(path) ? unbroken(path) : { contours: partsOf(path).flatMap(({ path, at }) => mappedPath(path, at).contours) };
 export const layerOf = (layer: Layer) => ({ ...layer, path: onePath(layer.path) });

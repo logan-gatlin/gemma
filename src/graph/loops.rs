@@ -49,6 +49,18 @@ impl Graph {
         let starts = self.groups.iter().flat_map(NodeGroup::sides);
         let starts: HashMap<_, _> = starts.map(|(_, end, start)| (end, start)).collect();
         let ports: HashSet<_> = starts.values().map(String::as_str).collect();
+        let owners: HashMap<_, _> = self
+            .nodes
+            .iter()
+            .flat_map(|host| host.children().map(move |child| (child, host.id.as_str())))
+            .collect();
+        let outer = |mut id| {
+            for _ in 0..owners.len() {
+                let Some(&parent) = owners.get(id) else { break };
+                id = parent;
+            }
+            id
+        };
         let mut spots = HashMap::new();
         let mut spot = |node, port| {
             let port = ports.contains(node).then_some(port);
@@ -59,9 +71,13 @@ impl Graph {
         let (late, cables): (Vec<_>, Vec<_>) = self.connections.iter().partition(|wire| wire.late);
         let mut links = Vec::with_capacity(cables.len());
         for wire in cables {
-            let to = starts.get(&wire.to.node).unwrap_or(&wire.to.node);
+            let to = if owners.contains_key(wire.to.node.as_str()) {
+                outer(wire.to.node.as_str())
+            } else {
+                starts.get(&wire.to.node).unwrap_or(&wire.to.node)
+            };
             links.push(Link {
-                from: spot(&*wire.from.node, &*wire.from.port),
+                from: spot(outer(wire.from.node.as_str()), &*wire.from.port),
                 to: spot(to, &*wire.to.port),
                 end: wire.to.clone(),
             });

@@ -35,8 +35,8 @@ function paper(p: Pen, sample: Sample, angle: number, color: string) {
   p.path(trace, { stroke: color, width: 2.2 });
 }
 
-export function recorder(op: string, angle: number | null, result: number | null | undefined, sample: Sample, color: string) {
-  const now = angle === null ? 180 : wrapped(angle, 360), reading = angle === null ? sample(now) : result;
+export function recorder(op: string, angle: number | undefined, result: number | undefined, sample: Sample, color: string) {
+  const now = angle === undefined ? 180 : wrapped(angle, 360), reading = angle === undefined ? sample(now) : result;
   const radians = (now + (op === "Cos" ? 90 : 0)) * Math.PI / 180, dx = Math.cos(radians), dy = -Math.sin(radians);
   const point = (distance: number): Vector2 => [cx + dx * distance, middle + dy * distance];
   return canvas(width, height, p => {
@@ -62,6 +62,6 @@ export function recorder(op: string, angle: number | null, result: number | null
     p.rect(72, y - 6, 8, 12, { fill: "steel", radius: 2 });
     p.circle(pen, y, 7, { fill: "steel", lift: 1.5 });
     p.circle(pen, y, 4.5, result == null ? "#1b2528" : ["#ff8d75", "#d3260f"]);
-    if (angle !== null && result == null) p.show(null, left, 0, width - left, height);
+    if (angle !== undefined && result == null) p.show(null, left, 0, width - left, height);
   });
 }

@@ -4,7 +4,7 @@
   "nodes": {
     "slope": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "curve": "curve.value", "progress": "progress.result", "value": "curve-2.value" },
+      "inputs": { "curve": "path.list", "progress": "progress.result", "value": "curve-2.value" },
       "values": {
         "source": "name Slope;\ninput curve: array<f32>;\ninput progress: f32;\ninput value: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let step = 720 / f32(curveCount - 1);\n  let i = clamp(i32((p.x - 60) / step), 0, curveCount - 2);\n  var c = over(white, pale, p.x - 840 + 1020 * f32(p.x < 840));\n  c = over(cream, deep, 840 - p.x);\n  let spot = vec2f(60 + 720 * progress, 580 - 480 * value);\n  if (p.x < 830) { c = over(c, peach, min(abs(p.x - spot.x), 1e3) - 5); }\n  var far = 1e6;\n  for (var k = max(i - 6, 0); k <= min(i + 6, curveCount - 2); k++) {\n    far = min(far, pill(p, vec2f(60 + f32(k) * step, 580 - 480 * curve[k]), vec2f(60 + f32(k + 1) * step, 580 - 480 * curve[k + 1]), 11));\n  }\n  c = over(c, navy, far);\n  c = over(c, coral, ball(p, spot, 36));\n  c = over(c, yellow, box(p, vec2f(870, spot.y), vec2f(990, 680), 0));\n  c = over(c, coral, ball(p, vec2f(930, spot.y - 50), 50));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
         "size": [1020, 680]
@@ -12,7 +12,6 @@
     },
     "curve": {
       "kind": "curve",
-      "inputs": { "progress": "number-series.numbers" },
       "values": {
         "keys": [
           { "at": 0, "value": 0, "shape": "Bezier" },
@@ -22,20 +21,9 @@
         ]
       }
     },
-    "number-series": {
-      "kind": "@gemma/basics#number-series",
-      "values": { "from": 0, "to": 1, "count": 73 }
-    },
-    "progress": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math.result", "b": "b-2.value" },
-      "values": { "op": "Divide" }
-    },
-    "math": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "clock.elapsed", "b": "b.value" },
-      "values": { "op": "Mod" }
-    },
+    "number-series": { "kind": "@gemma/basics#number-series", "values": { "from": 0, "to": 1, "count": 73 } },
+    "progress": { "kind": "@gemma/math#math", "inputs": { "a": "math.result", "b": "b-2.value" }, "values": { "op": "Divide" } },
+    "math": { "kind": "@gemma/math#math", "inputs": { "a": "clock.elapsed", "b": "b.value" }, "values": { "op": "Mod" } },
     "clock": { "kind": "clock" },
     "b": { "kind": "@gemma/basics#number", "values": { "value": 3 } },
     "b-2": { "kind": "@gemma/basics#number", "values": { "value": 3 } },
@@ -50,6 +38,11 @@
           { "at": 1, "value": 0, "shape": "Bezier" }
         ]
       }
+    },
+    "path": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "number-series.numbers" },
+      "slots": { "step": { "node": "curve", "inputs": { "item": "progress" }, "outputs": { "result": "value" } } }
     }
   }
 }

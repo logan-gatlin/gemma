@@ -3,48 +3,72 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::LazyLock};
 
 const SMALL: [(&str, &str); 10] = [
-    ("relay", "static test = 'fields value:number; in value; out value:number'; value = 0; execute(rows) { return rows; }"),
-    ("tint", "static test = 'fields color:color; in color; out color:color'; color = [0, 0, 0, 1]; execute(rows) { return rows; }"),
-    ("fixed", "static test = 'fields value:unknown; in value:T; out value:T'; value = 0; execute(rows) { return rows; }"),
-    ("window", "static test = 'fields start:number width:number; in start width; out value:boolean';
+    (
+        "relay",
+        "static test = 'fields value:number; in value; out value:number'; value = 0; execute(row) { return row; }",
+    ),
+    (
+        "tint",
+        "static test = 'fields color:color; in color; out color:color'; color = [0, 0, 0, 1]; execute(row) { return row; }",
+    ),
+    (
+        "fixed",
+        "static test = 'fields value:unknown; in value:T; out value:T'; value = 0; execute(row) { return row; }",
+    ),
+    (
+        "window",
+        "static test = 'fields start:number width:number; in start width; out value:boolean';
         start = 0; width = 1;
-        execute(rows) {
+        execute({ start, width }) {
             const now = performance.now();
-            return rows.map(({ start, width }) => ({ value: now >= start * 1000 && now < start * 1000 + width }));
-        }"),
-    ("now", "static test = 'out value:number'; execute() { return [{ value: performance.now() / 1000 }]; }"),
-    ("both", "static test = 'in a:boolean b:boolean; out value:boolean';
-        execute(rows) { return rows.map(({ a, b }) => ({ value: a && b })); }"),
-    ("tally", "static test = 'in count:boolean; out value:number';
+            return { value: now >= start * 1000 && now < start * 1000 + width };
+        }",
+    ),
+    (
+        "now",
+        "static test = 'out value:number'; execute() { return { value: performance.now() / 1000 }; }",
+    ),
+    (
+        "both",
+        "static test = 'in a:boolean b:boolean; out value:boolean';
+        execute({ a, b }) { return { value: a && b }; }",
+    ),
+    (
+        "tally",
+        "static test = 'in count:boolean; out value:number';
         total = 0;
-        execute(rows) {
-            return rows.map(({ count }) => {
-                if (count && this.previous === false) this.total++;
-                this.previous = count;
-                return { value: this.total };
-            });
-        }"),
-    ("capture", "static test = 'in value:number trigger:boolean; out value:number';
-        held = null;
-        execute(rows) {
-            return rows.map(({ value, trigger }) => {
-                if (trigger && this.previous === false) this.held = value;
-                this.previous = trigger;
-                return { value: this.held };
-            });
-        }"),
-    ("last", "static test = 'in value:number; out value:number';
-        previous = null;
-        execute(rows) {
+        execute({ count }) {
+            if (count && this.previous === false) this.total++;
+            this.previous = count;
+            return { value: this.total };
+        }",
+    ),
+    (
+        "capture",
+        "static test = 'in value:number trigger:boolean; out value:number';
+        held;
+        execute({ value, trigger }) {
+            if (trigger && this.previous === false) this.held = value;
+            this.previous = trigger;
+            return { value: this.held };
+        }",
+    ),
+    (
+        "last",
+        "static test = 'in value:number; out value:number';
+        previous;
+        execute({ value }) {
             performance.now();
-            return rows.map(({ value }) => {
-                const before = this.previous;
-                this.previous = value;
-                return { value: before };
-            });
-        }"),
-    ("first", "static test = 'in a:T b:T c:T; out value:T';
-        execute(rows) { return rows.map(({ a, b, c }) => ({ value: a ?? b ?? c })); }"),
+            const before = this.previous;
+            this.previous = value;
+            return { value: before };
+        }",
+    ),
+    (
+        "first",
+        "static test = 'in a?:T b?:T c?:T; out value:T';
+        execute({ a, b, c }) { return { value: a ?? b ?? c }; }",
+    ),
 ];
 
 #[track_caller]
@@ -71,18 +95,8 @@ pub fn close(actual: &Value, expected: &Value, tolerance: f64) {
     );
 }
 
-#[track_caller]
-pub fn row(columns: &gemma::Values) -> Value {
-    columns
-        .iter()
-        .map(|(key, column)| {
-            assert!(
-                column.is_null() || column.as_array().is_some_and(|rows| rows.len() == 1),
-                "{key}: {column}"
-            );
-            (key.clone(), column[0].clone())
-        })
-        .collect()
+pub fn row(values: &gemma::Values) -> Value {
+    json!(values)
 }
 
 pub fn graph(nodes: Value) -> Graph {

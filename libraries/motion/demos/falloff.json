@@ -3,7 +3,7 @@
   "nodes": {
     "field": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "weight": "falloff.weight" },
+      "inputs": { "weight": "weights.list" },
       "values": {
         "source": "name Field;\ninput weight: array<f32>;\ninput across: i32 = 15;\ninput center: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  let cell = vec2i(floor((p - vec2f(0, 0)) / 68));\n  let i = clamp(cell.y, 0, 9) * across + clamp(cell.x, 0, across - 1);\n  let spot = (vec2f(cell) + 0.5) * 68;\n  c = over(c, mix(blue, yellow, weight[i]), ball(p, spot, 7 + 25 * weight[i]));\n  return toLight(vec4f(c, 1));\n}\n\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
         "size": [1020, 680]
@@ -11,63 +11,17 @@
     },
     "falloff": {
       "kind": "falloff",
-      "inputs": { "place": "list.value", "position": "list-2.value" },
+      "inputs": { "position": "list-2.value" },
       "values": { "shape": "Circle", "reach": 90, "fadeWidth": 260 }
     },
-    "list": {
-      "kind": "@gemma/basics#vector",
-      "inputs": { "in0": "math.result", "in1": "math-4.result" }
-    },
-    "math": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-2.result", "b": "b-3.value" },
-      "values": { "op": "Multiply" }
-    },
-    "math-2": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-3.result", "b": "b-2.value" },
-      "values": { "op": "Subtract" }
-    },
-    "math-3": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "number-series.numbers", "b": "b.value" },
-      "values": { "op": "Mod" }
-    },
-    "number-series": {
-      "kind": "@gemma/basics#number-series",
-      "values": { "from": 0, "to": 149, "count": 150 }
-    },
-    "b": { "kind": "@gemma/basics#number", "values": { "value": 15 } },
-    "b-2": { "kind": "@gemma/basics#number", "values": { "value": 7.0 } },
-    "b-3": { "kind": "@gemma/basics#number", "values": { "value": 68 } },
-    "math-4": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-5.result", "b": "b-5.value" },
-      "values": { "op": "Multiply" }
-    },
-    "math-5": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "a.value", "b": "math-6.result" },
-      "values": { "op": "Subtract" }
-    },
-    "a": { "kind": "@gemma/basics#number", "values": { "value": 4.5 } },
-    "math-6": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "math-7.result" },
-      "values": { "op": "Floor" }
-    },
-    "math-7": {
-      "kind": "@gemma/math#math",
-      "inputs": { "a": "number-series.numbers", "b": "b-4.value" },
-      "values": { "op": "Divide" }
-    },
-    "b-4": { "kind": "@gemma/basics#number", "values": { "value": 15 } },
-    "b-5": { "kind": "@gemma/basics#number", "values": { "value": 68 } },
-    "list-2": {
-      "kind": "@gemma/basics#vector",
-      "inputs": { "in0": "number.value", "in1": "number-2.value" }
-    },
+    "list-2": { "kind": "@gemma/basics#vector", "inputs": { "in0": "number.value", "in1": "number-2.value" } },
     "number": { "kind": "@gemma/basics#number", "values": { "value": 120 } },
-    "number-2": { "kind": "@gemma/basics#number", "values": { "value": 40 } }
+    "number-2": { "kind": "@gemma/basics#number", "values": { "value": 40 } },
+    "grid": { "kind": "@gemma/scene#distribute", "values": { "count": 15, "rows": 10, "spacing": [68, 68] } },
+    "weights": {
+      "kind": "@gemma/basics#map",
+      "inputs": { "list": "grid.places" },
+      "slots": { "step": { "node": "falloff", "inputs": { "item": "place" }, "outputs": { "result": "weight" } } }
+    }
   }
 }

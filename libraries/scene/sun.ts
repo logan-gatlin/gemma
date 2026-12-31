@@ -4,24 +4,24 @@ import type { Light } from "./shapes.ts";
 
 type Row = {
   /** The compass direction the light comes from, in degrees. */
-  rotation: Degrees | null;
+  rotation: Degrees;
   /** How high the light stands, in degrees; 90 is straight above. */
-  tilt: Degrees | null;
+  tilt: Degrees;
   /** How bright the light is, where 1 is normal. */
-  intensity: Percent<0> | null;
+  intensity: Percent<0>;
   /** The color of the light. */
-  color: Color | null;
+  color: Color;
   /** Whether things cast shadows in this light. */
-  shadows: boolean & Names<["No shadows", "Shadows"]> | null;
+  shadows: boolean & Names<["No shadows", "Shadows"]>;
   /** How finely the shadows are drawn; less is coarser and faster. */
-  shadowDetail: Percent & Span<0, 1> | null;
+  shadowDetail: Percent & Span<0, 1>;
   /** How large the sun looks in the sky, in degrees; a larger one makes softer shadow edges. */
-  size: Degrees<0, 90> | null;
+  size: Degrees<0, 90>;
 };
 
 type Result = {
   /** The light, for Render. */
-  light: Light | null;
+  light: Light;
 };
 
 export default class Sun extends Source {
@@ -36,11 +36,11 @@ export default class Sun extends Source {
   };
   size: Degrees<0, 90> = 3;
 
-  execute(given: readonly Row[]): Result[] {
-    return given.map(row => ({ light: beam(row) }));
+  execute(row: Row): Result {
+    return { light: beam(row) };
   }
 
-  display(given: Row) {
+  display(given: Partial<Row>) {
     return panel(given);
   }
 }
