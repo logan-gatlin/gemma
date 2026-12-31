@@ -1,10 +1,12 @@
 use super::*;
 use crate::editor::{
-    layout::Bay,
+    layout::{Bay, MountMode},
     slots::{Jaw, Pose},
-    surface::MountMode,
 };
+#[cfg(not(target_family = "wasm"))]
 use gpui::Background;
+#[cfg(target_family = "wasm")]
+use instruments::{Background, label, metal, rim, shine};
 use instruments::{ramp, shadow};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -20,10 +22,12 @@ fn block(center: Pos, width: f32, height: f32, s: f32) -> Rect {
     Rect::centered_at(center, size(px(width * s), px(height * s)))
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn metal(pen: &mut Pen, room: Rect, radius: f32, color: impl Into<Background>) {
     pen.quad(fill(room, color).corner_radii(px(radius.max(0.))));
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn rim(pen: &mut Pen, room: Rect, radius: f32, w: f32, color: u32) {
     pen.quad(
         fill(room, rgba(0))
@@ -168,6 +172,7 @@ fn track(pen: &mut Pen, x: Pixels, top: Pixels, bottom: Pixels, s: f32) {
     metal(pen, room.inset(px(2. * s)), s, rgb(0x3e2f20));
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn pockets(data: CardData<'_>) -> Option<impl IntoElement + use<>> {
     let bays = &data.layout.bays;
     if bays.is_empty() {
@@ -177,88 +182,97 @@ pub(super) fn pockets(data: CardData<'_>) -> Option<impl IntoElement + use<>> {
     let preview = data.still;
     let bays = bays.clone();
     let draw = drawing(data.scale, move |_, s, pen| {
-        if let Some(bay) = bays
-            .first()
-            .filter(|b| b.room.left() < px(RAIL) && b.room.top() > px(60.))
-        {
-            for x in [px(RAIL), width - px(RAIL)] {
-                let top = point(x, px(37.)) * s;
-                let bottom = point(x, bay.room.top() - px(9.)) * s;
-                path(pen, &[top, bottom + pos(0., s)], 1.5 * s, rgb(0xffffff));
-                path(pen, &[top, bottom], 1.5 * s, rgb(0x9aa09f));
-            }
-        }
-        for bay in &bays {
-            if bay.mount.mode == MountMode::Box {
-                continue;
-            }
-            if !bay.rack || bay.index == 0 {
-                let shared = bays
-                    .iter()
-                    .filter(|other| bay.rack && other.mount.field == bay.mount.field);
-                let room = shared.fold(bay.room, |r, b| r.union(&b.room));
-                let room = scaled(room, s);
-                metal(pen, room, 8. * s, ramp(0x726246, 0xfffff9));
-                metal(pen, room.inset(px(s)), 7. * s, ramp(0xc99f55, 0xd9aa5c));
-                let inside = room.inset(px(5. * s));
-                metal(pen, inside, 5. * s, ramp(0xf3dfb6, 0xf0dbb2));
-                let shine = Rect::from_corners(
-                    inside.origin,
-                    point(inside.right(), inside.top() + px(7. * s)),
-                );
-                metal(
-                    pen,
-                    shine,
-                    4. * s,
-                    linear_gradient(
-                        180.,
-                        linear_color_stop(rgba(0x5c3c1638), 0.),
-                        linear_color_stop(rgba(0x5c3c1600), 1.),
-                    ),
-                );
-            }
-            let seat = scaled(bay.seat, s);
-            if bay.mount.mode == MountMode::Grip {
-                if bay.mount.child.is_some() {
-                    lip(pen, seat, s);
-                } else {
-                    rim(pen, seat, 5. * s, s, 0xa08861);
-                    let center = seat.center();
-                    path(
-                        pen,
-                        &[center - pos(0., 9.) * s, center + pos(0., 6.) * s],
-                        2. * s,
-                        rgb(0x79613f),
-                    );
-                    path(
-                        pen,
-                        &[
-                            center + pos(-6., 0.) * s,
-                            center + pos(0., 6.) * s,
-                            center + pos(6., 0.) * s,
-                        ],
-                        2. * s,
-                        rgb(0x79613f),
-                    );
-                }
-            } else if bay.mount.child.is_none() {
-                impression(pen, seat, s);
-            } else if !bay.rack {
-                let top = seat.top() + px(47. * s);
-                let bottom = bay.room.bottom() * s - px(41. * s);
-                for x in [
-                    seat.left() - bay.lanes[0] * s * 0.5,
-                    seat.right() + bay.lanes[1] * s * 0.5,
-                ] {
-                    track(pen, x, top, bottom, s);
-                }
-            }
-            if preview {
-                folds(pen, seat, s, None, bay.mount.mode == MountMode::Grip);
-            }
-        }
+        lining(pen, &bays, width, s, preview);
     });
     Some(draw.absolute().inset_0().size_full())
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn shine(pen: &mut Pen, room: Rect, s: f32) {
+    metal(
+        pen,
+        room,
+        4. * s,
+        linear_gradient(
+            180.,
+            linear_color_stop(rgba(0x5c3c1638), 0.),
+            linear_color_stop(rgba(0x5c3c1600), 1.),
+        ),
+    );
+}
+
+pub(super) fn lining(pen: &mut Pen, bays: &[Bay], width: Pixels, s: f32, preview: bool) {
+    if let Some(bay) = bays
+        .first()
+        .filter(|b| b.room.left() < px(RAIL) && b.room.top() > px(60.))
+    {
+        for x in [px(RAIL), width - px(RAIL)] {
+            let top = point(x, px(37.)) * s;
+            let bottom = point(x, bay.room.top() - px(9.)) * s;
+            path(pen, &[top, bottom + pos(0., s)], 1.5 * s, rgb(0xffffff));
+            path(pen, &[top, bottom], 1.5 * s, rgb(0x9aa09f));
+        }
+    }
+    for bay in bays {
+        if bay.mount.mode == MountMode::Box {
+            continue;
+        }
+        if !bay.rack || bay.index == 0 {
+            let shared = bays
+                .iter()
+                .filter(|other| bay.rack && other.mount.field == bay.mount.field);
+            let room = shared.fold(bay.room, |r, b| r.union(&b.room));
+            let room = scaled(room, s);
+            metal(pen, room, 8. * s, ramp(0x726246, 0xfffff9));
+            metal(pen, room.inset(px(s)), 7. * s, ramp(0xc99f55, 0xd9aa5c));
+            let inside = room.inset(px(5. * s));
+            metal(pen, inside, 5. * s, ramp(0xf3dfb6, 0xf0dbb2));
+            let shine = Rect::from_corners(
+                inside.origin,
+                point(inside.right(), inside.top() + px(7. * s)),
+            );
+            self::shine(pen, shine, s);
+        }
+        let seat = scaled(bay.seat, s);
+        if bay.mount.mode == MountMode::Grip {
+            if bay.mount.child.is_some() {
+                lip(pen, seat, s);
+            } else {
+                rim(pen, seat, 5. * s, s, 0xa08861);
+                let center = seat.center();
+                path(
+                    pen,
+                    &[center - pos(0., 9.) * s, center + pos(0., 6.) * s],
+                    2. * s,
+                    rgb(0x79613f),
+                );
+                path(
+                    pen,
+                    &[
+                        center + pos(-6., 0.) * s,
+                        center + pos(0., 6.) * s,
+                        center + pos(6., 0.) * s,
+                    ],
+                    2. * s,
+                    rgb(0x79613f),
+                );
+            }
+        } else if bay.mount.child.is_none() {
+            impression(pen, seat, s);
+        } else if !bay.rack {
+            let top = seat.top() + px(47. * s);
+            let bottom = bay.room.bottom() * s - px(41. * s);
+            for x in [
+                seat.left() - bay.lanes[0] * s * 0.5,
+                seat.right() + bay.lanes[1] * s * 0.5,
+            ] {
+                track(pen, x, top, bottom, s);
+            }
+        }
+        if preview {
+            folds(pen, seat, s, None, bay.mount.mode == MountMode::Grip);
+        }
+    }
 }
 
 fn chevron(pen: &mut Pen, at: Pos, way: Way, s: f32) {
@@ -335,7 +349,12 @@ fn tab(pen: &mut Pen, jaw: &Jaw, hot: bool) {
             rgb(0x936632),
         );
     }
-    let label = gemma::words::capital(&jaw.clip.name);
+    let name = gemma::words::capital(&jaw.clip.name);
+    label(pen, name, at, s);
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn label(pen: &mut Pen, label: String, at: Pos, s: f32) {
     let mut run = pen.window.text_style().to_run(label.len());
     run.font = gpui::font(fonts::TEXT);
     run.font.weight = FontWeight::MEDIUM;
@@ -438,6 +457,23 @@ struct Front {
 }
 
 impl Front {
+    fn link(&mut self, bay: &Bay, last: &mut Option<(Pos, bool)>) {
+        if bay.rack {
+            if bay.index > 0 {
+                self.bridge = *last;
+            }
+            *last = if self.vacancy {
+                last.map(|(p, _)| (p, true))
+            } else {
+                self.sliders.iter().find_map(|slider| {
+                    let y = slider.jaw.head?.at.y;
+                    (!slider.jaw.clip.input)
+                        .then_some((point(self.seat.right() + px(8. * self.s), y), false))
+                })
+            };
+        }
+    }
+
     fn paint(&self, pen: &mut Pen) {
         let s = self.s;
         if let Some(ok) = self.target {
@@ -528,6 +564,46 @@ impl Front {
     }
 }
 
+#[cfg(target_family = "wasm")]
+pub(super) fn clips(
+    pen: &mut Pen,
+    bays: &[Bay],
+    jaws: impl Fn(&Bay) -> Vec<(Jaw, Vec<Pos>)>,
+    group: impl Fn(&str) -> bool,
+) {
+    let mut last = None;
+    for bay in bays {
+        if bay.mount.mode == MountMode::Box {
+            continue;
+        }
+        let lip = bay.mount.mode == MountMode::Grip;
+        let mut front = Front {
+            room: bay.room,
+            seat: bay.seat,
+            s: bay.scale,
+            target: None,
+            lip,
+            vacancy: false,
+            rack: bay.rack,
+            sliders: jaws(bay)
+                .into_iter()
+                .map(|(jaw, stops)| Slider {
+                    jaw,
+                    stops,
+                    lit: false,
+                    goal: None,
+                })
+                .collect(),
+            bridge: None,
+            grip: !lip && bay.mount.child.as_deref().is_some_and(&group),
+            right: false,
+        };
+        front.link(bay, &mut last);
+        front.paint(pen);
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
 impl Editor {
     fn front(&self, host: &str, bay: &Bay, pose: Pose, hot: Option<&slots::Clip>) -> Front {
         let dock = self
@@ -671,20 +747,7 @@ impl Editor {
                     continue;
                 }
                 let mut front = self.front(host, bay, pose, hot);
-                if bay.rack {
-                    if bay.index > 0 {
-                        front.bridge = last;
-                    }
-                    last = if front.vacancy {
-                        last.map(|(p, _)| (p, true))
-                    } else {
-                        front.sliders.iter().find_map(|slider| {
-                            let y = slider.jaw.head?.at.y;
-                            (!slider.jaw.clip.input)
-                                .then_some((point(front.seat.right() + px(8. * front.s), y), false))
-                        })
-                    };
-                }
+                front.link(bay, &mut last);
                 fronts.push(front);
             }
         }

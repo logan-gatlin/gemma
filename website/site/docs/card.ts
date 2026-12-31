@@ -1,3 +1,4 @@
+import type { Desk } from "./engine/desk.js";
 import type { Config } from "../../../src/types.ts";
 import type { Angles, Canvas, CardInfo, Display, Field, Held, Layout, Part, Picture, Plugs, Port, Print, Ref, Sign } from "./engine/view.js";
 
@@ -7,8 +8,8 @@ type Child = Tag | string | number;
 export type Content = Child | false | null | undefined | Content[];
 export interface Tag { tag: string; attrs: Attributes; children: Child[] }
 interface Draw {
-  id?: string; plugs?: Plugs; layout: Layout; display?: Display; facts?: CardInfo; wires?: Angles; inside?: Angles;
-  fault?: string; stale?: boolean; sign?: Sign; held?: { config?: Config };
+  id?: string; mounted?: boolean; plugs?: Plugs; layout: Layout; display?: Display; facts?: CardInfo; wires?: Angles; inside?: Angles;
+  mount?: (id: string) => Tag | undefined; leads?: Record<string, Angles>; fault?: string; stale?: boolean; sign?: Sign; held?: { config?: Config };
 }
 interface Options {
   measure?(text: string, size: number, bold?: boolean): number;
@@ -181,19 +182,19 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills }: Optio
 
   return card;
 
-  function card({ id = "", plugs, layout, display, facts, wires = {}, inside = {}, fault, stale, sign, held: more = {} }: Draw) {
+  function card({ id = "", mounted, mount, leads, plugs, layout, display, facts, wires = {}, inside = {}, fault, stale, sign, held: more = {} }: Draw) {
     const [width, height] = layout.size, held = holding(id, layout.inputs.map(({ name }) => name), display, more.config, { ...more, sign });
-    const jack = (input: boolean) => (port: Port) => {
-      const name = (input ? ">" : "<") + port.name, joined = wires[name], through = inside[name];
+    const jack = (input: boolean, node = id, cable = wires) => (port: Port) => {
+      const name = (input ? ">" : "<") + port.name, joined = cable[name], through = inside[name];
       if (port.hidden && !joined && !through) return null;
       const key = (input ? "" : ">") + port.name;
       const closed = !joined && (port.unused || plugs?.closed?.includes(key));
-      return el("span", { class: "jack", "data-port": port.name, "data-toward": port.toward, "data-side": input ? "input" : "output", "data-role": port.spare ? "spare" : closed ? "closed" : input ? port.role : "output", style: `left:${fine(port.at[0])}px;top:${fine(port.at[1])}px${port.bare || port.hidden ? ";background:none;box-shadow:none" : ""}`, $held: held },
+      return el("span", { class: "jack", "data-node": node !== id ? node : undefined, "data-port": port.name, "data-toward": port.toward, "data-side": input ? "input" : "output", "data-role": port.spare ? "spare" : closed ? "closed" : input ? port.role : "output", style: `left:${fine(port.at[0])}px;top:${fine(port.at[1])}px${port.bare || port.hidden ? ";background:none;box-shadow:none" : ""}`, $held: held },
         closed && cap && plate.drawing(cap, [28, 28]),
         port.spare && !joined && el("svg", { viewBox: "0 0 20 20" }, el("path", { d: "M6.5 10h7M10 6.5v7", stroke: "#a1a9b9", "stroke-width": 1.6, "stroke-linecap": "round" })),
         joined && plug(input, joined), through && plug(!input, through));
     };
-    if (layout.root) return plate.card({ id, layout, display: display!, facts, fault, stale, held, jacks: [layout.inputs.map(jack(true)), layout.outputs.map(jack(false))] });
+    if (layout.root) return plate.card({ id, mounted, layout, display: display!, facts, fault, stale, held, jacks: [layout.inputs.map(jack(true)), layout.outputs.map(jack(false)), (layout.hidden ?? []).map(({ end, at, input }) => jack(input, end.node, leads?.[end.node])({ name: end.port, at }))] }, mount);
     const [left] = layout.inner, icon = facts?.icon?.trim();
     const long = ({ input, index }: { input: boolean; index: number }) => display?.counts?.[input ? 0 : 1]?.[layout[input ? "inputs" : "outputs"][index]?.name];
     return el("div", { class: "node", style: `width:${width}px;height:${fine(height)}px`, "data-node": id || undefined, "data-fault": fault ? "" : undefined, $held: held },
@@ -211,6 +212,20 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills }: Optio
       }),
       layout.inputs.map(jack(true)), layout.outputs.map(jack(false)));
   };
+}
+
+export function drawingOf(desk: Desk, options: Options, leads: Record<string, Angles> = {}, angle?: (port: string) => number, stale?: (id: string) => boolean) {
+  const paint = painter({ ...options, parts: desk.parts, prints: desk.prints });
+  function draw(id: string, mounted = false): Tag | undefined {
+    const node = desk.node(id), layout = desk.layouts[id], display = desk.displays[id];
+    if (!layout) return;
+    if (!node) return paint({ id, layout, facts: layout.facts, wires: leads[id] });
+    if (layout.root && !display) return;
+    const { kind, given, args, config } = node, inputs = Object.fromEntries(Object.keys(given).map(port => [">" + port, [angle?.(port) ?? 0]]));
+    return paint({ id, layout, display, plugs: node, facts: desk.facts[kind], wires: { ...inputs, ...leads[id] }, leads, mounted, mount: child => draw(child, true),
+      fault: desk.errors[id] ?? display?.error, stale: stale?.(id), sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...config, ...args } } });
+  }
+  return draw;
 }
 
 export const boundTo = ({ press, drag, edit }: Part) => [press?.binding, drag?.binding, edit?.binding].filter(key => key !== undefined);

@@ -8,7 +8,7 @@ import { Cable, lead } from "./cables.js";
 import { ask, ready } from "./gemma.js";
 import { boundTo, html, make } from "./card.js";
 import { fresh } from "./code.js";
-import { arranged, cabled, frame, landing, NARROW, nested, stacked } from "./floor.js";
+import { arranged, cabled, frame, landing, NARROW, nested, sockets, stacked } from "./floor.js";
 import { mapped } from "./json.js";
 import { opened } from "./engine/sheet.js";
 import { call } from "./live.js";
@@ -38,7 +38,7 @@ export class Floor extends Bench {
   declare panes: Map<string, Pane>;
   declare sets: Record<Look, Places>;
   declare rails: Record<Look, Layouts>;
-  declare ropes: Record<Look, SVGSVGElement>;
+  declare ropes: Record<Look, { behind: SVGSVGElement; raised: SVGSVGElement }>;
   declare frames: Map<string, HTMLElement>;
   declare spotOf: Map<string, HTMLElement>;
   declare groups: Group[];
@@ -65,9 +65,12 @@ export class Floor extends Bench {
   stand() {
     const { root } = this;
     Object.assign(this, { bed: root.querySelector(".canvas"), fit: root.querySelector(".world"), panes: new Map(), sets: { far: {}, close: {} }, rails: { far: {}, close: {} }, frames: new Map(), groups: [], over: false, wires: {}, spotOf: new Map(), homes: new Map(), camera: null });
-    const rope = (look: Look) => this.fit.querySelector<SVGSVGElement>(".cables." + look)!;
+    const rope = (look: Look) => ({
+      behind: this.fit.querySelector<SVGSVGElement>(`.cables.${look}:not(.raised)`)!,
+      raised: this.fit.querySelector<SVGSVGElement>(`.cables.${look}.raised`)!,
+    });
     this.ropes = { far: rope("far"), close: rope("close") };
-    const front = this.svg.cloneNode();
+    const front = this.ropes[this.look].behind.cloneNode();
     if (!(front instanceof Element)) throw new Error("Missing cable layer");
     this.front = front;
     this.front.setAttribute("class", "cables front");
@@ -92,7 +95,6 @@ export class Floor extends Bench {
 
   get look(): Look { return slim.matches && !this.over ? "close" : "far"; }
   get places() { return this.sets[this.look]; }
-  get svg() { return this.ropes[this.look]; }
 
   spots(id: string) { return this.spotOf.get(id); }
 
@@ -155,7 +157,7 @@ export class Floor extends Bench {
   }
 
   placed() {
-    const desk = this.desk!, { ids, groups } = desk, asked: Places = groups.length ? {} : this.asked ?? {}, known = ids.filter(id => asked[id] && !this.spotOf.get(id)?.classList.contains("afloat"));
+    const desk = this.desk!, { ids, groups, cables } = desk.surface, asked: Places = groups.length ? {} : this.asked ?? {}, known = ids.filter(id => asked[id] && !this.spotOf.get(id)?.classList.contains("afloat"));
     this.groups = groups;
     if (known.length) {
       const least = [0, 1].map(way => Math.min(...known.map(id => asked[id][way])));
@@ -164,16 +166,17 @@ export class Floor extends Bench {
     }
     const sizes = Object.fromEntries(ids.map(id => [id, desk.layouts[id]?.size ?? this.sizeOf(id)])), lost = ids.filter(id => groups.length || !this.sets.far[id]);
     if (lost.length) {
-      const { places, layouts } = nested(arranged, ids, desk.cables, sizes, groups, this.terminals);
+      const { places, layouts } = nested(arranged, ids, cables, sizes, groups, this.terminals);
       if (groups.length) this.sets.far = places; else for (const id of lost) this.sets.far[id] = places[id];
       this.rails.far = layouts;
     }
     for (const [id, spot] of this.spotOf) if (!ids.includes(id)) {
       spot.remove();
       this.spotOf.delete(id);
+      delete this.sets.far[id];
       this.cards.delete(id);
     }
-    this.packed(desk.cables, ids);
+    this.packed(cables, ids);
     for (const id of ids) {
       if (!this.spotOf.has(id)) this.spotOf.set(id, this.fit.appendChild(Object.assign(document.createElement("div"), { className: "spot" })));
       const spot = this.spotOf.get(id)!, { far, close } = this.sets;
@@ -208,10 +211,12 @@ export class Floor extends Bench {
   }
 
   route() {
-    const desk = this.desk!, { wires, cables } = cabled(given => lead(given)!, desk.cables, this.places, this.layouts);
+    const desk = this.desk!, { wires, cables, raised } = cabled(given => lead(given)!, desk.cables, this.places, this.layouts);
     this.wires = wires;
     for (const group of this.groups) this.frames.get(group.id)!.innerHTML = html(frame(group, this.layouts, wires, cap));
-    this.svg.replaceChildren(...cables.map(make));
+    const layers = this.ropes[this.look];
+    layers.behind.replaceChildren(...cables.map(make));
+    layers.raised.replaceChildren(...raised.map(make));
   }
 
   extent() {
@@ -475,12 +480,16 @@ export class Floor extends Bench {
       pane.glass.classList.remove("on");
     }
     this.haloed([]);
-    for (const cable of this.svg.querySelectorAll(".on")) cable.classList.remove("on");
+    for (const cable of this.fit.querySelectorAll(".cables .on")) cable.classList.remove("on");
   }
 
   pathOf({ to: { node, port } }: Wire) {
     const [id, leaving] = node.split("/"), { path } = this.desk!.node(id) ?? this.groups.find(group => group.id === id)!;
     return [...path!, leaving ? "outputs" : "inputs", port];
+  }
+
+  lightCable(at: number) {
+    for (const cable of this.fit.querySelectorAll(`.cables.${this.look} [data-cable="${at}"]`)) cable.classList.add("on");
   }
 
   linked() {
@@ -498,12 +507,15 @@ export class Floor extends Bench {
       const spot = target.closest<Spot>(".spot"), cable = target.closest<SVGElement>(".cable"), read = this.panes.has(MAP) ? map() : null;
       this.quiet();
       if (cable) {
-        cable.classList.add("on");
-        return show(read, ...this.pathOf(this.desk!.cables[+cable.dataset.cable!]));
+        const at = Number(cable.dataset.cable);
+        this.lightCable(at);
+        return show(read, ...this.pathOf(this.desk!.cables[at]));
       }
       if (!spot || !this.desk) return;
       if (spot.matches(".frame")) return show(read, ...this.groups.find(({ id }) => id === spot.dataset.id)!.path);
-      const { id } = spot.dataset, { kind, path } = this.desk.node(id), part = target.closest<Control>("[data-at], [data-path]"), [own] = boundTo(part?.$part ?? {});
+      const id = target.closest<HTMLElement>(".node")?.dataset.node ?? spot.dataset.id, node = this.desk.node(id);
+      if (!node) return;
+      const { kind, path } = node, part = target.closest<Control>("[data-at], [data-path]"), [own] = boundTo(part?.$part ?? {});
       const port = target.closest<Jack>(".jack")?.dataset, joined = port && this.desk.cables.find(({ from, to }) => same(port.side === "input" ? to : from, { node: id, port: port.port }));
       if (joined) show(read, ...this.pathOf(joined));
       else if (own && read?.span(...path!, "args", own)) show(read, ...path!, "args", own);
@@ -537,11 +549,11 @@ export class Floor extends Bench {
       const id = path[deep - 1], [part, key] = path.slice(deep);
       if (typeof id !== "string") return;
       const group = this.groups.find(group => group.id === id);
-      const card = (id: string) => this.cards.get(id)?.dom, jack = ({ node, port }: End, side: Side) => card(node)?.querySelector(`.jack[data-port="${CSS.escape(port)}"][data-side="${side}"]`);
+      const card = (id: string) => this.cards.get(id)?.dom ?? this.fit.querySelector(`.node[data-node="${CSS.escape(id)}"]`), jack = ({ node, port }: End, side: Side) => card(node)?.querySelector(`.jack[data-port="${CSS.escape(port)}"][data-side="${side}"]`);
       const plugs = part === "inputs" || part === "outputs", to = part === "outputs" ? id + "/out" : id;
       const cables = this.desk.cables.flatMap((cable, at) => plugs && cable.to.node === to && (key ?? cable.to.port) === cable.to.port ? [{ ...cable, at }] : []);
       const shown = (part === "args" || part === "values") && typeof key === "string" && key && [...card(id)?.querySelectorAll<Control>(".part") ?? []].find(({ $part }) => boundTo($part).includes(key));
-      for (const { at } of cables) this.svg.querySelector(`[data-cable="${at}"]`)?.classList.add("on");
+      for (const { at } of cables) this.lightCable(at);
       this.haloed((cables.length ? cables.flatMap(({ from, to }) => [jack(from, "output"), jack(to, "input")]) : [shown || (group ? this.frames.get(id) : card(id))]).filter(item => !!item));
       this.lit(MAP, read.span(...path.slice(0, part ? deep + (key === undefined ? 1 : 2) : deep)));
     };
@@ -556,18 +568,15 @@ export class Floor extends Bench {
   }
 
   cabling() {
-    const { bed } = this, portOf = ({ node, port }: End, side: Side) => this.desk!.layouts[node][side === "input" ? "inputs" : "outputs"].find(({ name }) => name === port)!;
-    const place = (end: End, side: Side) => {
-      const spot = portOf(end, side), [x, y] = this.places[end.node];
-      return [x + spot.at[0], y + spot.at[1]];
-    };
-    const end = (jack: Jack) => ({ node: jack.closest<Spot>(".spot")!.dataset.id, port: jack.dataset.port });
+    const { bed } = this;
+    const end = (jack: Jack) => ({ node: jack.closest<HTMLElement>("[data-node]")!.dataset.node!, port: jack.dataset.port });
     bed.addEventListener("pointerdown", async event => {
       if (!(event.target instanceof Element)) return;
       const jack = event.target.closest<Jack>(".jack"), { pointerId } = event;
       if (event.button || !jack || !this.desk || !this.camera || this.far || this.groups.length) return;
       event.preventDefault();
       try { jack.setPointerCapture(pointerId); } catch {}
+      const socket = sockets(this.places, this.layouts), place = (end: End, side: Side) => socket(end, side === "input")!.at;
       const { desk } = this, here = end(jack), input = jack.dataset.side === "input", pulled = input ? desk.cables.find(({ to }) => same(to, here)) : undefined;
       const from = pulled ? pulled.from : here, side = pulled || !input ? "output" : "input", other = side === "output" ? "input" : "output", start = place(from, side), cable = new Cable(this.front), old = desk.cables;
       this.held = true;
@@ -591,7 +600,7 @@ export class Floor extends Bench {
         const near = jacks.map(jack => [jack, Math.hypot(...place(end(jack), other).map((n, i) => n - at[i]))] as const).sort((a, b) => a[1] - b[1])[0];
         aim = near?.[1] < Math.max(34, (event.pointerType === "touch" ? 34 : 0) / this.scale) ? near[0] : undefined;
         const tip = aim ? place(end(aim), other) : at;
-        const first = portOf(from, side).toward, last = aim?.dataset.toward;
+        const first = socket(from, side === "input")!.toward, last = aim?.dataset.toward;
         if (side === "output") cable.lay(start, tip, { outlet: first, inlet: last });
         else cable.lay(tip, start, { outlet: last, inlet: first });
         const why = aim && answers.get(aim)?.why;

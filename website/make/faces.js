@@ -36,7 +36,7 @@ function draw(example) {
 }
 
 const failed = ({ problem, faults = {}, wrong = {}, cards }) => !!problem || Object.keys(faults).length > 0 || Object.values(wrong).some(ports => Object.keys(ports).length)
-  || !!cards && (!Object.keys(cards).length || Object.values(cards).some(({ error }) => error));
+  || !!cards && !Object.keys(cards).length;
 
 async function kept(key, example) {
   const place = join(shelf, sum(key) + ".json");

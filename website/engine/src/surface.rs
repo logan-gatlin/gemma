@@ -1,6 +1,6 @@
 use super::{
     boxes::Style,
-    layout::{Anchor, Holds, Port, Shows},
+    layout::{Anchor, Holds, Mount, Port, Shows},
     widget::LongText,
 };
 use crate::Numbered;
@@ -68,6 +68,7 @@ pub struct Surface {
 
 #[derive(Default, Deserialize, PartialEq)]
 pub struct Primitive {
+    pub mount: Option<Mount>,
     #[serde(default)]
     pub anchors: Vec<Anchor>,
     pub port: Option<Port>,

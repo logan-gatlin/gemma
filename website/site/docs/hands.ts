@@ -107,7 +107,9 @@ export function hands(bench: Bench, root: HTMLElement) {
   }
 
   function engage(parts: Reached, event: Pointer, how: "tap" | "down" | "pull", free: () => void): boolean | void {
-    const [[first]] = parts, { id } = first.$held, scale = bench.scale, tap = how === "tap";
+    const [[first]] = parts, { id } = first.$held, tap = how === "tap";
+    let scale = bench.scale;
+    for (let mount = first.closest<HTMLElement>(".mounted"); mount; mount = mount.parentElement?.closest<HTMLElement>(".mounted") ?? null) scale *= Number(mount.dataset.scale);
     bench.touched(first);
     for (const [dom, part] of parts) {
       const { drag: held, edit: field } = part, press = event.button === 2 ? part.rightPress : part.press, box = dom.getBoundingClientRect();

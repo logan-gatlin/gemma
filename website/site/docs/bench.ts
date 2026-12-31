@@ -4,7 +4,7 @@ import type { Layouts, nested } from "./floor.js";
 import type { Content, Tag } from "./card.js";
 import { follow, unpack } from "../../../page/facts.js";
 import { Cable } from "./cables.js";
-import { boundTo, el, make, painter, patch } from "./card.js";
+import { boundTo, drawingOf, el, make, patch } from "./card.js";
 import { Checker } from "./check.js";
 import { Desk } from "./engine/desk.js";
 import { compiled, cut } from "./engine/script.js";
@@ -198,7 +198,7 @@ export class Bench {
   }
 
   get code() { return this.edits.get(this.example.id) ?? this.example.source ?? ""; }
-  get id() { return this.desk?.ids[0]!; }
+  get id() { return this.desk?.surface.ids[0]!; }
   group(port: string) {
     const { groups = {} } = this.desk?.interfaces[this.id] ?? {};
     return Object.keys(groups).find(name => name === port || groups[name].members.includes(port));
@@ -468,14 +468,12 @@ export class Bench {
   paint() {
     const { desk, fit } = this;
     if (!desk || this.lacks()) return;
-    for (const id of desk.ids) {
-      const layout = desk.layouts[id], display = desk.displays[id], node = desk.node(id), { kind } = node;
-      if (!layout || !display) continue;
+    const draw = drawingOf(desk, { measure, cap }, this.wires, port => this.leads.get(port)?.angle ?? 0, id => this.staleOf?.(id) ?? !!this.stale);
+    for (const id of desk.surface.ids) {
+      const now = draw(id);
+      if (!now) continue;
+      const layout = desk.layouts[id], { kind } = desk.node(id);
       const card = this.cards.get(id) ?? this.cards.set(id, {}).get(id)!, spot = this.spots?.(id) ?? fit;
-      const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints });
-      const error = desk.errors[id] ?? display.error, wires = { ...this.wires?.[id], ...Object.fromEntries(Object.keys(node.given).map(port => [">" + port, [this.leads.get(port)?.angle ?? 0]])) };
-      const draw = () => paint({ id, plugs: node, layout: desk.layouts[id], display, facts: desk.facts[kind], wires, fault: error, stale: this.staleOf?.(id) ?? !!this.stale, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...node.config, ...node.args } } });
-      const now = draw();
       if (card.dom?.isConnected) card.dom = patch(card.dom, card.tree!, now);
       else {
         card.dom = make(now);

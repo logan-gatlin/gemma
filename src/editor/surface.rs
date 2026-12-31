@@ -1,4 +1,5 @@
 use super::layout::{Anchor, Holds, Port, Shows};
+pub use super::layout::{Mount, MountMode};
 use super::widget::LongText;
 use super::{
     display::SvgImage,
@@ -33,22 +34,6 @@ fn dimension<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
     } else {
         Err(D::Error::custom("invalid surface dimension"))
     }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum MountMode {
-    Slot,
-    Box,
-    Grip,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Mount {
-    pub field: String,
-    pub child: Option<String>,
-    pub mode: MountMode,
 }
 
 #[derive(Clone, Default, Deserialize, PartialEq)]

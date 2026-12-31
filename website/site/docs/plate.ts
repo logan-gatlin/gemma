@@ -10,7 +10,7 @@ interface Brushes {
   measure?(text: string, size: number, bold?: boolean): number;
 }
 interface About { icon?: string; accent?: string; badge?: Tag | null; counts?: Display["counts"]; whole?: string }
-interface Draw { id: string; layout: Layout; display: Display; facts?: CardInfo; fault?: string; stale?: boolean; held: Held; jacks: (Tag | null)[][] }
+interface Draw { id: string; mounted?: boolean; layout: Layout; display: Display; facts?: CardInfo; fault?: string; stale?: boolean; held: Held; jacks: (Tag | null)[][] }
 type Definitions = Map<string, Tag>;
 import { css, el, fine, inked } from "./card.js";
 
@@ -19,8 +19,12 @@ const ground = (fill: Paint) => typeof fill === "string" ? fill : `linear-gradie
 const shade = ({ color, offset: { x, y }, blur_radius: blur, spread_radius: spread = 0, inset }: Shade) => `${inset ? "inset " : ""}${fine(x)}px ${fine(y)}px ${fine(2 * blur)}px ${fine(spread)}px ${color}`;
 const families: Record<string, string> = { title: "Noto Sans" };
 const known = new WeakMap<Style, string>();
-function look(style?: Style) {
+function look(style?: Style, mounted?: boolean) {
   if (!style) return "";
+  if (mounted && style.box_shadow?.length) {
+    const box_shadow = style.box_shadow.map(s => ({ ...s, offset: { x: s.offset.x * 0.55, y: s.offset.y * 0.55 }, blur_radius: s.blur_radius * 0.55 }));
+    style = { ...style, box_shadow };
+  }
   if (!known.has(style)) {
     const { bg, box_shadow: shades, text: { font_family: family, white_space, line_height, ...text } = {}, corner_radii, border_widths, border_color, opacity, overflow, mouse_cursor } = style;
     const told = { text: { ...text, ...family && { font_family: families[family] ?? family } }, corner_radii, border_widths, border_color, opacity, overflow, mouse_cursor };
@@ -62,11 +66,11 @@ export function plates({ given, picture, field, flag, measure }: Brushes) {
     });
   }
 
-  function words({ x, y, text, color, size = 13, maxWidth, bold, digits, code, align = "start" }: Label, sx: number, sy: number) {
+  function words({ x, y, text, color, size = 13, maxWidth, bold, digits, code, weight, align = "start" }: Label, sx: number, sy: number) {
     const large = size * Math.min(sx, sy), line = String(text).replace(/[\r\n]/g, " ");
     const wide = (text: string) => code ? 0.586 * large * [...text].length : measure!(text, large, bold);
     return el("text", {
-      x: fine(x * sx), y: fine(y * sy), fill: color ?? "currentColor", "font-size": fine(large), "font-weight": bold ? 700 : undefined, "font-family": code ? "'Cascadia Mono', monospace" : undefined,
+      x: fine(x * sx), y: fine(y * sy), fill: color ?? "currentColor", "font-size": fine(large), "font-weight": bold ? 700 : weight, "font-family": code ? "'Cascadia Mono', monospace" : undefined,
       "text-anchor": align === "start" ? undefined : align, class: digits ? "digits" : undefined,
     }, maxWidth ? cut(line, maxWidth * sx, wide) : line);
   }
@@ -113,7 +117,7 @@ export function plates({ given, picture, field, flag, measure }: Brushes) {
 
   const inside = (children: Ref<Part>[], box: Box, at: string, held: Held, about: About) => children.map((child, i) => box.children?.[i] && part(child, box.children[i], `${at}.${i}`, held, about));
 
-  function part(node: Ref<Part>, box: Box, at: string, held: Held, about: About): Tag {
+  function part(node: Ref<Part>, box: Box, at: string, held: Held, about: About, mounted?: boolean): Tag {
     const told = given(node);
     const { canvas, text, image, words, press, drag, rightPress, edit, shows, children = [] } = told, locked = held.locked(told);
     const control: Part = locked ? { locked, block: told.block, rightPress } : told;
@@ -122,7 +126,7 @@ export function plates({ given, picture, field, flag, measure }: Brushes) {
     const live = !hands && !!(locked || press || drag || rightPress || edit), [, , width, height] = box.at;
     return el("span", {
       class: "part", "data-at": at, "data-live": live ? "" : undefined, "data-free": live && ["action", "hand"].includes(drag?.type ?? "") ? "" : undefined, $part: control, $held: held, title: shows?.what === "title" ? about.whole : undefined,
-      style: spot(box.at) + look(given(told.style)) + (live ? `cursor:${cursors(told)};` : ""),
+      style: spot(box.at) + look(given(told.style), mounted) + (live ? `cursor:${cursors(told)};` : ""),
     },
     image && picture(given(image)),
     canvas && drawing(canvas, [width, height]),
@@ -133,15 +137,18 @@ export function plates({ given, picture, field, flag, measure }: Brushes) {
     shows ? shown(told, box, at, held, about) : inside(children, box, at, held, about));
   }
 
-  function card({ id, layout, display, facts = {}, fault, stale, held, jacks }: Draw) {
+  function card({ id, mounted, layout, display, facts = {}, fault, stale, held, jacks }: Draw, mount?: (id: string) => Tag | undefined) {
     const { root, face } = display.card, [width, height] = layout.size, faces = new Map<string, Ref<Part>>();
     const badge = fault ? el("button", { class: "badge", type: "button", "aria-label": "What is wrong" }, "!") : stale ? el("span", { class: "badge late", title: "The node keeps the last code that worked." }, "?") : undefined;
     const about = { icon: facts.icon?.trim(), accent: "#" + (facts.accent ?? 0xffffff).toString(16).padStart(6, "0"), badge, counts: display.counts, whole: layout.title === layout.whole ? undefined : layout.whole };
     if (face != null) (given(face).children ?? []).forEach((child, i) => faces.set(`~.${i}`, child));
     return el("div", { class: "node own", style: `width:${fine(width)}px;height:${fine(height)}px`, "data-node": id || undefined, "data-fault": fault ? "" : undefined, $held: held },
-      el("div", { class: "slot own", style: spot(layout.root!.at) }, part(given(root), { ...layout.root!, at: [0, 0, layout.root!.at[2], layout.root!.at[3]] }, "0:", held, about)),
+      el("div", { class: "slot own", style: spot(layout.root!.at) }, part(given(root), { ...layout.root!, at: [0, 0, layout.root!.at[2], layout.root!.at[3]] }, "0:", held, about, mounted)),
       layout.pieces.map(({ path, at, made }) => el("div", { class: "slot own", "data-path": "0", style: spot(at) }, part(faces.get(path)!, { ...made, at: [0, 0, made.at[2], made.at[3]] }, "0:" + path, held, about))),
-      jacks);
+      jacks,
+      layout.lining && drawing(layout.lining, layout.size),
+      layout.mounts?.map(({ id, at, scale, hidden }) => !hidden && el("div", { class: "mounted", "data-scale": scale, style: spot([at[0], at[1], at[2] / scale, at[3] / scale]) + `transform:scale(${scale});transform-origin:0 0` }, mount?.(id))),
+      layout.clips && drawing(layout.clips, layout.size));
   }
 
   return { card, drawing };

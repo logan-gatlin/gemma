@@ -139,6 +139,8 @@ fn patiently<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
 }
 
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    lasting(from)?;
     patiently(|| fs::rename(from, to))
 }
 

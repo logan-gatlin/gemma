@@ -1,4 +1,5 @@
 .node.own { background: none; box-shadow: none; }
+.node.own > .drawing { z-index: auto; }
 .node .slot.own { overflow: visible; display: block; }
 .slot.own .part { pointer-events: none; }
 .slot.own .part[data-live], .slot.own [data-field] { pointer-events: auto; }

@@ -24,7 +24,7 @@ export interface Example {
 export type Socket = Shape | { type: "one" };
 export interface Spec {
   config: Config; inputs: Record<string, Socket>; outputs: Record<string, Socket>;
-  groups?: Record<string, { members: string[] }>;
+  groups?: Record<string, { members: string[] }>; slots?: Record<string, { errors: Files }>;
 }
 export interface Ports { interfaces: Record<string, Spec>; wrong: Record<string, Files>; signs: Record<string, Sign> }
 export type Mode = "live" | "advance" | "step";
@@ -55,12 +55,12 @@ interface Shared {
   reset(stage: number): null;
   fit(pair: { wanted: Socket; given: Socket; taker: string; port: string }): { fits: boolean; how: string; sure: boolean; why?: string };
   word(shape: Socket): string;
-  card(stage: number, id: string, title: string): Layout;
   lead(given: Lead): Route;
   fittings(): { socket: Fitting[]; cap: Fitting[]; boots: Record<string, Fitting[]>; rings: Record<string, Fitting[]> };
   terminals(spec: Spec, name: string, window: number[]): Layout;
 }
 export interface Commands extends Shared, Drawing {
+  cards(stage: number, ids: string[], titles: Files): Record<string, Layout>;
   open(prelude: string, kinds: [string, string, NodeSignature | null][]): { stage: number; wrong: Files };
   live: Shared["advance"]; step: Shared["advance"];
   close(stage: number): null;

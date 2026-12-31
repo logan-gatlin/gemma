@@ -33,10 +33,11 @@ impl Taken {
             Self::Swap(shown) => Some(shown.clone()),
             Self::Refuse => None,
         };
+        let open = known.is_some();
         if known.is_some_and(|stamp| !stamp.is_at(made)) {
             return Err(ErrorKind::NotFound.into());
         }
-        let said = install(made, goal, approved.as_ref())?;
+        let said = install(made, goal, approved.as_ref(), open)?;
         Ok((goal.to_owned(), said))
     }
 
@@ -64,12 +65,22 @@ pub fn publish(
     goal: &Path,
     approved: Option<&Stamp>,
 ) -> Result<Option<String>, PathPersistError> {
-    hand(made, false, |made| install(made, goal, approved))
+    hand(made, false, |made| install(made, goal, approved, false))
 }
 
-fn install(made: &Path, goal: &Path, approved: Option<&Stamp>) -> io::Result<Option<String>> {
+fn install(
+    made: &Path,
+    goal: &Path,
+    approved: Option<&Stamp>,
+    open: bool,
+) -> io::Result<Option<String>> {
     if let Some(approved) = approved {
-        match replace(made, goal, approved, system::exchange) {
+        let swap: fn(&Path, &Path) -> io::Result<Option<PathBuf>> = if cfg!(windows) && open {
+            |_, _| Ok(None)
+        } else {
+            system::exchange
+        };
+        match replace(made, goal, approved, swap) {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             done => return done,
         }
@@ -148,7 +159,9 @@ impl Sequence {
         #[cfg(not(target_os = "linux"))]
         let synced = false;
         Ok(self.files.into_iter().map(move |(file, goal, approved)| {
-            let done = hand(file, synced, |made| install(made, &goal, approved.as_ref()));
+            let done = hand(file, synced, |made| {
+                install(made, &goal, approved.as_ref(), false)
+            });
             (goal, done.map_err(io::Error::from))
         }))
     }

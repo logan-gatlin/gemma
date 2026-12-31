@@ -1,4 +1,4 @@
-import type { Angles, Canvas, End, Group, Layout, Lead, Places, Route, Terminals, Wire } from "./engine/view.js";
+import type { Angles, Canvas, End, Group, Layout, Lead, Places, Port, Route, Terminals, Wire } from "./engine/view.js";
 
 interface Options { across?: number; down?: number; most?: number; inside?: boolean }
 export interface Arrangement {
@@ -134,19 +134,42 @@ export function frame(group: Group, layouts: Layouts, wires: Wires, cap?: Canvas
   return paint({ layout, plugs: group, facts: layout.facts, wires: wires[id], inside: Object.fromEntries(inside) });
 }
 
+export function sockets(places: Places, layouts: Layouts) {
+  type Card = { box: number[]; host?: number[] };
+  const cards = new Map<string, Card & { scale: number }>(), hidden = new Map<string, Card & { at: number[]; toward?: Port["toward"] }>();
+  const key = ({ node, port }: End, input: boolean) => JSON.stringify([node, port, input]);
+  function put(id: string, x: number, y: number, scale: number, host?: number[]) {
+    const layout = layouts[id];
+    if (!layout) return;
+    const box = [x, y, layout.size[0] * scale, layout.size[1] * scale];
+    cards.set(id, { box, scale, host });
+    if (!("mounts" in layout)) return;
+    for (const { end, input, at: [a, b] } of layout.hidden ?? []) hidden.set(key(end, input), { box, host, at: [x + a * scale, y + b * scale] });
+    for (const child of layout.mounts ?? []) if (!child.hidden) put(child.id, x + child.at[0] * scale, y + child.at[1] * scale, child.scale * scale, host ?? box);
+  }
+  for (const [id, [x, y]] of Object.entries(places)) put(id, x, y, 1);
+  return (end: End, input: boolean) => {
+    const card = cards.get(end.node);
+    if (!card) return hidden.get(key(end, input));
+    const { box, scale, host } = card, port = layouts[end.node][input ? "inputs" : "outputs"].find(({ name }) => name === end.port);
+    return port && { box, host, at: port.at.map((n, i) => box[i] + n * scale), toward: port.toward };
+  };
+}
+
 export function cabled(lead: (given: Lead) => Route, cables: Wire[], places: Places, layouts: Layouts) {
-  const wires: Wires = {}, drawn = [];
+  const wires: Wires = {}, drawn = [], raised = [], socket = sockets(places, layouts);
   for (const [i, { from, to }] of cables.entries()) {
-    const spot = (end: End, side: "inputs" | "outputs") => {
-      const port = layouts[end.node]?.[side].find(({ name }) => name === end.port), [x, y] = places[end.node] ?? [];
-      return port && { at: [x + port.at[0], y + port.at[1]], toward: port.toward };
-    };
-    const ends = [spot(from, "outputs"), spot(to, "inputs")];
-    if (!ends[0] || !ends[1]) continue;
-    const box = ({ node }: End) => [...places[node], ...layouts[node].size], { coats, outlet, plug } = lead({ from: ends[0].at, to: ends[1].at, outlet: ends[0].toward, inlet: ends[1].toward, cards: [box(from), box(to)] });
+    const a = socket(from, false), b = socket(to, true);
+    if (!a || !b) continue;
+    const { coats, outlet, plug } = lead({ from: a.at, to: b.at, outlet: a.toward, inlet: b.toward, cards: [a.box, b.box] });
     ((wires[from.node] ??= {})["<" + from.port] ??= []).push(outlet);
     ((wires[to.node] ??= {})[">" + to.port] ??= []).push(plug);
-    drawn.push(el("g", { class: "cable", "data-cable": i }, coats.map(({ d, color, opacity }) => el("path", { d, fill: color, opacity }))));
+    const cable = el("g", { class: "cable", "data-cable": i }, coats.map(({ d, color, opacity }) => el("path", { d, fill: color, opacity })));
+    drawn.push(cable);
+    for (const host of new Set([a.host, b.host])) if (host) {
+      const [x, y, width, height] = host;
+      raised.push(el("svg", { x, y, width, height, viewBox: host.join(" "), overflow: "hidden" }, cable));
+    }
   }
-  return { wires, cables: drawn };
+  return { wires, cables: drawn, raised };
 }

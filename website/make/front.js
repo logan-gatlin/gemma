@@ -10,26 +10,23 @@ import { plugs } from "./plugs.js";
 const project = name => opened(at("website/make/projects", name), name, "project");
 const named = body => body.replaceAll(/(["(])prints\//g, "$1docs/prints/").replace(/<g class="cable"[^]*?<\/g>/g, all => all.replace(/ d="[^"]*"/g, path => path.replace(/\d+\.\d+/g, n => Math.round(n * 10) / 10)));
 
-async function drawn(name, files, wrong) {
+async function drawn(name, { files, graphOnly } = {}) {
   const { example, positions } = project(name), checked = await verified(example.files);
   if (checked) Object.assign(example, checked, { files: { ...example.files, ...checked.files } });
   const { shelf, files: own, signatures, nodes, groups, cables, time } = example;
-  const made = await face({ source: shelf["workspace.json"], nodes, groups, cables, files: own, signatures, time, positions });
-  const errors = [...Object.values(made.cards ?? {}).map(card => card.error), ...Object.values(made.wrong ?? {}).flatMap(ports => Object.values(ports))].filter(Boolean);
-  if (made.problem || made.faults || errors.length) {
-    wrong.push(...[made.problem, ...Object.values(made.faults ?? {}), ...errors].filter(Boolean).map(said => `The project "${name}" has no picture: ${said.message ?? said}`));
-    return { example, made: {} };
-  }
-  for (const [print, bytes] of Object.entries(made.pictures)) files.set("docs/prints/" + print, { text: Buffer.from(bytes, "base64") });
+  const made = await face({ source: shelf["workspace.json"], nodes, groups, cables, files: own, signatures, time, positions, graphOnly });
+  const fault = made.problem ?? Object.values(made.faults ?? {})[0] ?? Object.values(made.wrong ?? {}).flatMap(ports => Object.values(ports))[0];
+  if (fault) throw new Error(`The project "${name}" has no picture: ${fault.message ?? fault}`);
+  if (files) for (const [print, bytes] of Object.entries(made.pictures)) files.set("docs/prints/" + print, { text: Buffer.from(bytes, "base64") });
   return { example, made };
 }
 
-export async function page(files = new Map(), wrong = []) {
-  const [wave, live, { rings, defs, jack }] = await Promise.all([drawn("wave", files, wrong), drawn("petals", files, wrong), plugs()]), count = name => project(name).example.nodes.length;
+export async function page(files = new Map()) {
+  const [wave, live, fall, tide, { rings, defs, jack }] = await Promise.all([drawn("wave", { files }), drawn("petals", { files }), drawn("fall", { graphOnly: true }), drawn("tide"), plugs()]);
   files.set("docs/art/jack.svg", { text: jack });
   const fills = {
     icon: logo(), bud: bud(families.map(({ id }) => id)),
-    nodes: homes.size, fall: count("fall"), tide: count("tide"), latest: `${version}, ${name}`,
+    nodes: homes.size, fall: fall.example.nodes.length, tide: tide.example.nodes.length, latest: `${version}, ${name}`,
     wave: `<div class="floor" data-cables='${JSON.stringify(wave.example.cables.map(({ from, to }) => [from.node, from.port, to.node, to.port]))}'>${named(html(canvas(wave.made)))}</div>`,
     live: `<figure class="floor" id="petals">${named(html(canvas(live.made)))}</figure><script type="application/json">${JSON.stringify({ ...live.example, id: "petals" }).replaceAll("<", "\\u003c")}</script>`, defs: rings + defs,
   };

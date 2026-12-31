@@ -29,7 +29,7 @@ fall() {
   whole fall 45 3450 2363 250 37 0.522 2949 1464 1859 3 84 326
 }
 tide() {
-  whole tide 15 3260 2363 360 37 0.697 -2158 1558 1904 12 736 762
+  whole tide 15 3260 2363 360 37 0.697 -2320 1608 1904 12 736 762
 }
 chapters() { bun "$make/chapters.js" "$out"; }
 still() { magick "$1" -resize "$3" "$house/still.png"; avifenc -d 8 -q "$4" -s 4 "$house/still.png" "$out/$2.avif" > /dev/null; }
@@ -52,7 +52,7 @@ shut() { jobs -p | xargs -r kill 2> /dev/null || true; wait || true; rm -f "$hou
 whole() {
   local name=$1 rest=$2 wide=$3 high=$4 left=$5 top=$6 zoom=$7 x=$8 y=$9 seam=${10} soft=${11} free=${12} by=${13}
   for column in 0 1; do for row in 0 1 2; do
-    local tops=(600 1150 1800) sides=($((left + 960)) $((left + wide - 960)))
+    local tops=(576 1150 1800) sides=($((left + 960)) $((left + wide - 960)))
     window "$name" 3840x2400 2 "$(bun -p "JSON.stringify({ view: { zoom: $zoom, center: [$x + (${sides[column]} - 1920) / $zoom, $y + (${tops[row]} - 1200) / $zoom] } })")"
     hand "to 500 340 0" down up "to $free $by 0" "wait $rest" "to $((free + 6)) $by 0.2" "wait 3"
     import -window root -crop "$size+0+0" +repage "$house/$name-$column-$row.png"; shut

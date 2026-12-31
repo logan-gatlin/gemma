@@ -256,12 +256,16 @@ impl Page {
                 let deed = live.ui_action(&node, &name, &event).map_err(said)?;
                 Ok(json!({ "values": deed.values, "free": deed.free }))
             }
-            "card" => {
-                let (id, title): (String, String) = (read(given, 2)?, read(given, 3)?);
+            "cards" => {
                 let stage = self.stage(given)?;
-                let spec = stage.specs.get(&id).ok_or("no such node")?;
-                let display = stage.shown.get(&id).map_or("{}", |display| display.get());
-                editor::card(spec, display, &stage.parts, &title)
+                editor::cards(
+                    &stage.graph,
+                    &stage.specs,
+                    &stage.shown,
+                    &stage.parts,
+                    read(given, 2)?,
+                    read(given, 3)?,
+                )
             }
             "windows" => {
                 self.stage(given)?.presenter.windows = read(given, 2)?;

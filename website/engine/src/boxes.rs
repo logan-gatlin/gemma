@@ -15,6 +15,7 @@ use taffy::prelude::{
 };
 
 const FINE: f32 = 4.;
+const FIGURE_SPACE: &str = "\u{2007}";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Line {
@@ -46,10 +47,11 @@ impl Letters {
 
     fn wide(&self, text: &str) -> f32 {
         let (size, weight) = (self.size.unwrap_or(13.), self.weight.unwrap_or(400.));
-        let even = (self.even == Some(true))
-            .then(|| text.replace(|letter: char| letter.is_ascii_digit(), "0"));
-        let text = even.as_deref().unwrap_or(text);
-        (width(text, size, weight, self.family.unwrap_or(0)) * FINE).ceil() / FINE
+        let family = self.family.unwrap_or(0);
+        let tabular = (family == 0 && self.even == Some(true))
+            .then(|| text.replace(|c| matches!(c, '0'..='9' | '-' | '+' | '−'), FIGURE_SPACE));
+        let text = tabular.as_deref().unwrap_or(text);
+        (width(text, size, weight, family) * FINE).ceil() / FINE
     }
 
     fn high(&self) -> f32 {
@@ -302,6 +304,18 @@ impl Boxes<'_> {
     fn part(&mut self, part: &Primitive, letters: &Letters, path: &str, slot: Slot) -> Told {
         let letters = part.style.letters.over(letters);
         let mut place = part.style.place.clone();
+        if let Some(mount) = &part.mount
+            && let Some(bay) = self.asked.bays.iter().find(|bay| bay.mount == *mount)
+        {
+            place.flex_grow = 0.;
+            place.flex_shrink = 0.;
+            if place.size.width.is_auto() {
+                place.size.width = Dimension::from_length(f32::from(bay.room.size.width));
+            }
+            if place.size.height.is_auto() {
+                place.size.height = Dimension::from_length(f32::from(bay.room.size.height));
+            }
+        }
         if part.is_shaped() {
             place.position = Position::Absolute;
         }

@@ -2,10 +2,9 @@ use super::surface::Surface;
 use super::widget::{Card, Language, LongText, Paper, single_line};
 use super::*;
 
-#[cfg(not(target_family = "wasm"))]
 mod bays;
-#[cfg(not(target_family = "wasm"))]
 pub(super) use bays::Bay;
+pub use bays::{Mount, MountMode};
 mod legends;
 mod plate;
 #[cfg(test)]
@@ -47,9 +46,7 @@ pub(super) enum Type {
 
 #[derive(Clone)]
 pub(super) struct CardLayout {
-    #[cfg(not(target_family = "wasm"))]
     pub bays: Vec<Bay>,
-    #[cfg(not(target_family = "wasm"))]
     pub hidden_ports: Vec<(Socket, Berth)>,
     pub bounds: Bounds<Pixels>,
     pub header: Bounds<Pixels>,
@@ -174,9 +171,7 @@ impl CardLayout {
             .each_ref()
             .map(|side| side.iter().map(|name| (name.clone(), 1.)).collect());
         let mut card = Self {
-            #[cfg(not(target_family = "wasm"))]
             bays: Bay::of(shown, spec, width),
-            #[cfg(not(target_family = "wasm"))]
             hidden_ports: vec![],
             bounds: Bounds::default(),
             header: Bounds::default(),

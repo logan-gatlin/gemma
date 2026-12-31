@@ -9,6 +9,7 @@
 .world .cables { position: absolute; left: 0; top: 0; overflow: visible; }
 .world .cables.close { display: none; }
 .world .cables .cable { pointer-events: auto; }
+.world .raised { z-index: 1; pointer-events: none; }
 .world .front { z-index: 5; pointer-events: none; }
 .world .cable.on { filter: brightness(1.7) drop-shadow(0 0 3px #ffc52e); }
 .world .spot { position: absolute; left: var(--x); top: var(--y); }

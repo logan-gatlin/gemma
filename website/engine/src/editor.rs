@@ -1,15 +1,21 @@
 use gemma::{Graph, Interface, Interfaces, Role, Routes, ui_metrics::PORT_RADIUS};
 use gpui::{Bounds, Pixels, Point, point, px, size};
 use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 #[path = "boxes.rs"]
 mod boxes;
 #[path = "../../../src/editor/cable/plug.rs"]
 mod cable;
+#[path = "../../../src/editor/view/clips.rs"]
+mod clips;
 #[path = "../../../src/editor/view/colors.rs"]
 mod colors;
+#[path = "instruments.rs"]
+mod instruments;
 #[path = "../../../src/editor/layout/mod.rs"]
 mod layout;
 #[path = "../../../src/editor/motion/ease.rs"]
@@ -20,6 +26,8 @@ mod path;
 mod ports;
 #[path = "../../../src/editor/pull.rs"]
 mod pull;
+#[path = "../../../src/editor/slots/jaws.rs"]
+mod slots;
 #[path = "surface.rs"]
 mod surface;
 #[path = "../../../src/editor/view/tone.rs"]
@@ -27,6 +35,7 @@ mod tone;
 #[path = "../../../src/editor/widget.rs"]
 mod widget;
 
+use instruments::{Pen, rgb, rgba, scaled};
 use layout::{Asked, CardLayout, Pushes, Type};
 use path::{Lane, Look, WirePath};
 use ports::*;
@@ -36,6 +45,13 @@ use tone::{CHOOSE, DEAD, tone};
 use widget::Card;
 
 type Pos = Point<Pixels>;
+type Layouts = HashMap<String, CardLayout>;
+
+#[derive(Clone)]
+struct Socket {
+    endpoint: gemma::Endpoint,
+    input: bool,
+}
 
 const ARROW: &str = include_str!("../../../assets/icons/expanded.svg");
 const GROUP: &str = include_str!("../../../assets/icons/group.svg");
@@ -79,7 +95,7 @@ fn sides(tell: &dyn Fn(bool) -> f32) -> [f32; 2] {
 
 pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
     let hex = |color: u32| format!("#{color:06x}");
-    let sign = |(id, spec): (&String, &std::sync::Arc<Interface>)| {
+    let sign = |(id, spec): (&String, &Arc<Interface>)| {
         let (wave, sends) = spec.wave()?;
         let Some(name) = spec
             .config
@@ -123,21 +139,77 @@ struct Shown {
     card: Option<Card>,
 }
 
-pub fn card(spec: &Interface, display: &str, parts: &Parts, title: &str) -> Result<Value, String> {
-    let Shown { card } = surface::read(display, parts)?;
-    let title = spec.title(title);
-    let layout = CardLayout::measured(spec, card.as_ref(), title, &advance);
-    Ok(match card {
-        Some(card) => plate(spec, title, layout, &card.root, card.face.as_deref()),
-        None => laid(spec, title, &layout),
-    })
+pub fn cards(
+    graph: &Graph,
+    specs: &Interfaces,
+    shown: &BTreeMap<String, Arc<RawValue>>,
+    parts: &Parts,
+    ids: Vec<String>,
+    titles: HashMap<String, String>,
+) -> Result<Value, String> {
+    let parents: HashMap<_, _> = graph
+        .nodes
+        .iter()
+        .flat_map(|node| {
+            node.children()
+                .map(|child| (child.to_owned(), node.id.clone()))
+        })
+        .collect();
+    let chain = |id: &String| std::iter::successors(parents.get(id), |host| parents.get(*host));
+    let mut ids = ids;
+    if !parents.is_empty() {
+        let mut affected: HashSet<_> = ids.iter().cloned().collect();
+        for id in &ids {
+            affected.extend(chain(id).cloned());
+        }
+        for id in parents.keys() {
+            if chain(id).any(|host| affected.contains(host)) {
+                affected.insert(id.clone());
+            }
+        }
+        ids = affected.into_iter().collect();
+        ids.sort_by_key(|id| std::cmp::Reverse(chain(id).count()));
+    }
+    let mut layouts = Layouts::new();
+    let mut result = json!({});
+    for id in ids {
+        let spec = specs.get(&id).ok_or("no such node")?;
+        let group = graph.group(&id);
+        let name = group
+            .map(|g| &g.name)
+            .or_else(|| titles.get(&id))
+            .unwrap_or(&id);
+        let title = spec.title(name);
+        let display = shown.get(&id).map_or("{}", |display| display.get());
+        let Shown { card } = surface::read(display, parts)?;
+        let mut layout = CardLayout::measured(spec, card.as_ref(), title, &advance);
+        layout.size_bays(&layouts, None);
+        layout.resolve_nested(spec, &advance, |asked| boxes::measure(&asked));
+        layout.extend_rails(graph, &parents);
+        let mut told = match card {
+            Some(card) => plate(spec, title, &layout, &card.root, card.face.as_deref()),
+            None => laid(spec, title, &layout),
+        };
+        if group.is_some() {
+            told["facts"] = json!({"icon": GROUP, "accent": gemma::ui_metrics::IVORY});
+        }
+        if !layout.bays.is_empty() {
+            instruments::mounted(&mut told, &id, &layout, &layouts, graph, specs);
+        }
+        if parents.contains_key(&id) {
+            layouts.insert(id.clone(), layout);
+        }
+        result[id] = told;
+    }
+    Ok(result)
 }
 
-fn boxed(root: &Primitive, room: gpui::Size<Pixels>, path: &str, pushes: &Pushes) -> Value {
+fn boxed(root: &Primitive, room: gpui::Size<Pixels>, path: &str, layout: &CardLayout) -> Value {
     let asked = Asked {
+        bays: &layout.bays,
         root,
         face: None,
-        pushes,
+        pushes: &layout.pushes,
         title: ("", px(0.)),
         words: &|_| vec![],
     };
@@ -147,11 +219,10 @@ fn boxed(root: &Primitive, room: gpui::Size<Pixels>, path: &str, pushes: &Pushes
 fn plate(
     spec: &Interface,
     title: &str,
-    mut layout: CardLayout,
+    layout: &CardLayout,
     root: &Primitive,
     face: Option<&Primitive>,
 ) -> Value {
-    layout.resolve_nested(spec, &advance, |asked| boxes::measure(&asked));
     if layout.empty {
         let mut card = laid(spec, title, &layout);
         card["error"] = json!("The card needs a width and a height.");
@@ -159,6 +230,7 @@ fn plate(
     }
     let short = layout.short_title.as_deref().unwrap_or(title);
     let whole = Asked {
+        bays: &layout.bays,
         root,
         face: None,
         pushes: &Pushes::default(),
@@ -172,7 +244,7 @@ fn plate(
     if let Some(face) = face {
         face.parts("~", &mut |part, path| {
             let bounds = layout.pieces[pieces.len()];
-            let made = boxed(part, bounds.size, path, &layout.pushes);
+            let made = boxed(part, bounds.size, path, layout);
             pieces.push(json!({ "path": path, "at": told(bounds), "made": made }));
         });
     }

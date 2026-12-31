@@ -47,6 +47,15 @@ export class Desk {
   }
 
   get ids() { return this.nodes.map(({ id }) => id); }
+  get surface() {
+    const parents = new Map<string, string>();
+    for (const [host, layout] of Object.entries(this.layouts)) for (const { id } of layout.mounts ?? []) parents.set(id, host);
+    if (!parents.size) return { ids: this.ids, groups: this.groups, cables: this.cables };
+    const owner = (id: string): string => parents.has(id) ? owner(parents.get(id)!) : id;
+    const visible = (id: string): boolean => !parents.has(id) && !this.groups.some(group => group.members.includes(id) && !visible(group.id));
+    const cables = this.cables.map(({ from, to }) => ({ from: { ...from, node: owner(from.node) }, to: { ...to, node: owner(to.node) } }));
+    return { ids: this.ids.filter(visible), groups: this.groups.filter(group => visible(group.id)), cables };
+  }
   get titles() { return Object.fromEntries(this.nodes.map(({ id, kind, title }) => [id, title ?? this.facts?.[kind]?.name ?? id])); }
   node(id: string) { return this.nodes.find(node => node.id === id)!; }
 
@@ -83,6 +92,10 @@ export class Desk {
   }
 
   taken({ interfaces, wrong, signs }: Ports) {
+    for (const [id, spec] of Object.entries(interfaces)) for (const [field, slot] of Object.entries(spec.slots ?? {})) {
+      const fault = Object.values(slot.errors)[0];
+      if (fault) (wrong[id] ??= {})[field] = fault;
+    }
     Object.assign(this, { interfaces, wrong, signs });
   }
 

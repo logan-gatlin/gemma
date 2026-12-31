@@ -366,8 +366,9 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
   function laid(stage: number, ids: string[], titles: Files) {
     const fresh: Record<string, Layout> = {};
-    for (const id of ids) {
-      const layout = ask("card", stage, id, titles[id] ?? id), key = stage + ":" + id, text = JSON.stringify(layout);
+    if (!ids.length) return fresh;
+    for (const [id, layout] of Object.entries(ask("cards", stage, ids, titles))) {
+      const key = stage + ":" + id, text = JSON.stringify(layout);
       if (layouts.get(key) !== text) {
         layouts.set(key, text);
         fresh[id] = layout;
@@ -411,7 +412,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     reset: (...args) => ask("reset", ...args),
     fit: (...args) => ask("fit", ...args),
     word: (...args) => ask("word", ...args),
-    card: (...args) => ask("card", ...args),
     lead: (...args) => ask("lead", ...args),
     fittings: () => ask("fittings"),
     terminals: (...args) => ask("terminals", ...args),

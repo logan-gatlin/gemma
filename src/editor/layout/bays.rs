@@ -1,6 +1,22 @@
 use super::*;
-use crate::editor::surface::{Mount, MountMode};
 use gpui::Size;
+use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum MountMode {
+    Slot,
+    Box,
+    Grip,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Mount {
+    pub field: String,
+    pub child: Option<String>,
+    pub mode: MountMode,
+}
 
 #[derive(Clone, PartialEq)]
 pub(in crate::editor) struct Bay {
@@ -40,7 +56,8 @@ impl Bay {
             if let Some(slot) = slot {
                 for (lane, ports) in lanes.iter_mut().zip([&slot.offers, &slot.wants]) {
                     for name in ports.keys() {
-                        *lane = (*lane).max(width(&words::capital(name), Type::Port) + px(24.));
+                        *lane =
+                            (*lane).max(width(&gemma::words::capital(name), Type::Port) + px(24.));
                     }
                     minimum =
                         minimum.max(px(75. + PORT_STEP * ports.len().saturating_sub(1) as f32));
@@ -113,7 +130,11 @@ impl Bay {
 }
 
 impl CardLayout {
-    pub(in crate::editor) fn extend_rails(&mut self, snapshot: &worker::Snapshot) {
+    pub(in crate::editor) fn extend_rails(
+        &mut self,
+        graph: &gemma::Graph,
+        parents: &HashMap<String, String>,
+    ) {
         let children: Vec<_> = self
             .bays
             .iter()
@@ -135,13 +156,10 @@ impl CardLayout {
             } else {
                 self.bounds.size.width - px(PORT_INSET)
             };
-            for wire in &snapshot.graph.connections {
+            for wire in &graph.connections {
                 let endpoint = if input { &wire.to } else { &wire.from };
-                if !children.contains(&endpoint.node.as_str())
-                    && !snapshot
-                        .ancestors(&endpoint.node)
-                        .any(|parent| children.contains(&parent))
-                {
+                let mut chain = std::iter::successors(Some(&endpoint.node), |id| parents.get(*id));
+                if !chain.any(|id| children.contains(&id.as_str())) {
                     continue;
                 }
                 if self

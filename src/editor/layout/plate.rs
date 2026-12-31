@@ -74,19 +74,8 @@ impl Primitive {
         }
     }
 
-    fn has_mount(&self) -> bool {
-        #[cfg(not(target_family = "wasm"))]
-        {
-            self.mount.is_some()
-        }
-        #[cfg(target_family = "wasm")]
-        {
-            false
-        }
-    }
-
     pub fn has_positions(&self) -> bool {
-        self.has_mount()
+        self.mount.is_some()
             || !self.anchors.is_empty()
             || self.port.is_some()
             || self.opens().is_some()
@@ -115,7 +104,7 @@ impl Primitive {
     }
 
     pub(in crate::editor) fn needs_bounds(&self, slot: Slot) -> bool {
-        self.has_mount()
+        self.mount.is_some()
             || slot == Slot::Held
             || !self.anchors.is_empty()
             || self.port.is_some()
@@ -183,7 +172,6 @@ pub(in crate::editor) struct Found {
 pub(in crate::editor) type Pushes = HashMap<String, f32>;
 
 pub(in crate::editor) struct Asked<'a> {
-    #[cfg(not(target_family = "wasm"))]
     pub bays: &'a [Bay],
     pub root: &'a Primitive,
     pub face: Option<&'a Primitive>,
@@ -306,7 +294,6 @@ impl CardLayout {
         };
         let mut ask = |pushes: &Pushes| {
             measure(Asked {
-                #[cfg(not(target_family = "wasm"))]
                 bays: &self.bays,
                 root,
                 face,
@@ -366,7 +353,6 @@ impl CardLayout {
         }
         let mut ringed = |part: &Primitive, path: &str| {
             part.walk(path, &mut |part, path| {
-                #[cfg(not(target_family = "wasm"))]
                 if let Some(mount) = &part.mount
                     && let Some(rect) = found.rects.get(path)
                     && let Some(bay) = self.bays.iter_mut().find(|b| b.mount == *mount)

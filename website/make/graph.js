@@ -15,10 +15,11 @@ export function opened(folder, path, role) {
   return { files, positions, example: { role, path, title: path.split("/").at(-1), time: 1.5, ...graph, files: running(files), shelf: files } };
 }
 
-export function canvas({ size = [0, 0], narrow, cards = {}, frames = [], cables = "", close = "" }) {
+export function canvas({ size = [0, 0], narrow, cards = {}, frames = [], far, close }) {
   const rope = (name, [wide, high], drawn) => raw(`<svg class="cables ${name}" width="${wide}" height="${high}" aria-hidden="true">${drawn}</svg>`);
   return narrow && el("div", { class: "canvas", style: placed(["wide", "high", "first", "tall", "next"], [...size, narrow.first, narrow.size[1], narrow.columns?.length > 1 ? NARROW.next : 0]) }, el("div", { class: "world" },
     frames.map(({ id, places, sizes, html }) => el("div", { class: "spot frame", "data-id": id, style: placed([..."xyabwhce"], [...places, ...sizes].flat()) }, raw(html))),
-    rope("far", size, cables), rope("close", narrow.size, close),
+    rope("far", size, far.behind), rope("close", narrow.size, close.behind),
+    rope("far raised", size, far.raised), rope("close raised", narrow.size, close.raised),
     Object.entries(cards).map(([id, { place, close, html }]) => el("div", { class: "spot", "data-id": id, style: placed([..."xyab"], [...place, ...close]) }, raw(html)))));
 }

@@ -1,8 +1,7 @@
 import { prepare } from "../website/make/build.js";
 import { docs } from "../website/make/docs.js";
 import { drawing } from "../website/make/faces.js";
-import { example, languageOf, sourceOf, staged } from "../website/make/examples.js";
-import { ask } from "../website/make/kit.js";
+import { checkExample } from "../website/make/examples.js";
 import { source } from "../website/make/kinds.js";
 import { contents, pages as gathered } from "./pages.js";
 
@@ -23,19 +22,9 @@ for (const page of pages.values()) {
     if (!told && !to) fault(page, line, `${said} has no sentence`);
   }
   for (const block of page.fences) {
-    const { line } = block, language = languageOf(block);
-    const code = sourceOf(block);
     try {
-      if (language === "json") {
-        const value = JSON.parse(code);
-        if (page.slug === "shots_and_demos") ask("shots", code);
-        else if (value.nodes) ask("sheet", code, value.main ? "setup" : "project");
-        checked++;
-      }
-      if (!["js", "ts", "wgsl"].includes(language)) continue;
-      await example(block, staged(block) ? {} : { at: 0.04 }, true);
-      checked++;
-    } catch (error) { fault(page, line, error.message); }
+      if (await checkExample(block, page.slug)) checked++;
+    } catch (error) { fault(page, block.line, error.message); }
   }
 }
 for (const said of faults) console.log(said);

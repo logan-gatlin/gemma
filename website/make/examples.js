@@ -1,4 +1,5 @@
 import { face } from "./faces.js";
+import { ask } from "./kit.js";
 import { signatureOf } from "./engine.js";
 import { verified } from "./verify.js";
 import { at, text } from "./kinds.js";
@@ -35,6 +36,18 @@ const shaders = { draw: "@gemma/graphics#shader", place: "@gemma/scene#deform", 
 export const sourceOf = block => (block.rows?.map(row => row.code) ?? block.body).join("\n");
 export const languageOf = block => block.kind === "plan" ? block.path : block.kind;
 
+export async function checkExample(block, slug) {
+  const language = languageOf(block);
+  if (language === "json") {
+    const code = sourceOf(block), value = JSON.parse(code);
+    if (slug === "shots_and_demos") ask("shots", code);
+    else if (value.nodes) ask("sheet", code, value.main ? "setup" : "project");
+  } else if (["js", "ts", "wgsl"].includes(language)) {
+    await example(block, staged(block) ? {} : { at: 0.04 }, true);
+  } else return false;
+  return true;
+}
+
 export async function example(block, state = {}, check = false) {
   const { args = {}, values = {}, inputs = {}, at = 0 } = state, source = sourceOf(block), shader = languageOf(block) === "wgsl";
   const output = state.output ?? (shader && block.drawn ? "image" : undefined), files = {}, signatures = {};
@@ -64,7 +77,7 @@ export async function example(block, state = {}, check = false) {
   if (spec) for (const [key, names, known] of [["argument", Object.keys(args), spec.config], ["value", Object.keys(values), spec.config], ["input", Object.keys(inputs), spec.inputs], ["output", output && !extra ? [output] : [], spec.outputs]]) {
     for (const name of names) if (!Object.hasOwn(known, name) || key !== "output" && (spec.stray?.includes(name) || spec.unused?.includes(name))) throw new Error(`No ${key} called “${name}”`);
   }
-  const issue = problem ?? Object.values(faults)[0] ?? card?.error ?? Object.values(wrong).flatMap(ports => Object.values(ports))[0];
+  const issue = problem ?? Object.values(faults)[0] ?? Object.values(wrong).flatMap(ports => Object.values(ports))[0];
   if (issue || !card) throw new Error(issue?.message ?? issue ?? "No face");
   if (shader && output && !Object.keys(pictures).length) throw new Error("No picture at output " + output);
   return { ...card, pictures };

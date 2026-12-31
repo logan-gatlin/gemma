@@ -17,11 +17,13 @@ export interface Terminals { size: number[]; inputs: Port[]; outputs: Port[] }
 export interface Layout extends Terminals {
   title: string; whole: string; inner: Pair; rails: Pair; hubs: Pair; window?: Area; facts?: CardInfo; error?: string;
   legends: { input: boolean; index: number; lines: string[]; at: Area }[];
+  lining?: Canvas; clips?: Canvas; mounts?: { id: string; at: Area; scale: number; hidden: boolean }[];
+  hidden?: { end: End; at: Pair; input: boolean }[];
   root?: Box; pieces: { path: string; at: Area; made: Box }[];
 }
 export type Rect = { op: "rect"; x: number; y: number; width: number; height: number } & NonNullable<Parameters<Pen["rect"]>[4]>;
 export type Path = { op: "path"; d: string } & NonNullable<Parameters<Pen["path"]>[1]>;
-export type Label = { op: "text"; x: number; y: number; text: string | number; code?: boolean } & NonNullable<Parameters<Pen["text"]>[3]>;
+export type Label = { op: "text"; x: number; y: number; text: string | number; code?: boolean; weight?: number } & NonNullable<Parameters<Pen["text"]>[3]>;
 export type Ref<T> = T | number;
 export type Canvas = Omit<NonNullable<Body["canvas"]>, "commands"> & { commands: Ref<Rect | Path | Label>[]; clip?: number[] };
 export interface Shade { color: string; offset: { x: number; y: number }; blur_radius: number; spread_radius?: number; inset?: boolean }

@@ -5,7 +5,7 @@ import { aim, contents, keyOf, pages } from "../../docs/pages.js";
 import { el, html } from "../site/docs/card.js";
 import { pieces } from "../site/docs/code.js";
 import { namesOf } from "../site/docs/rank.js";
-import { example, staged } from "./examples.js";
+import { checkExample, example, staged } from "./examples.js";
 import { source, text } from "./kinds.js";
 
 const raw = text => ({ raw: text }), PLAIN = new Set(["any", "boolean", "color", "id", "look", "name", "number", "pass", "path", "picture", "play", "sound", "string", "view"]);
@@ -19,7 +19,9 @@ class Topic {
 
   place(line) { return `docs/${basename(this.file)}, line ${line}`; }
   wrong(line, said) {
-    this.troubles.push(`${this.place(line)}: ${said}`);
+    const issue = `${this.place(line)}: ${said}`;
+    if (this.docs.strict) throw new Error(issue);
+    this.troubles.push(issue);
     return el("p", { class: "wrong", role: "note" }, el("strong", null, this.place(line)), " ", said);
   }
 
@@ -185,11 +187,16 @@ class Topic {
   }
 }
 
-export async function docs(files, { made = () => {} } = {}) {
+export async function docs(files, { made = () => {}, strict = false } = {}) {
   const from = source();
   if (!existsSync(join(from, "index.md"))) return [];
-  const all = { files, pages: new Map(), names: Object.create(null) };
+  const all = { files, strict, pages: new Map(), names: Object.create(null) };
   for (const [slug, page] of pages(from)) all.pages.set(slug, new Topic(all, page));
+  if (strict) for (const page of all.pages.values()) for (const block of page.fences) {
+    if (block.drawn || staged(block)) continue;
+    try { await checkExample(block, page.slug); }
+    catch (error) { page.wrong(block.line, error.message); }
+  }
   all.front = all.pages.get("index");
   all.groups = contents(all.front);
   all.project = new Set(all.groups.find(({ id }) => id === "project")?.pages.map(({ slug }) => slug));

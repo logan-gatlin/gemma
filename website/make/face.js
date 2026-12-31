@@ -4,7 +4,7 @@ import { freemem, totalmem } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { parentPort } from "node:worker_threads";
-import { html, painter } from "../site/docs/card.js";
+import { drawingOf, html } from "../site/docs/card.js";
 import { Desk } from "../site/docs/engine/desk.js";
 import { arranged, cabled, frame, nested, stacked } from "../site/docs/floor.js";
 import { host } from "../site/docs/engine/host.js";
@@ -40,15 +40,16 @@ async function draws() {
 }
 
 const call = async (name, ...given) => calls[name](...given);
-async function draw({ source, nodes, cables = [], files, signatures, time = 0, positions, groups = [] }) {
+async function draw({ source, nodes, cables = [], files, signatures, time = 0, positions, groups = [], graphOnly }) {
   const desk = new Desk(call, { source, nodes, cables, files, signatures, groups });
   try {
     if (!await desk.open()) return { faults: desk.faults };
-    return await render(desk, nodes, cables, groups, positions, time);
+    if (Object.keys(desk.wrong).length || graphOnly) return { wrong: desk.wrong };
+    return await render(desk, nodes, cables, positions, time);
   } finally { await desk.close(); }
 }
 
-async function render(desk, nodes, cables, groups, positions, time) {
+async function render(desk, nodes, cables, positions, time) {
   const end = performance.now() + PATIENCE, making = () => desk.late || desk.went.pending || Object.values(desk.displays).some(display => display.busy);
   const play = async limit => {
     await desk.play(limit);
@@ -57,38 +58,40 @@ async function render(desk, nodes, cables, groups, positions, time) {
       await desk.play();
     }
   };
-  const faultOf = id => desk.errors[id] ?? desk.displays[id]?.error ?? desk.displays[id]?.media_error;
+  const faultOf = id => desk.errors[id] ?? desk.displays[id]?.error ?? desk.displays[id]?.media_error ?? desk.displays[id]?.code_error?.message;
   desk.time = time;
   await play(1000);
-  const blank = () => nodes.map(({ id }) => id).filter(id => !desk.layouts[id] && !faultOf(id));
-  for (let i = 0; i < 400 && !making() && (blank().length || desk.went.running && (i < 60 || nodes.some(({ id }) => faultOf(id)))); i++) {
+  const blank = () => desk.ids.filter(id => !desk.layouts[id] && !faultOf(id));
+  for (let i = 0; i < 400 && !making() && (blank().length || desk.went.running && (i < 60 || desk.ids.some(faultOf))); i++) {
     await Bun.sleep(25);
     desk.time += 1 / 60;
     await play();
   }
-  if (making()) return { problem: [`No finished picture after ${PATIENCE / 60_000} minutes`, ...new Set(nodes.map(({ id }) => faultOf(id)).filter(Boolean))].join(": ") };
-  if (blank().length) {
-    const problem = `No face after ten seconds: ${blank().join(", ")}`;
-    return { problem };
+  for (const { id } of nodes) {
+    const fault = faultOf(id);
+    if (fault) return { problem: `${id}: ${fault.message ?? fault}` };
   }
+  if (making()) return { problem: `No finished picture after ${PATIENCE / 60_000} minutes` };
+  if (blank().length) return { problem: `No face after ten seconds: ${blank().join(", ")}` };
   cap ??= calls.cap();
   const pictures = {}, stills = print => {
     const name = `${createHash("sha256").update(print.bytes).digest("hex").slice(0, 16)}.png`;
     pictures[name] ??= png(print).toString("base64");
     return "prints/" + name;
   };
-  const ids = nodes.map(({ id }) => id).filter(id => desk.layouts[id]), several = ids.length > 1, sizes = Object.fromEntries(ids.map(id => [id, desk.layouts[id].size]));
+  const { ids, groups, cables: links } = desk.surface, several = ids.length > 1, sizes = Object.fromEntries(ids.map(id => [id, desk.layouts[id].size]));
   const terminals = (group, window) => calls.terminals(desk.interfaces[group.id], group.name, window);
-  const { places, size, layouts = {} } = groups.length ? nested(arranged, ids, cables, sizes, groups, terminals) : positions && ids.every(id => positions[id]) ? spread(Object.fromEntries(ids.map(id => [id, positions[id]])), sizes) : several ? arranged(ids, cables, sizes) : { places: { [ids[0]]: [0, 0] }, size: desk.layouts[ids[0]]?.size };
-  const narrow = several ? nested(stacked, ids, cables, sizes, groups, terminals) : { places, size, first: size?.[0] }, [{ wires, cables: drawn }, { cables: close }] = [{ places, layouts }, narrow].map(({ places, layouts }) => cabled(lead, cables, places, { ...desk.layouts, ...layouts })), cards = {};
+  const { places, size, layouts = {} } = groups.length ? nested(arranged, ids, links, sizes, groups, terminals) : positions && ids.every(id => positions[id]) ? spread(Object.fromEntries(ids.map(id => [id, positions[id]])), sizes) : several ? arranged(ids, links, sizes) : { places: { [ids[0]]: [0, 0] }, size: desk.layouts[ids[0]]?.size };
+  const narrow = several ? nested(stacked, ids, links, sizes, groups, terminals) : { places, size, first: size?.[0] }, cards = {};
+  const [far, close] = [{ places, layouts }, narrow].map(({ places, layouts }) => cabled(lead, cables, places, { ...desk.layouts, ...layouts }));
+  const { wires } = far, paths = ({ cables, raised }) => ({ behind: cables.map(html).join(""), raised: raised.map(html).join("") });
   const frames = groups.map(group => ({ id: group.id, places: [places, narrow.places].map(at => at[group.id]), sizes: [layouts, narrow.layouts].map(at => at[group.id].size), html: html(frame(group, layouts, wires, cap)) }));
+  const draw = drawingOf(desk, { measure, cap, stills }, wires);
   for (const id of ids) {
-    const node = desk.node(id), { kind, args, config, given } = node, display = desk.displays[id], layout = desk.layouts[id], error = faultOf(id);
-    const plugged = { ...Object.fromEntries(Object.keys(given).map(port => [">" + port, [0]])), ...wires[id] };
-    const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stills });
-    cards[id] = { size: layout.size, place: places[id], close: narrow.places[id], title: layout.whole, error, html: html(paint({ id, plugs: node, layout, display, facts: desk.facts[kind], wires: plugged, fault: error, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...config, ...args } } })) };
+    const layout = desk.layouts[id];
+    cards[id] = { size: layout.size, place: places[id], close: narrow.places[id], title: layout.whole, html: html(draw(id)) };
   }
-  const told = { cards, frames, layouts, pictures, size, narrow, cables: drawn.map(html).join(""), close: close.map(html).join(""), facts: Object.fromEntries(Object.entries(desk.facts).map(([kind, { name, description }]) => [kind, { name, description }])), wrong: desk.wrong, interfaces: desk.interfaces };
+  const told = { cards, frames, layouts, pictures, size, narrow, far: paths(far), close: paths(close), facts: Object.fromEntries(Object.entries(desk.facts).map(([kind, { name, description }]) => [kind, { name, description }])), wrong: desk.wrong, interfaces: desk.interfaces };
   return told;
 }
 

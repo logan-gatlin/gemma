@@ -881,7 +881,7 @@ impl Editor {
             layout.size_bays(&self.layouts, opening);
             let before = layout.bounds;
             if settle(display, &mut layout, &snapshot.interfaces[id]) {
-                layout.extend_rails(snapshot);
+                layout.extend_rails(&snapshot.graph, &snapshot.parents);
                 if still {
                     self.glides.leave(id, None, &layout);
                 }

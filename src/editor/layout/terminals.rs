@@ -132,9 +132,7 @@ impl CardLayout {
             text_fields: vec![],
             legends,
             doors: vec![],
-            #[cfg(not(target_family = "wasm"))]
             bays: vec![],
-            #[cfg(not(target_family = "wasm"))]
             hidden_ports: vec![],
             opening: px(0.),
             pending: None,

@@ -79,10 +79,10 @@ export async function build({ tell = () => {}, whole = true, packed = false } = 
     missing = gallery(files);
     for (const path of files.keys()) save(path);
     const saved = new Set(files.keys());
-    files.set("index.html", { text: await page(files, wrong) });
+    files.set("index.html", { text: await page(files) });
     for (const path of files.keys()) if (!saved.has(path)) save(path);
   }
-  const laid = new Set(files.keys()), troubles = await docs(files, { made: save });
+  const laid = new Set(files.keys()), troubles = await docs(files, { made: save, strict: import.meta.main });
   for (const path of files.keys()) if (!laid.has(path)) save(path);
   if (whole) {
     const ids = new Set();
@@ -112,5 +112,5 @@ if (import.meta.main) {
   const finished = process.argv[2] === "whole", { wrong, files, pages } = await build({ packed: finished });
   wrong.push(...scanned(files, pages));
   for (const trouble of wrong) console.log(trouble);
-  process.exit(finished && wrong.length ? 1 : 0);
+  process.exit(wrong.length ? 1 : 0);
 }

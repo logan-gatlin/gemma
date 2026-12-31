@@ -39,8 +39,10 @@ function open(name: string, canvas: HTMLCanvasElement, given: Scene) {
 function wired(host: HTMLElement) {
   const floor = host.querySelector<HTMLElement>(".floor")!, world = host.querySelector<HTMLElement>(".world")!, spots = new Map([...world.querySelectorAll<HTMLElement>(".spot")].map(spot => [spot.dataset.id!, spot])), cables: string[][] = JSON.parse(floor.dataset.cables!);
   const place = (spot: HTMLElement) => { const { style } = spot, { offsetWidth, offsetHeight } = spot.querySelector<HTMLElement>(":scope > *")!, [x, y] = ["--x", "--y"].map(name => parseFloat(style.getPropertyValue(name))); return [x, y, x + offsetWidth, y + offsetHeight]; };
-  const ends = cables.map(([from, out, to, into]) => [[from, "output", out], [to, "input", into]].map(([id, side, port]) => spots.get(id)!.querySelector(`.jack[data-side="${side}"][data-port="${port}"] .plug`)));
-  const ropes = cables.map((_, i) => world.querySelector(`.cables.far [data-cable="${i}"]`));
+  const nodes = new Map([...world.querySelectorAll<HTMLElement>(".node[data-node]")].map(node => [node.dataset.node!, node]));
+  const owner = (id: string) => nodes.get(id)!.closest<HTMLElement>(".spot")!.dataset.id!;
+  const ends = cables.map(([from, out, to, into]) => [[from, "output", out], [to, "input", into]].map(([id, side, port]) => nodes.get(id)!.querySelector(`:scope > .jack[data-side="${side}"][data-port="${port}"] .plug`)));
+  const ropes = world.querySelectorAll<SVGGElement>(".cables [data-cable]");
   let shown: string | null = null, seen: string[] | null = null;
   floor.querySelector(".canvas")!.classList.add("entire");
   function look() {
@@ -54,15 +56,15 @@ function wired(host: HTMLElement) {
     if (key === shown) return;
     shown = key; seen = view;
     for (const [id, spot] of spots) spot.classList.toggle("out", !there.includes(id));
-    const live = cables.map(([from, , to]) => there.includes(from) && there.includes(to)), plugged = new Set(ends.flatMap((pair, i) => live[i] ? pair : []));
-    for (const [i, rope] of ropes.entries()) rope?.classList.toggle("out", !live[i]);
+    const live = cables.map(([from, , to]) => there.includes(owner(from)) && there.includes(owner(to))), plugged = new Set(ends.flatMap((pair, i) => live[i] ? pair : []));
+    for (const rope of ropes) rope.classList.toggle("out", !live[Number(rope.dataset.cable)]);
     for (const plug of ends.flat()) plug?.classList.toggle("out", !plugged.has(plug));
     look();
   };
 }
 function wave() {
   const at = read([...document.querySelectorAll<HTMLElement>(".walk .step")], () => 0.62), show = wired($(".wiring"));
-  const all = ["distribute", "falloff", "pose", "mesh", "instance", "oscillator", "interpolate"], views = ([[all, all], [1, ["distribute"]], [2, ["falloff"]], [3, ["pose"]], [5, ["mesh", "instance"]], [7, ["oscillator", "interpolate"]], [7, all]] satisfies [string[] | number, string[]][]).map(([there, view]): [string[], string[]] => [Array.isArray(there) ? there : all.slice(0, there), view]);
+  const all = ["distribute", "map", "pose", "mesh", "instance", "oscillator", "interpolate"], views = ([[all, all], [1, ["distribute"]], [2, ["map"]], [3, ["pose"]], [5, ["mesh", "instance"]], [7, ["oscillator", "interpolate"]], [7, all]] satisfies [string[] | number, string[]][]).map(([there, view]): [string[], string[]] => [Array.isArray(there) ? there : all.slice(0, there), view]);
   open("wave", $("#wave"), { goal: () => max(0, at()), show: () => show(...views[max(0, min(views.length - 1, Math.floor(at() + 0.4)))]) });
 }
 

@@ -52,13 +52,13 @@
       "inputs": {
         "color": "color-14.color",
         "items": "distribute-10.places",
-        "strength": "falloff-11.weight"
+        "strength": "map-22.list"
       },
       "values": { "move": [0, 40, 0], "scale": [1, 5.6, 1] }
     },
     "distribute-10": {
       "kind": "@gemma/scene#distribute",
-      "at": [-3784, 594],
+      "at": [-3982, 594],
       "values": {
         "layout": "Grid",
         "plane": "Floor",
@@ -68,10 +68,15 @@
         "position": [0, 0, 0]
       }
     },
+    "map-22": {
+      "kind": "@gemma/basics#map",
+      "at": [-3190, 1100],
+      "inputs": { "list": "distribute-10.places" },
+      "slots": { "step": { "node": "falloff-11", "inputs": { "item": "place" }, "outputs": { "result": "weight" } } }
+    },
     "falloff-11": {
       "kind": "@gemma/motion#falloff",
-      "at": [-3014, 1012],
-      "inputs": { "place": "distribute-10.places", "reach": "linear-interpolate-12.result" },
+      "inputs": { "reach": "linear-interpolate-12.result" },
       "values": {
         "shape": "Circle",
         "mode": "Edge",
@@ -81,18 +86,18 @@
     },
     "linear-interpolate-12": {
       "kind": "@gemma/math#linear-interpolate",
-      "at": [-3784, 1144],
+      "at": [-3982, 1144],
       "inputs": { "progress": "oscillator-13.value" },
       "values": { "toLow": 0, "toHigh": 1300 }
     },
     "oscillator-13": {
       "kind": "@gemma/motion#oscillator",
-      "at": [-4246, 594],
+      "at": [-4444, 594],
       "values": { "rate": 0.125 }
     },
     "color-14": {
       "kind": "@gemma/graphics#color",
-      "at": [-3014, 1474],
+      "at": [-3190, 1738],
       "values": { "hue": 9.0, "saturation": 0.78, "brightness": 1.0 }
     },
     "object-15": {
@@ -116,7 +121,7 @@
     },
     "transform-3d-18": {
       "kind": "@gemma/scene#transform-3d",
-      "at": [-2442, 2662],
+      "at": [-2442, 2728],
       "values": { "position": [0, -1, 0] }
     },
     "list-19": {
@@ -126,7 +131,7 @@
     },
     "sun-20": {
       "kind": "@gemma/scene#sun",
-      "at": [-1606, 2552],
+      "at": [-1166, 2288],
       "values": { "rotation": -52, "tilt": 38, "intensity": 1.0, "shadows": true }
     },
     "ambient-light-21": {

@@ -16,6 +16,10 @@ impl Pixels {
         Self(self.0.min(other.0))
     }
 
+    pub fn ceil(self) -> Self {
+        Self(self.0.ceil())
+    }
+
     pub fn round(self) -> Self {
         Self(self.0.round())
     }
@@ -108,6 +112,10 @@ pub const fn point<T>(x: T, y: T) -> Point<T> {
 }
 
 impl Point<Pixels> {
+    pub fn magnitude(&self) -> f64 {
+        self.x.0.hypot(self.y.0) as f64
+    }
+
     pub fn min(&self, other: &Self) -> Self {
         point(self.x.min(other.x), self.y.min(other.y))
     }
@@ -197,6 +205,30 @@ pub struct Bounds<T> {
 }
 
 impl Bounds<Pixels> {
+    pub fn centered_at(center: Point<Pixels>, size: Size<Pixels>) -> Self {
+        Self::new(center - point(size.width, size.height) * 0.5, size)
+    }
+
+    pub fn top_right(&self) -> Point<Pixels> {
+        point(self.right(), self.top())
+    }
+
+    pub fn inset(&self, by: Pixels) -> Self {
+        let shift = point(by, by);
+        Self::from_corners(self.origin + shift, self.bottom_right() - shift)
+    }
+
+    pub fn dilate(&self, by: Pixels) -> Self {
+        self.inset(-by)
+    }
+
+    pub fn union(&self, other: &Self) -> Self {
+        Self::from_corners(
+            self.origin.min(&other.origin),
+            self.bottom_right().max(&other.bottom_right()),
+        )
+    }
+
     pub fn intersect(&self, other: &Self) -> Self {
         let start = self.origin.max(&other.origin);
         let end = self.bottom_right().min(&other.bottom_right()).max(&start);

@@ -3,7 +3,7 @@ import sys
 import numpy
 from PIL import Image
 
-VIEW, BAR, SOFT, ROWS = (1920, 1200), 40, 12, (600, 1150, 1800)
+VIEW, BAR, SOFT, ROWS = (1920, 1200), 52, 12, (576, 1150, 1800)
 DOWN = ((760, 1260), (580, 1260))
 
 folder, name, wide, high, left, top, seam, soft = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:9])
