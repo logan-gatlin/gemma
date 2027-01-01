@@ -70,6 +70,7 @@ struct Screen {
 struct Report {
     cards: Option<Painted>,
     selected: Option<Vec<String>>,
+    more: Vec<String>,
     errors: BTreeMap<String, String>,
     channels: BTreeMap<String, String>,
     sample: Option<String>,
@@ -77,6 +78,7 @@ struct Report {
     late: bool,
     touch: u64,
     behind: HashMap<String, u64>,
+    left: HashSet<String>,
 }
 
 impl Samples {
@@ -292,13 +294,15 @@ impl Bun {
             .map(|((_, ticket), _)| ticket.revision);
         let selected = report.selected.take();
         let ids = selected.as_deref().unwrap_or(&visible);
+        let more = std::mem::take(&mut report.more);
+        let ids: Vec<_> = ids.iter().cloned().chain(more).collect();
         let painted = report.cards.take().ok_or("Missing card drawings")?;
         self.samples.accept(&mut report);
         let shown = self.samples.live.get_or_insert_with(Shown::default);
         for id in &painted.hidden {
             self.samples.sent.rows.remove(id);
         }
-        let direct = shown.finish(painted, blocks, &self.samples.actions, ids)?;
+        let direct = shown.finish(painted, blocks, &self.samples.actions, &ids)?;
         let remote = self.samples.remote.as_deref();
         let mut flowing = self.samples.flowing.clone();
         if let Some(remote) = remote {
@@ -408,6 +412,7 @@ impl Snapshot {
                 .collect(),
             touch: self.report.touch,
             behind: self.report.behind.clone(),
+            left: self.report.left.clone(),
             basis: Basis {
                 revision: self.revision,
                 parent: self.parent,
@@ -468,6 +473,7 @@ pub struct PreviewFrame {
     pub looked: HashMap<String, bool>,
     pub touch: u64,
     pub behind: HashMap<String, u64>,
+    pub left: HashSet<String>,
     pub animate: bool,
     pub late: bool,
     pub transitioning: bool,

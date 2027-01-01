@@ -217,6 +217,14 @@ impl Shape {
         target.matches(self, false, Match::Possible)
     }
 
+    pub fn is_color(&self) -> bool {
+        match self {
+            Self::Optional { optional } => optional.is_color(),
+            Self::Vector { name, .. } => name.as_deref() == Some("color"),
+            _ => false,
+        }
+    }
+
     pub(crate) fn fill_colors(&self, given: &mut Shape) {
         use Shape::*;
         match (self, given) {

@@ -169,32 +169,33 @@ impl Editor {
             let choice = Choice::new(Item::Strike(writing.clone(), key), text);
             choice.placed(art, color, seat).keys(keys)
         };
-        let undo = choice("z", Way::Undo.keys(), "Undo", Art::Undo, PINK, 0);
-        let redo = choice("y", Way::Redo.keys(), "Redo", Art::Redo, PINK, 2);
-        let copy = choice("c", "Ctrl+C", "Copy", Art::Copy, SKY, 5);
-        let code = matches!(writing, Writing::Code);
-        let cut = choice("x", "Ctrl+X", "Cut", Art::Cut, ORANGE, 3);
-        let paste = choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, TOP);
-        let mut list = vec![copy.sometimes(marked)];
+        let (copy, cut) = match marked {
+            true => (("c", "Ctrl+C", "Copy"), ("x", "Ctrl+X", "Cut")),
+            false => (("ac", "", "Copy all"), ("ax", "", "Cut all")),
+        };
+        let copy = choice(copy.0, copy.1, copy.2, Art::Copy, SKY, 5);
+        let cut = choice(cut.0, cut.1, cut.2, Art::Cut, ORANGE, 3);
+        let mut list = vec![copy];
         if writes {
+            let undo = choice("z", Way::Undo.keys(), "Undo", Art::Undo, PINK, 0);
+            let redo = choice("y", Way::Redo.keys(), "Redo", Art::Redo, PINK, 2);
+            let paste = choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, 7);
             list.extend([
+                cut,
                 paste.sometimes(asked.pastes),
-                cut.sometimes(marked),
                 undo.sometimes(undoes),
                 redo.sometimes(redoes),
             ]);
         }
-        list.extend((!code).then(|| self.all_choice(writing, 7)));
-        if code {
+        if matches!(writing, Writing::Code) {
+            let turn = |page, text: &str| Choice::new(Item::Turn(page), text);
             list.extend([
-                choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, 6),
-                Choice::new(Item::Turn(Page::Line), "Lines").placed(Art::Line(0), VIOLET, 8),
-                Choice::new(Item::Turn(Page::Letters), "Letter size").placed(
-                    Art::Letter,
-                    YELLOW,
-                    7,
-                ),
+                choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, TOP),
+                turn(Page::Line, "Lines").placed(Art::Line(0), VIOLET, 8),
+                turn(Page::Letters, "Letter size").placed(Art::Letter, YELLOW, 6),
             ]);
+        } else {
+            list.push(self.all_choice(writing, TOP));
         }
         list
     }
@@ -279,13 +280,15 @@ impl Editor {
         if key == "v" && held().is_none() {
             return self.refuse("The clipboard has no text.");
         }
-        match writing {
-            Writing::Code => {
-                let press = struck(key, cx);
-                self.strike_code(&press, window, cx);
+        for key in key.split("").filter(|key| !key.is_empty()) {
+            match writing {
+                Writing::Code => {
+                    let press = struck(key, cx);
+                    self.strike_code(&press, window, cx);
+                }
+                Writing::Entry => _ = self.edit_key(&struck(key, cx), window, cx),
+                Writing::Line(line) => act(line, key, window, cx),
             }
-            Writing::Entry => _ = self.edit_key(&struck(key, cx), window, cx),
-            Writing::Line(line) => act(line, key, window, cx),
         }
         if self.choices().is_some() {
             self.focus.focus(window, cx);

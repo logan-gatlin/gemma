@@ -57,12 +57,13 @@ impl Editor {
                 ..Choice::new(item, known.name).under(state.into())
             }
         });
-        let rest = [
-            Choice::new(Item::Address(group.to_owned()), "Address").placed(Art::Cable, CREAM, 6),
-            Choice::new(Item::Independent(group.to_owned()), "Run with parent")
-                .sometimes(!group.is_empty())
-                .placed(Art::Group, VIOLET, 8),
-        ];
+        let address = Choice::new(Item::Address(group.to_owned()), "Address");
+        let address = address.placed(Art::Cable, CREAM, 6);
+        let parent = Choice::new(Item::Independent(group.to_owned()), "Run with parent");
+        let parent = parent.placed(Art::Group, VIOLET, 8);
+        let rest = [address]
+            .into_iter()
+            .chain((!group.is_empty()).then_some(parent));
         let snapshot = &self.worker.snapshot;
         let screens = home.and_then(|_| {
             let nodes: Vec<_> = snapshot

@@ -20,10 +20,10 @@
         "hit-threshold": { "kind": "@gemma/math#math", "values": { "op": "Add", "b": 0.18 }, "inputs": {"a": "hit-recent.result"} },
         "hit-minimum": { "kind": "@gemma/math#math", "values": { "op": "Max", "b": 0.33 }, "inputs": {"a": "hit-threshold.result"} },
         "hit-louder": { "kind": "@gemma/math#compare", "inputs": {"a": "hit-listen.level", "b": "hit-minimum.result"} },
-        "hit-attack": { "kind": "@gemma/signals#rising-edge", "values": {"hold": 0}, "inputs": {"trigger": "hit-louder.result"} }
+        "hit-attack": { "kind": "@gemma/signals#turns-on", "values": {"hold": 0}, "inputs": {"trigger": "hit-louder.result"} }
       }
     },
-    "beat": { "kind": "@gemma/motion#steps", "values": {"pads": [false, false, true, false, false, false, false, false, true, false, false, true, false, false, false, false]} },
+    "beat": { "kind": "@gemma/motion#step-sequencer", "values": {"pads": [false, false, true, false, false, false, false, false, true, false, false, true, false, false, false, false]} },
     "gain": { "kind": "@gemma/motion#smooth", "values": {"rise": 0, "fall": 0}, "inputs": {"value": "beat.on"} },
     "tone": { "kind": "@gemma/sound#tone", "values": {"frequency": 70} },
     "burst": { "kind": "@gemma/math#math", "values": { "op": "Multiply" }, "inputs": {"a": "tone.sound", "b": "gain.result"} },

@@ -58,6 +58,8 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Slow {
     #[serde(skip, default = "Instant::now")]
+    pub start: Instant,
+    #[serde(skip, default = "Instant::now")]
     pub at: Instant,
     pub gesture: String,
     pub verb: String,
@@ -351,6 +353,7 @@ impl Story {
         let last = last.filter(|open| open.start + PATIENCE / 20 > from);
         let did = last.and_then(|open| open.did);
         Slow {
+            start: from,
             at: to,
             gesture: last.map_or("", |open| open.gesture).into(),
             verb: verb.into(),
@@ -788,6 +791,7 @@ impl Story {
         let since = |at: Instant| ms(at.saturating_duration_since(open.start));
         let did = open.did.unwrap_or(Did::new("", "", ""));
         let mut slow = Slow {
+            start: open.start,
             at: end,
             gesture: open.gesture.into(),
             verb: did.verb.into(),
@@ -943,6 +947,12 @@ impl Story {
             }
             self.report(Happening::Touch(slow));
         }
+    }
+
+    pub fn waits(&self) -> usize {
+        let open = self.open.iter().filter(|open| open.queued.is_some());
+        let done = self.flights.iter().map(|flight| flight.done.len());
+        open.count() + done.sum::<usize>()
     }
 
     pub fn rests(&self) -> bool {

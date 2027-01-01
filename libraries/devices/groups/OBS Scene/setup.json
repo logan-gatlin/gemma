@@ -37,7 +37,7 @@
           }
         },
         "op": {
-          "kind": "@gemma/data#pick",
+          "kind": "@gemma/data#get-from-record",
           "at": [460, -420],
           "values": {
             "picks": [

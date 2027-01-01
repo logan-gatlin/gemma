@@ -57,7 +57,7 @@
           "at": [1560, 0],
           "inputs": { "place": "track.Upper lip", "position": "track.Lower lip", "fadeWidth": "scale.result" }
         },
-        "open": { "kind": "@gemma/math#range", "at": [2200, 0], "values": { "low": 1, "high": 0 }, "inputs": { "value": "gap.weight" } }
+        "open": { "kind": "@gemma/math#normalize", "at": [2200, 0], "values": { "low": 1, "high": 0 }, "inputs": { "value": "gap.weight" } }
       }
     }
   }

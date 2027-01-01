@@ -103,6 +103,7 @@ fn level(to: &Endpoint, scale: f32) -> f32 {
 #[derive(Clone)]
 pub(super) struct Course {
     pub print: Rc<RefCell<Option<view::Cable>>>,
+    pub line: Rc<RefCell<view::plot::Line>>,
     pub first: Rc<WirePath>,
     path: Rc<OnceCell<Rc<WirePath>>>,
     trace: Rc<OnceCell<Arc<lights::Trace>>>,
@@ -118,6 +119,7 @@ impl Course {
         let whole = first.bounds();
         let course = Self {
             print: Rc::default(),
+            line: Rc::default(),
             legs: route.legs(&first),
             first: Rc::new(first),
             path: Rc::default(),
@@ -385,6 +387,11 @@ impl Editor {
             .filter(|cable| cable.reach.dilate(margin).contains(&at))
             .map(|cable| (cable, &connections[cable.wire]))
             .filter(|(_, wire)| !self.lifted(wire))
+            .filter(|(_, wire)| {
+                [&wire.from, &wire.to]
+                    .into_iter()
+                    .all(|end| self.canvas.ready(&end.node))
+            })
             .filter_map(|(cable, wire)| {
                 self.course(wire, cable.ends(self))
                     .hit_distance(pointer, radius)
@@ -739,6 +746,19 @@ mod tests {
         ports.finish(200.);
         assert!(ports.seat(false, 2).is_none());
         assert_eq!(ports.offset(false, 3).y, px(210.));
+    }
+
+    #[test]
+    fn a_card_has_no_seat_for_a_port_it_lacks() {
+        let mut spec = gemma::Interface::default();
+        for name in ["image", "size"] {
+            spec.inputs.insert(name.into(), gemma::Shape::Any);
+        }
+        let card = crate::editor::CardLayout::new(&spec, None);
+        let row = crate::editor::row_of(&spec, NEW_PORT, true).unwrap();
+        assert!(card.ports.seat(true, row).is_none());
+        assert!(card.ports.area(true, row).is_none());
+        assert!(!card.ports.on_rail(true, row));
     }
 
     #[test]

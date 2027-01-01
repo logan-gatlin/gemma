@@ -14,11 +14,14 @@ use crate::editor::{
     },
     motion::{self, Glide},
 };
+use crate::mcp::{STARTS, Why, found};
 use gpui::{
     App, ClipboardItem, FollowMode, HighlightStyle, ListAlignment, ListState, PlatformInput,
     ScrollHandle, Size, StyledText,
 };
 use std::path::{Path, PathBuf};
+
+const GET: &str = "https://claude.com/claude-code";
 
 struct Draft {
     buffer: Buffer,
@@ -61,6 +64,8 @@ pub(in crate::editor) struct Chat {
     typing: bool,
     selecting: bool,
     text: Option<gpui::TextLayout>,
+    found: Option<bool>,
+    others: bool,
 }
 
 impl Default for Chat {
@@ -76,6 +81,8 @@ impl Default for Chat {
             typing: false,
             selecting: false,
             text: None,
+            found: None,
+            others: false,
         }
     }
 }
@@ -106,6 +113,59 @@ impl Chat {
     }
 }
 
+fn notice(said: String) -> Div {
+    column()
+        .flex_none()
+        .mx(px(12.))
+        .mb(px(8.))
+        .p(px(12.))
+        .gap(px(8.))
+        .rounded(px(12.))
+        .bg(rgb(PALE))
+        .text_size(px(13.))
+        .line_height(px(18.))
+        .child(said)
+}
+
+fn tried(status: Option<u64>) -> String {
+    match status {
+        None => "Claude can’t reach Anthropic and is trying again. Is this computer online?".into(),
+        Some(status) => {
+            format!("Anthropic does not answer now ({status}). Claude is trying again.")
+        }
+    }
+}
+
+fn refusal(why: &Why, cx: &Context<Tabs>) -> Div {
+    let said = match why {
+        Why::Missing => {
+            "Claude is not installed here. Get Claude Code, sign in to it and try again.".into()
+        }
+        Why::SignedOut => {
+            "Claude is not signed in. Type claude in a terminal, sign in there and try again.".into()
+        }
+        Why::Limit(Some(at)) => {
+            format!("Your Claude usage limit is reached. Try again when it resets: {at}.")
+        }
+        Why::Limit(None) => "Your Claude usage limit is reached. Try again later.".into(),
+        Why::Unsafe => {
+            "Claude brought tools that can do more than work in Gemma, so Gemma closed it. Update Claude Code and try again.".into()
+        }
+        Why::Old => "This Claude Code is too old for Gemma. Update it and try again.".into(),
+        Why::NoNode => {
+            "Claude Code needs Node.js, and Gemma did not find it. Install Node.js and try again.".into()
+        }
+        Why::Forgot => "Claude could not open this conversation. Try again.".into(),
+        Why::Failed(said) => format!("Claude could not answer. {said}"),
+    };
+    let again = quiet_button("Try again", cx, Tabs::ask_again).bg(rgb(CREAM));
+    let get = (*why == Why::Missing).then(|| {
+        let get = quiet_button("Get Claude Code", cx, |_, _, cx| cx.open_url(GET));
+        get.bg(rgb(CREAM))
+    });
+    notice(said).child(row().gap(px(6.)).children(get).child(again))
+}
+
 fn copy(text: String, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text));
 }
@@ -123,12 +183,26 @@ impl Tabs {
         let panel = &mut self.hand.panel;
         panel.open = !panel.open || change;
         panel.typing = panel.open;
+        panel.others = false;
         if let Some(name) = name {
             chat.speak_to(&name);
         }
         panel
             .slide
             .go(f32::from(panel.open), motion::TRAVEL, Instant::now());
+        if panel.open {
+            let finds = cx
+                .background_executor()
+                .spawn(async { STARTS && found().is_some() });
+            cx.spawn(async move |tabs, cx| {
+                let found = finds.await;
+                let _ = tabs.update(cx, |tabs, cx| {
+                    tabs.hand.panel.found = Some(found);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         cx.notify();
     }
 
@@ -173,13 +247,13 @@ impl Tabs {
     fn speaking_to(&self) -> Option<&Seat> {
         let chat = self.hand.chats.get(&self.here());
         let last = chat.map_or("", |chat| &chat.last);
-        let seats = &self.hand.seats;
-        let listens = seats.iter().find(|seat| seat.listens);
-        let named = seats.iter().find(|seat| seat.name == last);
+        let seats = || self.hand.seats.iter().filter(|seat| self.present(seat));
+        let listens = seats().find(|seat| seat.listens);
+        let named = seats().find(|seat| seat.name == last);
         named
             .filter(|seat| !seat.away || listens.is_none())
             .or(listens)
-            .or_else(|| seats.first())
+            .or_else(|| seats().next())
     }
 
     fn visit_card(
@@ -212,7 +286,7 @@ impl Tabs {
         });
     }
 
-    fn submit(&mut self, cx: &mut Context<Self>) {
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self
             .speaking_to()
             .map(|s| s.name.clone())
@@ -228,7 +302,7 @@ impl Tabs {
         draft.buffer = Buffer::new("", Language::Text);
         draft.list.set_follow_mode(FollowMode::Tail);
         let attachments = std::mem::take(&mut draft.attachments);
-        self.send_message(name, text, attachments, cx);
+        self.send_message(name, text, attachments, window, cx);
     }
 
     pub(in crate::editor) fn chat_input(
@@ -344,7 +418,7 @@ impl Tabs {
                 match key.key.as_str() {
                     "escape" => self.toggle_chat(None, cx),
                     "enter" if shift => b.newline(),
-                    "enter" if !e.is_held => self.submit(cx),
+                    "enter" if !e.is_held => self.submit(window, cx),
                     "backspace" | "delete" => b.delete(key.key == "delete", ctrl),
                     "a" if ctrl => b.select(0..b.text.len()),
                     "c" | "x" if ctrl => {
@@ -399,6 +473,14 @@ impl Tabs {
         if seat.halt.as_ref().is_some_and(Halt::holds) {
             return "Stopped".into();
         }
+        if self.hand.own.get(&seat.id).is_some_and(|own| own.starts) {
+            return "Starting…".into();
+        }
+        let plans = self
+            .hand
+            .own
+            .get(&seat.id)
+            .and_then(|own| own.plans.as_ref());
         if let Some(batch) = self.hand.queue.of(self.owner(seat.id)).next() {
             if self.hand.holder != Some(seat.id) {
                 if let Some(open) = self.occupied(cx) {
@@ -415,6 +497,12 @@ impl Tabs {
                 .queue
                 .progress(&batch.id)
                 .unwrap_or_else(|| "Working".into());
+        }
+        if let Some((task, steps)) = plans {
+            return match steps {
+                0 => format!("Planning: {task}"),
+                steps => format!("Planning {}: {task}", gemma::words::count(*steps, "step")),
+            };
         }
         if seat.room.is_some_and(|id| id != room) && self.hand.queue.all(seat.id).next().is_some() {
             return "Waiting in another tab".into();
@@ -475,10 +563,11 @@ impl Tabs {
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .text_size(px(13.))
                         .child(message.text.clone()),
                 )
-                .child(bold(format!("{} / {}", work.done, work.steps.len()), 11.))
+                .child(bold(format!("{} / {}", work.done, work.steps.len()), 11.).flex_none())
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -611,13 +700,13 @@ impl Tabs {
                 let text = message.text.clone();
                 let items = message.attachments.clone();
                 menu = menu
-                    .child(quiet_button("Try again", cx, move |this, _, cx| {
+                    .child(quiet_button("Try again", cx, move |this, window, cx| {
                         let name = this
                             .speaking_to()
                             .map(|s| s.name.clone())
                             .unwrap_or_default();
                         this.hand.panel.drafts.entry(room).or_default().actions = None;
-                        this.send_message(name, text.clone(), items.clone(), cx);
+                        this.send_message(name, text.clone(), items.clone(), window, cx);
                     }))
                     .child(quiet_button("Undo request", cx, move |this, _, cx| {
                         let result = this.undo_request(id, cx);
@@ -634,8 +723,8 @@ impl Tabs {
                 let name = name.clone();
                 let answer = answer.clone();
                 block = block.child(
-                    quiet_button(answer.clone(), cx, move |this, _, cx| {
-                        this.send_message(name.clone(), answer.clone(), vec![], cx);
+                    quiet_button(answer.clone(), cx, move |this, window, cx| {
+                        this.send_message(name.clone(), answer.clone(), vec![], window, cx);
                     })
                     .bg(rgb(IVORY))
                     .justify_start(),
@@ -775,7 +864,8 @@ impl Tabs {
             actions =
                 actions.child(quiet_button("Stop", cx, Self::stop_chat).text_color(rgb(0xa82f1b)));
         }
-        let send = button("Send", BLUE, cx, |this, _, cx| this.submit(cx)).text_color(rgb(IVORY));
+        let send = button("Send", BLUE, cx, |this, window, cx| this.submit(window, cx))
+            .text_color(rgb(IVORY));
         column()
             .flex_none()
             .mx(px(12.))
@@ -855,14 +945,34 @@ impl Tabs {
             header = header.child(arrow(seat.color, 1.1)).child(name);
         } else {
             header = header.child(bold("Chat", 16.).flex_1()).child(
-                div()
-                    .text_color(rgb(FADED))
-                    .text_size(px(12.))
-                    .child("No AI connected"),
+                div().text_color(rgb(FADED)).text_size(px(12.)).child(
+                    match self.hand.panel.found {
+                        Some(true) => "Claude starts when you write",
+                        Some(false) => "No AI connected",
+                        None => "",
+                    },
+                ),
             );
         }
         panel = panel.child(header.child(cross(INK, cx, |this, _, cx| this.toggle_chat(None, cx))));
-        if self.hand.seats.is_empty() {
+        let chat = self.hand.chats.get(&room);
+        let refused = chat.and_then(|chat| chat.refused.clone());
+        let alone = self.speaking_to().is_none();
+        let mut own = self.hand.own.iter();
+        let own = own.find(|(guest, _)| {
+            let seat = self.hand.seat(**guest);
+            seat.is_some_and(|seat| seat.room == Some(room))
+        });
+        let tries = own.and_then(|(_, own)| own.tries);
+        let (found, others) = (self.hand.panel.found, self.hand.panel.others);
+        if alone && found == Some(true) && !others && refused.is_none() && count == 0 {
+            let connect = quiet_button("Connect another AI", cx, |this, _, cx| {
+                this.hand.panel.others = true;
+                cx.notify();
+            });
+            let connect = connect.text_color(rgb(FADED)).text_size(px(12.));
+            panel = panel.child(row().p(px(14.)).child(connect));
+        } else if alone && (found == Some(false) || others || refused.is_some()) {
             let mut help = column()
                 .p(px(14.))
                 .gap(px(6.))
@@ -902,6 +1012,8 @@ impl Tabs {
             panel
                 .child(rows)
                 .child(div().h(px(8.)))
+                .children(tries.map(|status| notice(tried(status))))
+                .children(refused.map(|why| refusal(&why, cx)))
                 .child(self.composer(room, window, cx))
                 .child(
                     div()

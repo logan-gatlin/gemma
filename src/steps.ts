@@ -1557,7 +1557,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         const text = excuse(effectsOf(draft), error, clock);
         if (text) media.lastError = text;
         if (strict && text && text !== old?.error) warned.push([step.id, text]);
-        return { raw, inputs, tick, fault: text, place: troubleOf(error).place ?? draft.place, files: draft.effects?.files, report: draft.reported, timed: timeout ? timeout.timed : Math.max(timed, draft.timed ?? 0), value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects?.passing, drawn: old?.drawn,
+        return { raw, inputs, tick, fault: text, place: troubleOf(error).place ?? draft.place, files: draft.effects?.files, report: draft.reported, diagram: draft.diagram, timed: timeout ? timeout.timed : Math.max(timed, draft.timed ?? 0), value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects?.passing, drawn: old?.drawn,
           previous: troubleOf(error).passing === "gone" ? null : previous };
       } finally {
         if (runs && !missing && !step.def.background) media.elapsed = clocks.wall() - frame.start;

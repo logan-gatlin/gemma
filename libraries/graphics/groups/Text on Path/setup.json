@@ -29,7 +29,7 @@
           "values": { "text": "Over the hills and far away", "align": "Left", "size": 60 }
         },
         "across": {
-          "kind": "@gemma/data#pick",
+          "kind": "@gemma/data#get-from-record",
           "at": [780, 520],
           "inputs": { "data": "letters.textPieces" },
           "values": { "picks": [{ "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 }] }
@@ -42,7 +42,7 @@
           "outputs": { "Result": "spots.transform" },
           "ends": [[-480, 200], [1050, 200]],
           "nodes": {
-            "share": { "kind": "@gemma/math#range", "at": [0, 0], "inputs": {"value": "in.Item", "low": "in.Start", "high": "in.End"} },
+            "share": { "kind": "@gemma/math#normalize", "at": [0, 0], "inputs": {"value": "in.Item", "low": "in.Start", "high": "in.End"} },
             "spots": { "kind": "point-on-path", "at": [480, 0], "inputs": {"path": "in.Path", "progress": "share.progress"} }
           }
         },

@@ -1,11 +1,12 @@
 use super::{
-    cover::{Folders, Stack},
-    poster::{Entry, Poster, Sheet, Spot, margin, seated},
+    cover::{Folders, Stack, shadow},
+    front::{Board, Front, Print, panel},
+    shelf::{Entry, Shelf, Spot, margin},
     *,
 };
 use crate::editor::{
     motion::{self, Glide, Slide},
-    project_preview::extent,
+    project_preview::{extent, readable},
     projects::{
         self, Project,
         tints::{self, Tint},
@@ -14,7 +15,7 @@ use crate::editor::{
     view::{
         ear::Ear,
         lettering::{Name, RISE},
-        look::{Face, Look},
+        look::Face,
         palette::{CREAM, GROUND},
         pictures::{self, Likeness, Pictures},
         wall::{self, Escape, Scroll, Way},
@@ -32,6 +33,8 @@ const AHEAD: f32 = 500.;
 const RING: f32 = 3.;
 const NONE: f32 = 40.;
 const STRIP: f32 = 4.;
+const LIFT: f32 = 4.;
+pub(super) const CORNER: f32 = 3.;
 const SHEET: u32 = 0xf3f7fb;
 const SHAPES: [f32; 2] = [0.7, 3.4];
 
@@ -87,24 +90,13 @@ struct Stir {
     share: Glide,
 }
 
-struct Stand {
-    from: Bounds<Pixels>,
-    cell: Bounds<Pixels>,
-}
-
-impl Stand {
-    fn scale(&self) -> f32 {
-        self.cell.size.height / self.from.size.height
-    }
-
-    fn own(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
-        let at = |at: Pos| self.cell.origin + (at - self.from.origin) * self.scale();
-        Bounds::from_corners(at(bounds.origin), at(bounds.bottom_right()))
-    }
-
-    fn look(&self, look: &Look) -> Look {
-        look.scaled(self.from.origin, self.cell.origin, self.scale())
-    }
+#[derive(Clone)]
+pub(in crate::editor) struct Folder {
+    pub(super) path: PathBuf,
+    pub(super) bounds: Bounds<Pixels>,
+    pub(super) front: Rc<Front>,
+    pub(super) tint: Tint,
+    pub(super) print: Print,
 }
 
 pub(in crate::editor) struct Gallery {
@@ -121,7 +113,7 @@ pub(in crate::editor) struct Gallery {
     sought: Option<Sought>,
     chosen: bool,
     pointer: Option<Pos>,
-    poster: Poster,
+    shelf: Shelf,
     paths: Vec<PathBuf>,
     whole: f32,
     edition: usize,
@@ -143,6 +135,7 @@ pub(in crate::editor) struct Gallery {
     seat: Gap,
     pub(super) scene: Scene,
     shown_faces: RefCell<HashMap<PathBuf, Shown>>,
+    lifts: HashMap<PathBuf, Slide>,
 }
 
 struct Shown {
@@ -180,33 +173,26 @@ fn load(
     faces: &Faces,
     room: (u32, u32),
 ) -> Option<Likeness> {
-    let mut found = pictures::project(project, faces, room, 1.)?;
-    if let Likeness::Picture(picture) = &mut found {
-        picture.lessen();
+    let mut found = pictures::project(project, faces, room, 1.);
+    match &mut found {
+        Some(Likeness::Picture(picture)) => picture.lessen(),
+        None if !readable(project) => return Some(Likeness::Torn),
+        _ => {}
     }
-    Some(found)
+    found
 }
 
 struct Drawn {
-    look: Look,
-    face: Face,
-    card: Tint,
-    lit: bool,
-    round: f32,
+    folder: Folder,
+    lift: f32,
     fade: f32,
-    clear: f32,
-    under: Face,
     ring: bool,
     open: Option<bool>,
-    taken: bool,
-}
-
-pub(in crate::editor::view) fn board(high: f32) -> f32 {
-    (high * 0.014).clamp(2.5, 4.)
+    titled: bool,
 }
 
 fn tall(high: f32) -> f32 {
-    (high * 0.07).clamp(7., 12.)
+    (high * 0.07).clamp(9., 14.)
 }
 
 pub(super) fn above(high: f32) -> f32 {
@@ -231,49 +217,42 @@ pub(super) fn ear(picture: Bounds<Pixels>) -> Ear {
 impl Drawn {
     fn paint(&self, window: &mut Window, cx: &mut App) {
         window.with_element_opacity(Some(self.fade), |window| {
-            if let Some(patch) = self.look.patch.filter(|_| self.lit) {
-                window.paint_quad(fill(patch, rgb(self.card.face)).corner_radii(px(self.round)));
+            let Folder {
+                front,
+                tint,
+                print,
+                bounds,
+                ..
+            } = &self.folder;
+            if self.lift > 0. {
+                shadow(*bounds, 9. * self.lift, 5. * self.lift, 0.3, window);
             }
-            if self.taken {
-                return self.look.write(rgb(INK).into(), window, cx);
-            }
-            let picture = self.look.picture;
-            let colors = [self.card.face, self.card.rim];
-            ear(picture).paint(picture, 3., colors, window);
+            let own = Bounds::new(Pos::default(), bounds.size);
+            let colors = [tint.face, tint.rim];
+            ear(own).paint_at(bounds.origin, own, CORNER, colors, window);
             if self.open.is_some() {
                 let sheet = Bounds::from_corners(
-                    picture.origin + pos(4., -2.5),
-                    picture.top_right() + pos(-4., 2.),
+                    bounds.origin + pos(4., -2.5),
+                    bounds.top_right() + pos(-4., 2.),
                 );
                 window.paint_quad(fill(sheet, rgb(SHEET)));
             }
-            let print = picture.inset(px(board(picture.size.height.into())));
-            if self.clear < 1. {
-                self.under.paint(print, window, cx);
-            }
-            window.with_element_opacity(Some(self.clear), |window| {
-                self.face.paint(print, window, cx);
-            });
+            panel(*bounds, CORNER, *tint, window);
+            let board = Board {
+                bounds: *bounds,
+                depth: 0.,
+                size: front.size,
+            };
+            front.paint(&board, print, *tint, self.titled, window, cx);
             if self.ring {
-                let ring = fill(picture.dilate(px(RING)), rgb(INK).opacity(0.));
+                let ring = fill(bounds.dilate(px(RING)), rgb(INK).opacity(0.));
                 let ring = ring.corner_radii(px(2. * RING)).border_widths(px(RING));
                 window.paint_quad(ring.border_color(rgb(INK)));
             }
             if self.open == Some(true) {
-                ear::calls(picture.origin, 1., window);
+                ear::calls(bounds.origin, 1., window);
             }
-            self.look.write(rgb(INK).into(), window, cx);
         });
-    }
-}
-
-impl Spot {
-    fn look(&self, lit: bool) -> Look {
-        Look {
-            picture: self.picture,
-            said: self.said.clone(),
-            patch: lit.then_some(self.patch),
-        }
     }
 }
 
@@ -295,7 +274,7 @@ impl Gallery {
             sought: None,
             chosen: false,
             pointer: None,
-            poster: Poster::default(),
+            shelf: Shelf::default(),
             paths: vec![],
             whole: 0.,
             edition: 0,
@@ -317,6 +296,7 @@ impl Gallery {
             seat: Gap::default(),
             scene: Scene::default(),
             shown_faces: RefCell::default(),
+            lifts: HashMap::new(),
         }
     }
 
@@ -497,9 +477,8 @@ impl Gallery {
         wanted.sort_by_key(|project| worked(project).unwrap_or(usize::MAX));
         let mut open = tabs::opened(cx).iter();
         self.bare = self.looked && wanted.is_empty() && open.all(|path| Some(path) == swept);
-        let projects = seated(&self.projects, &wanted);
-        if self.projects != projects {
-            self.projects = projects;
+        if self.projects != wanted {
+            self.projects = wanted;
             self.index();
             self.arrange();
         }
@@ -637,7 +616,7 @@ impl Gallery {
     }
 
     fn most(&self) -> f32 {
-        let most = self.poster.high + self.need() - self.room();
+        let most = self.shelf.high + self.need() - self.room();
         if most < SLACK { 0. } else { most }
     }
 
@@ -652,35 +631,36 @@ impl Gallery {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(folders) = Folders::fit(&mut self.folders, view, window) else {
+        if Folders::fit(&mut self.folders, view, window).is_none() {
             return;
-        };
+        }
         let (now, pixels) = (Instant::now(), window.scale_factor());
         let laid = (view, pixels, self.edition);
         if self.laid != Some(laid) {
             let from = self.cells(now);
-            let sheet = Sheet {
-                wide: view.width.into(),
-                high: self.room(),
-                need: folders.plan.need(),
-            };
             let entry = |&at: &usize| {
                 let project = &self.projects[at];
                 Entry {
-                    name: Name::of(&project.title, project.origin.as_deref(), window),
-                    ratio: self.ratio(&project.path),
+                    title: Name::of(&project.title, None, window),
+                    origin: Name::of("", project.origin.as_deref(), window),
                 }
             };
             let entries: Vec<_> = self.shown.iter().map(entry).collect();
-            (self.poster, self.whole) = Poster::new(self.projects.len(), &entries, &sheet, window);
+            let wide = view.width.into();
+            let columns = self.shelf.columns;
+            (self.shelf, self.whole) = Shelf::new(self.projects.len(), &entries, wide, window);
             let paths = self.shown.iter().map(|&at| self.projects[at].path.clone());
             self.paths = paths.collect();
             let same = self.laid.is_some_and(|(before, ..)| before == view);
-            let stirs = same && self.scene.rests && !from.is_empty();
-            self.stir = stirs.then(|| Stir {
-                from,
-                share: Glide::travel(now),
-            });
+            let moved = same || columns != self.shelf.columns;
+            if moved && self.scene.rests && !from.is_empty() {
+                self.stir = Some(Stir {
+                    from,
+                    share: Glide::travel(now),
+                });
+            } else if same || !self.scene.rests {
+                self.stir = None;
+            }
             self.laid = Some(laid);
             let paths = &self.paths;
             self.marked.take_if(|mark| match mark {
@@ -694,7 +674,7 @@ impl Gallery {
 
     fn cells(&self, now: Instant) -> HashMap<PathBuf, Bounds<Pixels>> {
         let by = pos(0., -self.scroll.at(now));
-        let cells = self.paths.iter().zip(&self.poster.spots);
+        let cells = self.paths.iter().zip(&self.shelf.spots);
         let cells = cells.map(|(path, spot)| (path.clone(), self.stirred(path, spot, now) + by));
         cells.collect()
     }
@@ -702,32 +682,32 @@ impl Gallery {
     fn stirred(&self, path: &Path, spot: &Spot, now: Instant) -> Bounds<Pixels> {
         let stir = self.stir.as_ref().filter(|stir| stir.share.moving(now));
         let from = stir.and_then(|stir| Some((stir.from.get(path)?, stir.share.at(now))));
-        from.map_or(spot.cell, |(from, t)| {
+        from.map_or(spot.folder, |(from, t)| {
             let from = *from + pos(0., self.scroll.at(now));
-            motion::between(from, spot.cell, t)
+            motion::between(from, spot.folder, t)
         })
     }
 
-    fn stand(&self, path: &Path, spot: &Spot, now: Instant) -> Stand {
-        Stand {
-            from: spot.cell,
-            cell: self.stirred(path, spot, now) + pos(0., BAR - self.scroll.at(now)),
-        }
+    fn stand(&self, path: &Path, spot: &Spot, now: Instant) -> Bounds<Pixels> {
+        self.stirred(path, spot, now) + pos(0., BAR - self.scroll.at(now))
     }
 
-    fn stands(&self, now: Instant) -> impl DoubleEndedIterator<Item = (&PathBuf, &Spot, Stand)> {
+    fn lift(&self, path: &Path, now: Instant) -> f32 {
+        self.lifts.get(path).map_or(0., |lift| lift.at(now))
+    }
+
+    fn stands(
+        &self,
+        now: Instant,
+    ) -> impl DoubleEndedIterator<Item = (&PathBuf, &Spot, Bounds<Pixels>)> {
         let scene = &self.scene;
         let room = Bounds::from_corners(pos(-60., BAR - 60.), pos(f32::MAX, scene.stack.page));
-        let spots = self.paths.iter().zip(&self.poster.spots);
+        let spots = self.paths.iter().zip(&self.shelf.spots);
         let stands = spots.map(move |(path, spot)| {
-            let mut stand = self.stand(path, spot, now);
-            stand.cell.origin.y += px(scene.sheet);
+            let stand = self.stand(path, spot, now) + pos(0., scene.sheet);
             (path, spot, stand)
         });
-        stands.filter(move |(_, spot, stand)| {
-            let whole = stand.cell.union(&stand.own(spot.patch));
-            room.intersects(&whole)
-        })
+        stands.filter(move |(.., stand)| room.intersects(&stand.dilate(px(20.))))
     }
 
     fn ratio(&self, path: &Path) -> f32 {
@@ -747,15 +727,16 @@ impl Gallery {
         const PEEK: f32 = 560.;
         let (offset, room) = (self.scroll.end(), self.room());
         let lit = self.lit();
+        self.raise_under(lit.as_ref(), now);
         let mut wanted = vec![];
-        for (path, spot) in self.paths.iter().zip(&self.poster.spots) {
-            let [top, foot] = [spot.cell.top(), spot.cell.bottom()].map(f32::from);
+        for (path, spot) in self.paths.iter().zip(&self.shelf.spots) {
+            let [top, foot] = [spot.folder.top(), spot.folder.bottom()].map(f32::from);
             if foot < offset || top > offset + room + AHEAD || self.waiting.contains(path) {
                 continue;
             }
             let ratio = self.ratio(path);
             let ratio = ratio.clamp(SHAPES[0], SHAPES[1]);
-            let picture = spot.picture.size.map(f32::from);
+            let picture = spot.front.window().size.map(f32::from);
             let wide = picture.width.max(picture.height * ratio) * pixels;
             let step = STEPS.into_iter().find(|step| *step >= wide * 0.98);
             let wide = step.unwrap_or(STEPS[3]);
@@ -794,6 +775,20 @@ impl Gallery {
         });
     }
 
+    fn raise_under(&mut self, lit: Option<&Mark>, now: Instant) {
+        let lit = match lit {
+            Some(Mark::Project(path)) if self.scene.rests => Some(path),
+            _ => None,
+        };
+        if let Some(path) = lit.filter(|path| !self.lifts.contains_key(*path)) {
+            self.lifts.insert(path.clone(), Slide::rest(false));
+        }
+        for (path, lift) in &mut self.lifts {
+            lift.show(Some(path) == lit, motion::QUICK, now);
+        }
+        self.lifts.retain(|_, lift| lift.visible(now));
+    }
+
     fn arrived<'a>(
         this: &'a mut Self,
         cx: &mut Context<Self>,
@@ -824,7 +819,7 @@ impl Gallery {
     pub(in crate::editor) fn face(&self, path: &Path) -> Face {
         let path = self.own(path).map_or(path, |own| own);
         let (face, _) = Face::of(self.pictures.get(path));
-        if !matches!(face, Face::Coming) {
+        if !matches!(face, Face::Coming | Face::Blank) {
             return face;
         }
         let faces = self.shown_faces.borrow();
@@ -839,7 +834,12 @@ impl Gallery {
             under: Face::Coming,
             slide: Slide::rest(true),
         });
-        if !matches!(face, Face::Coming) && !face.same(&own.face) {
+        let later = match face {
+            Face::Coming => true,
+            Face::Blank => matches!(own.face, Face::Picture(_) | Face::Cards(_)),
+            _ => false,
+        };
+        if !later && !face.same(&own.face) {
             own.under = std::mem::replace(&mut own.face, face);
             own.slide = match own.under {
                 Face::Coming => arrival,
@@ -891,7 +891,7 @@ impl Gallery {
 
     pub(in crate::editor) fn project_sign(&self, path: Option<&Path>) -> Option<Pos> {
         let at = if let Some(path) = path {
-            self.picture(path)?.center()
+            self.bounds(path)?.center()
         } else {
             self.folder_sign(1)?
         };
@@ -912,12 +912,30 @@ impl Gallery {
         self.paths.iter().position(|own| own == path)
     }
 
-    pub(in crate::editor) fn picture(&self, path: &Path) -> Option<Bounds<Pixels>> {
+    fn bounds(&self, path: &Path) -> Option<Bounds<Pixels>> {
         let path = self.own(path)?;
-        let spot = &self.poster.spots[self.place(path)?];
-        let picture = self.stand(path, spot, Instant::now()).own(spot.picture);
+        let spot = &self.shelf.spots[self.place(path)?];
+        let now = Instant::now();
+        let bounds = self.stand(path, spot, now) - pos(0., LIFT * self.lift(path, now));
         let room = Bounds::new(Pos::default(), self.view());
-        room.intersects(&picture).then_some(picture)
+        room.intersects(&bounds).then_some(bounds)
+    }
+
+    pub(in crate::editor) fn folder(&self, path: &Path) -> Option<Folder> {
+        let bounds = self.bounds(path)?;
+        let path = self.own(path)?;
+        let face = self.face(path);
+        Some(Folder {
+            path: path.clone(),
+            bounds,
+            front: self.shelf.spots[self.place(path)?].front.clone(),
+            tint: self.tint(path),
+            print: Print {
+                under: face.clone(),
+                face,
+                clear: 1.,
+            },
+        })
     }
 
     pub(in crate::editor) fn begin_anew(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -927,12 +945,12 @@ impl Gallery {
     }
 
     fn reveal(&self, at: usize) -> f32 {
-        let Some(spot) = self.poster.spots.get(at) else {
+        let Some(spot) = self.shelf.spots.get(at) else {
             return 0.;
         };
         let lead = margin(self.view().width.into()) * 0.7;
-        let low = f32::from(spot.cell.bottom()) + 1.4 * lead + self.need() - self.room();
-        let top = f32::from(spot.cell.top()) - lead;
+        let low = f32::from(spot.folder.bottom()) + 1.4 * lead + self.need() - self.room();
+        let top = f32::from(spot.folder.top()) - lead - above(spot.folder.size.height.into());
         let offset = self.scroll.end().max(low).min(top.max(0.));
         offset.clamp(0., self.most())
     }
@@ -965,13 +983,9 @@ impl Gallery {
         if at.y < px(self.scene.sheet + BAR) || at.y > px(self.scene.stack.page) {
             return None;
         }
-        let own = self.stands(Instant::now()).find(|(_, spot, stand)| {
-            let picture = stand.own(spot.picture);
-            let mut folder = picture;
-            folder.origin.y -= px(STRIP);
-            folder.size.height += px(STRIP);
-            let others = [stand.cell, stand.own(spot.patch), folder];
-            others.iter().any(|bounds| bounds.contains(&at)) || ear(picture).holds(at)
+        let own = self.stands(Instant::now()).find(|(.., folder)| {
+            let strip = Bounds::from_corners(folder.origin - pos(0., STRIP), folder.top_right());
+            folder.contains(&at) || strip.contains(&at) || ear(*folder).holds(at)
         });
         own.map(|(path, ..)| Mark::Project(path.clone()))
     }
@@ -996,8 +1010,8 @@ impl Gallery {
             Mark::Folder(which) => Err(*which),
         });
         let near = |at: usize, down: bool| {
-            let from = &self.poster.spots[at];
-            let next = self.poster.spots.iter().enumerate().filter(|(_, spot)| {
+            let from = &self.shelf.spots[at];
+            let next = self.shelf.spots.iter().enumerate().filter(|(_, spot)| {
                 spot.row
                     == if down {
                         from.row + 1
@@ -1005,7 +1019,7 @@ impl Gallery {
                         from.row.wrapping_sub(1)
                     }
             });
-            let far = |spot: &Spot| f32::from(spot.cell.left() - from.cell.left()).abs();
+            let far = |spot: &Spot| f32::from(spot.folder.left() - from.folder.left()).abs();
             let next = next.min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
             next.map(|(at, _)| at)
         };
@@ -1071,9 +1085,8 @@ impl Gallery {
             Some(Mark::Folder(_)) => return None,
             None => first()?,
         };
-        let spot = &self.poster.spots[self.place(&path)?];
-        let stand = self.stand(&path, spot, Instant::now());
-        let corner = stand.own(spot.picture).origin + pos(24., 24.);
+        let spot = &self.shelf.spots[self.place(&path)?];
+        let corner = self.stand(&path, spot, Instant::now()).origin + pos(24., 24.);
         Some((path, corner))
     }
 
@@ -1112,16 +1125,17 @@ impl Gallery {
     }
 
     pub(in crate::editor::view) fn name_seat(&self, project: &Path) -> Option<NameSeat> {
-        let spot = &self.poster.spots[self.place(project)?];
-        let (left, line) = (spot.patch.left(), spot.line);
-        let spare = (spot.size * 0.15).round();
-        let first = line.bottom() - px(spot.step);
-        let wide = line.right() - left + px(14.);
-        let corner = point(left, first - px(spare)) + pos(0., self.level());
+        let spot = &self.shelf.spots[self.place(project)?];
+        let Front { line, letter, .. } = *spot.front;
+        let (side, spare) = (8., (letter * 0.15).round());
+        let lift = LIFT * self.lift(project, Instant::now());
+        let line = line + spot.folder.origin + pos(0., self.level() - lift);
+        let corner = line.origin - pos(side, spare);
+        let room = line.size + size(px(2. * side), px(2. * spare));
         Some(NameSeat {
-            bounds: Bounds::new(corner, size(wide, px(spot.step + 2. * spare))),
-            inset: line.left() - left,
-            size: spot.size,
+            bounds: Bounds::new(corner, room),
+            inset: px(side),
+            size: letter,
             background: self.tint(project).face,
         })
     }
@@ -1184,6 +1198,13 @@ impl Gallery {
     }
 
     pub(in crate::editor) fn stage(&mut self, scene: Scene) {
+        let fold = scene.fold.as_ref();
+        if let Some((fold, path)) = fold.and_then(|fold| Some((fold, fold.taken()?))) {
+            let (face, under, clear) = self.shown_face(path, Instant::now());
+            if !matches!(face, Face::Coming) {
+                fold.renew(Print { face, under, clear });
+            }
+        }
         self.scene = scene;
     }
 
@@ -1193,6 +1214,7 @@ impl Gallery {
         faces.values().any(|own| own.slide.moving(now))
             || self.scroll.moving(now)
             || self.stir.as_ref().is_some_and(stirs)
+            || self.lifts.values().any(|lift| lift.moving(now))
     }
 
     fn drawn(&self, now: Instant, renamed: Option<&Path>) -> Vec<Drawn> {
@@ -1201,27 +1223,25 @@ impl Gallery {
         let stir = self.stir.as_ref().filter(|stir| stir.share.moving(now));
         let mut drawn = vec![];
         for (path, spot, stand) in self.stands(now).rev() {
-            let marked = lit == Some(Mark::Project(path.clone()));
-            let mut look = stand.look(&spot.look(marked));
-            let renames = renamed == Some(path);
-            if renames {
-                look.said.clear();
-                look.patch = None;
+            if scene.fold.as_ref().is_some_and(|fold| fold.takes(path)) {
+                continue;
             }
+            let lift = self.lift(path, now);
             let (face, under, clear) = self.shown_face(path, now);
             let fresh = stir.filter(|stir| !stir.from.contains_key(path));
             drawn.push(Drawn {
-                look,
-                face,
-                card: self.tint(path),
-                lit: marked,
-                round: if spot.level == 2 { 7. } else { 10. },
+                folder: Folder {
+                    path: path.clone(),
+                    bounds: stand - pos(0., LIFT * lift),
+                    front: spot.front.clone(),
+                    tint: self.tint(path),
+                    print: Print { face, under, clear },
+                },
+                lift,
                 fade: fresh.map_or(1., |stir| stir.share.at(now)),
-                clear,
-                under,
-                ring: marked && self.chosen,
+                ring: self.chosen && lit == Some(Mark::Project(path.clone())),
                 open: scene.open.get(path).copied(),
-                taken: scene.fold.as_ref().is_some_and(|fold| fold.takes(path)),
+                titled: renamed != Some(path),
             });
         }
         drawn
@@ -1280,8 +1300,8 @@ impl Gallery {
         let Some(Mark::Project(path)) = self.lit().filter(|_| !self.chosen) else {
             return None;
         };
-        let spot = &self.poster.spots[self.place(&path)?];
-        let Stand { cell, .. } = self.stand(&path, spot, Instant::now());
+        let spot = &self.shelf.spots[self.place(&path)?];
+        let cell = self.stand(&path, spot, Instant::now());
         let text = SharedString::from(self.told(&path));
         let area = div()
             .absolute()

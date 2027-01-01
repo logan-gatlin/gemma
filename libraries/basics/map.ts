@@ -1,5 +1,5 @@
 import { gp, type Kind, type Node } from "@gemma/core";
-import { itemOf, typeOf } from "@gemma/core/internal.ts";
+import { diagram, itemOf, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
 import { chip } from "./lists.ts";
 
@@ -46,9 +46,15 @@ export default class Map<T, U> {
     const { step } = this;
     if (!step) return;
     const results: U[] = [];
-    for (let index = 0; index < list.length; index++) {
-      const value = step.execute({ item: list[index], index })?.result;
-      if (value !== undefined) results.push(value);
+    let index = 0;
+    try {
+      for (; index < list.length; index++) {
+        const value = step.execute({ item: list[index], index })?.result;
+        if (value !== undefined) results.push(value);
+      }
+    } catch (error) {
+      diagram({ failed: index });
+      throw error;
     }
     return { list: results };
   }
@@ -58,7 +64,7 @@ export default class Map<T, U> {
     const room = this.step ? 153 : 102, middle = room + 24, width = middle * 2;
     const glass = canvas(width, height, p => p.rect(0, 0, width, height, "glass")).absolute().inset(0).width("100%");
     const items = canvas(width, height, p => {
-      chips(p, 7, room, list, count, this.step && output ? count - 1 : -1, kind);
+      chips(p, 7, room, list, count, this.step ? output ? count - 1 : diagram<{ failed: number }>()?.failed ?? -1 : -1, kind);
       p.path(`M${middle - 8} 23.5h16m-6-5 6 5-6 5`, { stroke: ink, width: 2 });
       chips(p, middle + 17, room, output?.list, output?.list.length ?? count, (output?.list.length ?? 0) - 1);
     });

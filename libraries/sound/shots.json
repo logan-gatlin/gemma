@@ -112,7 +112,7 @@
     "empty": { "values": { "modes": [] } },
     "long": { "values": { "modes": [{ "frequency": 89, "decay": 3.16, "gain": -0.143 }] } }
   },
-  "duck": {
+  "auto-lower-volume": {
     "dipping": {
       "inputs": { "sound": "bed.sound", "key": "key.sound" },
       "values": { "depth": 24, "attack": 0.04, "release": 0.8 },
@@ -153,7 +153,7 @@
       }
     }
   },
-  "room": {
+  "reverb": {
     "sounding": {
       "inputs": { "sound": "tone.sound" },
       "after": 0.5,

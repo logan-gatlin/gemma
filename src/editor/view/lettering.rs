@@ -161,8 +161,16 @@ impl Word {
     }
 
     fn cut(&self, size: f32) -> Option<CutPath> {
+        Some(self.traced(|at| at.map(|v| px(v * size)))?.cut(1.))
+    }
+
+    pub fn bent(&self, from: Pos, size: f32, place: impl Fn(Pos) -> Pos) -> Option<gpui::Path> {
+        self.drawn.then_some(())?;
+        self.traced(|at| place(from + at.map(|v| px(v * size))))
+    }
+
+    fn traced(&self, at: impl Fn(gpui::Point<f32>) -> Pos) -> Option<gpui::Path> {
         let mut pen = PathBuilder::fill();
-        let at = |at: gpui::Point<f32>| at.map(|v| px(v * size));
         for step in &self.steps {
             match *step {
                 GlyphStep::MoveTo(to) => pen.move_to(at(to)),
@@ -172,14 +180,7 @@ impl Word {
                 GlyphStep::Close => pen.close(),
             }
         }
-        Some(pen.build().ok()?.cut(1.))
-    }
-
-    pub fn descent(&self) -> f32 {
-        if !self.drawn {
-            return FALL;
-        }
-        corners(&self.steps).fold(0., |low, at| low.max(at.y))
+        pen.build().ok()
     }
 
     pub fn aside(&self) -> bool {
@@ -236,11 +237,6 @@ impl Name {
         let gaps = self.words.len().saturating_sub(1) as f32 * self.gap;
         let over = self.words.last().map_or(0., |word| word.reach - word.width);
         self.words.iter().map(|word| word.width).sum::<f32>() + gaps + over
-    }
-
-    pub fn hangs(&self) -> bool {
-        let mut words = self.words.iter();
-        words.any(|word| word.text.contains(['g', 'j', 'p', 'q', 'y', 'Q']))
     }
 
     pub fn lines(&self, room: f32) -> Option<usize> {

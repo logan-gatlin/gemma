@@ -50,7 +50,7 @@ func point(_ kind: CGEventType, _ position: CGPoint, dx: Int64 = 0, dy: Int64 = 
 func position() -> CGPoint { CGEvent(source: nil)!.location }
 
 if picture == "start" {
-    let tile = CGPoint(x: box.minX + 400, y: box.minY + 250)
+    let tile = CGPoint(x: box.minX + 140, y: box.minY + 180)
     point(.mouseMoved, tile)
     try save(picture)
     point(.leftMouseDown, tile)

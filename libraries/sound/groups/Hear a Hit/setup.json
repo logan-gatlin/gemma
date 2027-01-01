@@ -16,7 +16,7 @@
         "hit-threshold": { "kind": "@gemma/math#math", "at": [920, 420], "values": { "op": "Add", "b": 0.18 }, "inputs": {"a": "hit-recent.result"} },
         "hit-minimum": { "kind": "@gemma/math#math", "at": [1380, 420], "values": { "op": "Max", "b": 0.33 }, "inputs": {"a": "hit-threshold.result"} },
         "hit-louder": { "kind": "@gemma/math#compare", "at": [1840, 0], "inputs": {"a": "hit-listen.level", "b": "hit-minimum.result"} },
-        "hit-attack": { "kind": "@gemma/signals#rising-edge", "at": [2300, 0], "values": {"hold": 0}, "inputs": {"trigger": "hit-louder.result"} }
+        "hit-attack": { "kind": "@gemma/signals#turns-on", "at": [2300, 0], "values": {"hold": 0}, "inputs": {"trigger": "hit-louder.result"} }
       }
     }
   }

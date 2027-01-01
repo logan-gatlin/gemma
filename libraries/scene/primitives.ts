@@ -45,7 +45,7 @@ function pointOf(side: Cube, s: number, t: number, round: boolean) {
 function remember<T>(cache: Map<string, T>, key: string, weigh: (made: T) => number, build: () => T) {
   const result = cache.get(key) ?? build();
   cache.delete(key);
-  let room = 1e6 - weigh(result);
+  let room = 3e6 - weigh(result);
   [...cache].reverse().forEach(([old, made], i) => {
     if (i > 6 || (room -= weigh(made)) < 0) cache.delete(old);
   });

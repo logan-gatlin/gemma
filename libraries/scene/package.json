@@ -38,7 +38,7 @@
     "groups": {
       "Shapes": ["mesh", "model", "point-cloud", "extrude", "sweep", "deform", "edges"],
       "Surface": ["material", "wrap-drawing", "surface-shader"],
-      "Camera": ["render", "camera", "lens", "window", "project-point", "pick-object", "fit-projector"],
+      "Camera": ["render", "camera", "lens", "window-camera", "project-point", "pick-object", "fit-projector"],
       "Light": ["lamp", "sun", "ambient-light"],
       "Move": ["object", "transform-3d", "transform", "parent", "look-at", "animation", "rigid-bodies", "attach-to-surface", "apply-transform", "motion-map"],
       "Many": ["distribute", "instance", "color-from-picture", "pose", "connect"],
@@ -76,7 +76,7 @@
       "instance": "./instance.ts",
       "camera": "./camera.ts",
       "lens": "./lens.ts",
-      "window": "./window.ts",
+      "window-camera": "./window-camera.ts",
       "project-point": "./project-point.ts",
       "render": "./render.ts",
       "pick-object": "./pick-object.ts",

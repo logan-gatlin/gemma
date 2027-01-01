@@ -1520,7 +1520,7 @@
       }
     }
   },
-  "chain": {
+  "join-lists": {
     "sounds": {
       "inputs": { "list0": "list.value" },
       "after": 0.008333333333333333,

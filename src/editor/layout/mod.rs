@@ -12,6 +12,7 @@ mod relationships;
 mod shorten;
 mod slid;
 mod sockets;
+mod survey;
 mod terminals;
 
 #[cfg(not(target_family = "wasm"))]
@@ -23,6 +24,7 @@ use shorten::short_title;
 pub(super) use shorten::{Caption, caption, ellipsize};
 pub(super) use slid::{Lean, Strip};
 use sockets::Span;
+pub(super) use survey::{Kept, Survey};
 pub(super) use terminals::{Door, ENVELOPE, FIRST_TAG};
 #[cfg(not(target_family = "wasm"))]
 pub(super) use typography::Typography;
@@ -50,6 +52,7 @@ pub(super) struct CardLayout {
     pub hidden_ports: Vec<(Socket, Berth)>,
     pub bounds: Bounds<Pixels>,
     pub header: Bounds<Pixels>,
+    pub named: Option<Bounds<Pixels>>,
     pub corner: f32,
     pub own: bool,
     pub empty: bool,
@@ -68,6 +71,7 @@ pub(super) struct CardLayout {
     pub doors: Vec<gemma::Endpoint>,
     opening: Pixels,
     pending: Option<(Card, PortLayout)>,
+    pub survey: Option<Arc<Survey>>,
 }
 
 impl From<&LongText> for TextField {
@@ -175,6 +179,7 @@ impl CardLayout {
             hidden_ports: vec![],
             bounds: Bounds::default(),
             header: Bounds::default(),
+            named: None,
             corner: shown.root.corner(),
             own: true,
             empty: false,
@@ -187,6 +192,7 @@ impl CardLayout {
             strips: vec![],
             names: Default::default(),
             pending: Some((shown.clone(), ports.clone())),
+            survey: None,
             ports,
             pieces: vec![],
             text_fields,
@@ -224,12 +230,12 @@ impl CardLayout {
             return false;
         };
         self.ports = original;
-        self.settle(
-            spec,
-            [Some(&card.root), card.face.as_deref()],
-            width,
-            &mut measure,
-        );
+        let mut survey = Survey::begin(self, card.clone());
+        let sides = [Some(&*card.root), card.face.as_deref()];
+        self.settle(spec, sides, width, &mut |asked| {
+            survey.find(asked, &mut measure)
+        });
+        self.survey = Some(Arc::new(survey));
         true
     }
 }

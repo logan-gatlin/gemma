@@ -741,6 +741,7 @@ mod tests {
 
     fn slow(verb: &str, ms: f64) -> Slow {
         Slow {
+            start: Instant::now(),
             at: Instant::now(),
             gesture: "move".into(),
             verb: verb.into(),

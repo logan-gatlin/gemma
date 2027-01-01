@@ -76,6 +76,12 @@ pub(super) enum Placement {
     Grown(Bounds<Pixels>),
 }
 
+impl Placement {
+    pub fn read(&self) -> bool {
+        matches!(self, Self::Read | Self::Found)
+    }
+}
+
 pub(super) struct Seated {
     spot: Spot,
     stood: Option<Bounds<Pixels>>,
@@ -298,29 +304,57 @@ impl Editor {
     pub(super) fn part_cards(&mut self) -> bool {
         if self.crowd.is_empty()
             || self.worker.changing_slots()
-            || !self.worker.shows_faces()
-            || self.measure_layout
+            || !self.worker.knows_cards()
+            || self.layouts.keys().any(|id| self.measures(id))
             || !matches!(self.drag, None | Some(Drag::Wire { .. }))
             || self.film.is_some()
         {
             return false;
         }
         let crowd = std::mem::take(&mut self.crowd);
+        let moves = self.partings(&self.positions, &crowd);
+        let read = crowd.values().any(Placement::read);
+        if read {
+            let mut history = std::mem::take(&mut self.history);
+            history.part(|places| self.partings(places, &crowd));
+            self.history = history;
+        }
+        for (id, way) in &moves {
+            let at = self.positions.get_mut(id).expect("a card on the canvas");
+            if !read {
+                let flight = self.afloat.entry(id.clone());
+                flight.or_insert_with(|| Flight::from(*at));
+            }
+            *at += *way;
+        }
+        !moves.is_empty()
+    }
+
+    pub(super) fn measures(&self, id: &str) -> bool {
+        let layout = self.layouts.get(id);
+        layout.is_some_and(CardLayout::needs_measurement)
+            && self.worker.previews.displays.contains_key(id)
+    }
+
+    fn partings(
+        &self,
+        places: &HashMap<String, Pos>,
+        crowd: &HashMap<String, Placement>,
+    ) -> Vec<(String, Pos)> {
         let routes = &self.worker.snapshot.routes;
         let mut canvases: HashMap<_, Vec<_>> = HashMap::new();
         for id in self.order.iter() {
             if self.worker.snapshot.parents.contains_key(id) {
                 continue;
             }
-            if let (Some(at), Some(layout)) = (self.positions.get(id), self.layouts.get(id)) {
+            if let (Some(at), Some(layout)) = (places.get(id), self.layouts.get(id)) {
                 let cards = canvases.entry(routes.home(id)).or_default();
                 cards.push((id.clone(), Seated::of(layout, *at, crowd.get(id))));
             }
         }
         let mut moves = vec![];
         let found = |id: &String| matches!(crowd.get(id), Some(Placement::Found));
-        let read = |seat: &Placement| matches!(seat, Placement::Read | Placement::Found);
-        let read = crowd.values().any(read);
+        let read = crowd.values().any(Placement::read);
         for mut cards in canvases.into_values() {
             cards.sort_by_key(|(id, _)| found(id));
             let placed = cards.partition_point(|(id, _)| !found(id));
@@ -334,15 +368,7 @@ impl Editor {
             let ways = ids.into_iter().zip(ways);
             moves.extend(ways.filter(|(_, way)| *way != Pos::default()));
         }
-        for (id, way) in &moves {
-            let at = self.positions.get_mut(id).expect("a card on the canvas");
-            if !read {
-                let flight = self.afloat.entry(id.clone());
-                flight.or_insert_with(|| Flight::from(*at));
-            }
-            *at += *way;
-        }
-        !moves.is_empty()
+        moves
     }
 
     pub(super) fn arriving(&self, canvas: Option<&str>) -> Vec<Spot> {

@@ -1,5 +1,5 @@
 import { fraction } from "@gemma/core/internal.ts";
-import { rangePanel } from "./range-panel.ts";
+import { scalePanel } from "./scale-panel.ts";
 
 type Row = {
   /** The number to limit. */
@@ -37,6 +37,6 @@ export default class Clamp {
       if (n == null || result == null || min === undefined || max === undefined) return null;
       return min === max ? 0.5 : fraction(n, min, max);
     };
-    return rangePanel(["value", value], ["min", min], ["max", max], ["result", result], share(result), share(value));
+    return scalePanel(["value", value], ["min", min], ["max", max], ["result", result], share(result), share(value));
   }
 }

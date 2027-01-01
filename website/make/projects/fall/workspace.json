@@ -6,7 +6,7 @@
       "inputs": {
         "camera": "camera-2.camera",
         "light0": "list-59.value",
-        "object0": "chain-4.chain"
+        "object0": "join-lists-4.joined"
       }
     },
     "camera-2": {
@@ -20,8 +20,8 @@
       "at": [4136, 572],
       "values": { "viewAngle": 27, "size": [1440, 900] }
     },
-    "chain-4": {
-      "kind": "@gemma/basics#chain",
+    "join-lists-4": {
+      "kind": "@gemma/basics#join-lists",
       "at": [4664, 1210],
       "inputs": { "list0": "rigid-bodies-5.objects", "list1": "list-51.value" }
     },

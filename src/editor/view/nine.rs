@@ -1,6 +1,6 @@
 use super::{
     art::Art,
-    flower::{Drawn, Form, HUB, Line, Middle, Pose, Stem, toward},
+    flower::{AROUND, Drawn, Form, HUB, Line, Middle, Pose, SEATS, Stem, toward},
     menu::{Choice, Choices, Item, Page},
     palette::{CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SKY, VIOLET, YELLOW},
     plant::{Level, Under},
@@ -68,14 +68,13 @@ impl Heart {
 pub(super) enum Stand {
     Always,
     Sometimes(bool),
-    Between(usize, usize, bool),
 }
 
 #[derive(Clone, Default)]
 pub(super) struct Nine {
     pub heart: Heart,
-    pub stands: [Option<Stand>; 9],
-    petals: [Option<Choice>; 9],
+    pub stands: [Option<Stand>; SEATS],
+    petals: [Option<Choice>; SEATS],
 }
 
 impl Index<usize> for Nine {
@@ -163,77 +162,143 @@ pub(super) fn step(form: &Form, from: Option<usize>, key: &str) -> Option<usize>
 }
 
 pub(super) fn clockwise(choices: &mut [Choice]) {
-    let count = choices.len();
+    let (count, compass) = (choices.len(), Form::compass());
     for (i, choice) in choices.iter_mut().enumerate() {
-        let seat = flower::AROUND[(6 + (i * 8 + count / 2) / count) % 8];
+        let seat = compass[(6 + (i * 8 + count / 2) / count) % 8];
         choice.seat = Some(seat);
         choice.color = COLORS[seat];
     }
 }
 
-pub(super) fn arrange(mut choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
-    if choices.len() > ORDER.len()
-        && choices
-            .iter()
-            .any(|choice| matches!(choice.item, Item::Untangle(_)))
-    {
-        choices.retain(Choice::there);
-        if choices.len() > ORDER.len() {
-            for choice in &mut choices[ORDER.len() - 2..] {
-                choice.seat = None;
-            }
-        }
-    }
-    let mut nine: [Option<Choice>; 9] = array::from_fn(|_| None);
+fn always(choice: &Choice) -> bool {
+    choice.stand == Stand::Always
+}
+
+fn gap(big: impl Fn(usize) -> bool, seat: usize) -> Option<usize> {
+    let back = AROUND.into_iter().rev().cycle();
+    let back = back.skip_while(|at| *at != seat).take(AROUND.len());
+    back.into_iter().find(|at| big(*at))
+}
+
+fn seated(choices: Vec<Choice>) -> Option<[Option<Choice>; SEATS]> {
+    let mut nine: [Option<Choice>; SEATS] = array::from_fn(|_| None);
+    let (big, slim): (Vec<_>, Vec<_>) = choices.into_iter().partition(always);
     let mut loose = vec![];
-    let fixed = |choice: &Choice| choice.stand == Stand::Always;
-    let (fixed, slim): (Vec<_>, Vec<_>) = choices.into_iter().partition(fixed);
-    for choice in fixed.into_iter().chain(slim) {
+    for choice in big {
         match choice.seat {
             Some(at) if at != HUB && nine[at].is_none() => nine[at] = Some(choice),
             _ => loose.push(choice),
         }
     }
-    let free: Vec<_> = ORDER.into_iter().filter(|at| nine[*at].is_none()).collect();
+    let wanted = |at: &usize| slim.iter().any(|choice| choice.seat == Some(*at));
+    let free = ORDER.into_iter().filter(|at| nine[*at].is_none());
+    let (last, first): (Vec<_>, Vec<_>) = free.partition(wanted);
+    let free: Vec<_> = first.into_iter().chain(last).collect();
     if loose.len() > free.len() {
-        let room = free.len().saturating_sub(1);
-        loose = loose.into_iter().skip(turn * room).collect();
-        if loose.len() > free.len() {
-            let rest = loose.split_off(room);
-            let more = Choice::new(Item::More, "More").placed(Art::More, CREAM, HUB);
-            loose.push(
-                match rest.iter().any(|choice| choice.stand == Stand::Always) {
-                    true => more,
-                    false => more.sometimes(rest.iter().any(Choice::there)),
-                },
-            );
-        }
+        return None;
     }
-    let always = |choice: &Choice| choice.stand == Stand::Always;
-    let steady = !loose.iter().all(always) && nine.iter().flatten().chain(&loose).any(always);
     for (at, choice) in free.into_iter().zip(loose) {
         let color = COLORS[at];
         nine[at] = Some(Choice { color, ..choice });
     }
-    let ring = Form::ring(|seat| nine[seat].is_some());
-    for (n, seat) in ring.iter().enumerate() {
-        let color = |at: usize| nine[at].as_ref().map(|choice| choice.color);
-        let before = ring[(n + ring.len() - 1) % ring.len()];
-        if before != *seat && color(before) == color(*seat) {
-            let free = COLORS
-                .into_iter()
-                .find(|free| (0..9).all(|at| color(at) != Some(*free)));
-            let choice = nine[*seat].as_mut().expect("a petal");
-            choice.color = free.unwrap_or(choice.color);
+    let big: [bool; SEATS] = array::from_fn(|at| nine[at].is_some());
+    let gap = |at: usize| gap(|at| big[at], at);
+    let mut held = vec![];
+    let (own, loose): (Vec<_>, Vec<_>) = slim.into_iter().partition(|choice| choice.seat.is_some());
+    for choice in own.into_iter().chain(loose) {
+        let free = |at: &usize| !big[*at] && !held.contains(&gap(*at));
+        let (at, color) = match choice.seat {
+            Some(at) => (Some(at).filter(free)?, choice.color),
+            None => {
+                let at = ORDER.into_iter().find(free)?;
+                (at, COLORS[at])
+            }
+        };
+        held.push(gap(at));
+        nine[at] = Some(Choice { color, ..choice });
+    }
+    Some(nine)
+}
+
+fn colored(nine: &mut [Option<Choice>; SEATS]) {
+    let all = Form::ring(|seat| nine[seat].is_some());
+    let big = Form::ring(|seat| nine[seat].as_ref().is_some_and(always));
+    for ring in [all, big] {
+        for (n, seat) in ring.iter().enumerate() {
+            let color = |at: usize| nine[at].as_ref().map(|choice| choice.color);
+            let before = ring[(n + ring.len() - 1) % ring.len()];
+            if before != *seat && color(before) == color(*seat) {
+                let free = COLORS
+                    .into_iter()
+                    .find(|free| (0..SEATS).all(|at| color(at) != Some(*free)));
+                let choice = nine[*seat].as_mut().expect("a petal");
+                choice.color = free.unwrap_or(choice.color);
+            }
         }
     }
+}
+
+fn paged(choices: Vec<Choice>, turn: usize) -> Vec<Choice> {
+    let big = choices.into_iter().filter(Choice::there);
+    let mut big: Vec<_> = big
+        .map(|choice| Choice {
+            stand: Stand::Always,
+            ..choice
+        })
+        .collect();
+    if big.len() > ORDER.len() {
+        let room = ORDER.len() - 1;
+        big.sort_by_key(|choice| choice.seat.is_none_or(|seat| seat == HUB));
+        let pinned = big.iter().filter(|choice| choice.seat.is_some()).count();
+        let pinned = pinned.min(room - 1);
+        let rest = big.split_off(pinned);
+        let each = room - pinned;
+        let mut rest: Vec<_> = rest.into_iter().skip(turn * each).collect();
+        if rest.len() > each + 1 {
+            rest.truncate(each);
+            rest.push(Choice::new(Item::More, "More").placed(Art::More, CREAM, HUB));
+        }
+        big.extend(rest);
+    }
+    big
+}
+
+fn led(choices: &[Choice], turn: usize) -> Option<Vec<Choice>> {
+    let here = choices.iter().filter(|choice| choice.there()).cloned();
+    let (mut big, slim): (Vec<_>, Vec<_>) = here.partition(always);
+    if big.is_empty() || slim.is_empty() {
+        return None;
+    }
+    if big.len() + slim.len() > ORDER.len() {
+        let rest = big.split_off(ORDER.len() - 1 - slim.len());
+        if turn > 0 {
+            return Some(paged(rest, turn - 1));
+        }
+        big.push(Choice::new(Item::More, "More").placed(Art::More, CREAM, HUB));
+    }
+    big.extend(slim);
+    Some(big)
+}
+
+pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
+    let fits = match choices.iter().any(always) {
+        true => seated(choices.clone()),
+        false => None,
+    };
+    debug_assert!(
+        fits.is_some() || choices.len() > ORDER.len() || !choices.iter().any(always),
+        "more slim petals than gaps: {:?}",
+        choices
+            .iter()
+            .map(|choice| &choice.text)
+            .collect::<Vec<_>>()
+    );
+    let fits = fits.or_else(|| seated(led(&choices, turn)?));
+    let fits = fits.or_else(|| seated(paged(choices, turn)));
+    let mut nine = fits.expect("a page fits");
+    colored(&mut nine);
     let stands = nine.each_ref();
-    let mut stands = stands.map(|choice| choice.as_ref().map(|choice| choice.stand));
-    if steady {
-        for seat in ORDER {
-            stands[seat].get_or_insert(Stand::Sometimes(false));
-        }
-    }
+    let stands = stands.map(|choice| choice.as_ref().map(|choice| choice.stand));
     for petal in &mut nine {
         petal.take_if(|choice| !choice.there());
     }
@@ -755,7 +820,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::flower::{AROUND, Bloom},
+        super::flower::{Bloom, NOOK, apart},
         *,
     };
 
@@ -767,7 +832,11 @@ mod tests {
         };
         let names = |nine: &Nine| {
             let name = |choice: &Option<Choice>| choice.as_ref().map_or("", |c| &c.text).to_owned();
-            nine.petals.iter().map(name).collect::<Vec<_>>().join(" ")
+            nine.petals[..9]
+                .iter()
+                .map(name)
+                .collect::<Vec<_>>()
+                .join(" ")
         };
         let few = || vec![choice("a", None), choice("z", Some(8)), choice("b", None)];
         let hub = || {
@@ -788,6 +857,14 @@ mod tests {
         all.sort_unstable();
         assert_eq!(all, (0..22).collect::<Vec<_>>());
         assert!(seen(1).contains("More") && !seen(2).contains("More"));
+        let slim = |text: &str, seat| choice(text, Some(seat)).sometimes(true);
+        let mixed = |turn| {
+            let big = (0..9).map(|n| choice(&n.to_string(), None));
+            let slim = [slim("x", 8), slim("y", 6), slim("z", 0)];
+            names(&arrange(big.chain(slim).collect(), turn, Heart::default()))
+        };
+        assert_eq!(mixed(0), "z 0 More 3  1 y 2 x");
+        assert_eq!(mixed(1), " 4 8 7  5  6 ");
     }
 
     #[test]
@@ -853,51 +930,48 @@ mod tests {
         let shown = taken(&[&fixed[..], &[(6, Some(true))]].concat());
         assert_eq!(shown(pos(108., 225.)), None);
         assert_eq!(shown(pos(9., 9.)), Some(HUB));
-        let alone = taken(&[(1, None), (3, Some(true)), (0, Some(false))]);
+        let alone = taken(&[(1, None), (3, Some(true))]);
         assert_eq!(alone(pos(0., -400.)), None);
     }
 
     #[test]
-    fn inserting_a_petal_keeps_even_the_optional_petals_in_place() {
-        let mut choices = vec![
-            Choice::new(Item::AddNode, ""),
-            Choice::new(Item::Channels, ""),
-            Choice::new(Item::Playback, ""),
-            Choice::new(Item::Leave, "").sometimes(true),
-            Choice::new(Item::More, "").seat(0).sometimes(true),
-            Choice::new(Item::More, "").seat(2).sometimes(true),
-            Choice::new(Item::More, "").seat(8).sometimes(true),
-        ];
-        let form = |list| Form::of(&arrange(list, 0, Heart::default()), None);
-        let before = form(choices.clone());
-        choices.push(Choice::new(Item::SelectAll, "").between(1, 2, true));
-        let after = form(choices);
-        assert_eq!(after.seats.len(), 8);
-        for seat in before.seats.iter().copied() {
-            assert_eq!(
-                before.petal(seat, 1., 0., 0.),
-                after.petal(seat, 1., 0., 0.)
-            );
-        }
-    }
-
-    #[test]
-    fn a_petal_that_comes_or_goes_moves_no_fixed_one() {
-        for sometimes in 0..255_u32 {
+    fn a_slim_petal_stands_in_the_middle_of_its_gap_and_moves_no_big_one() {
+        let seats = [Form::compass(), vec![NOOK]].concat();
+        for pattern in 0..2 * 3_u32.pow(8) {
+            let kind = |n: usize| match pattern / 3_u32.pow(n as u32) {
+                nook if n == 8 => 2 * nook,
+                kind => kind % 3,
+            };
+            let bigs: Vec<_> = (0..9).filter(|n| kind(*n) == 1).collect();
+            let slims: Vec<_> = (0..9).filter(|n| kind(*n) == 2).collect();
+            let gap = |seat: usize| gap(|at| bigs.iter().any(|n| seats[*n] == at), seat);
+            let gaps: std::collections::HashSet<_> = slims.iter().map(|n| gap(seats[*n])).collect();
+            if bigs.is_empty() || gaps.len() < slims.len() {
+                continue;
+            }
             let form = |there: u32| {
-                let choices = AROUND.into_iter().enumerate().map(|(n, seat)| {
-                    let choice = Choice::new(Item::More, "").placed(Art::More, CREAM, seat);
-                    match sometimes >> n & 1 {
-                        0 => choice,
+                let choices = (0..9).filter(|n| kind(*n) > 0).map(|n| {
+                    let choice = Choice::new(Item::More, "").placed(Art::More, CREAM, seats[n]);
+                    match kind(n) {
+                        1 => choice,
                         _ => choice.sometimes(there >> n & 1 == 1),
                     }
                 });
                 let nine = arrange(choices.collect(), 0, Heart::default());
                 (Form::of(&nine, None), nine)
             };
-            let (all, seen) = form(255);
-            assert_eq!(all.seats.len(), 8);
-            for there in [0, 0b0101_0101, 0b1001_1100, 0b0110_0011] {
+            let (all, seen) = form(511);
+            assert_eq!(all.seats.len(), bigs.len() + slims.len());
+            let half = std::f32::consts::PI / bigs.len() as f32;
+            for slim in &slims {
+                let way = all.way(seats[*slim]);
+                let mut near = bigs.iter().map(|n| apart(all.way(seats[*n]), way));
+                assert!(near.all(|off| off > half - 0.001));
+                let before = gap(seats[*slim]).expect("a big petal");
+                assert!((apart(all.way(before), way) - half).abs() < 0.001);
+                assert_eq!(all.cut(seats[*slim]).tip, all.cut(seats[slims[0]]).tip);
+            }
+            for there in [0, 0b1_0101_0101, 0b1001_1100] {
                 let (few, nine) = form(there);
                 let color = |nine: &Nine, seat: usize| nine[seat].as_ref().map(|c| c.color);
                 for seat in few.seats.iter().copied() {
@@ -906,11 +980,7 @@ mod tests {
                     assert_eq!(few.lines(), all.lines());
                     assert_eq!(color(&nine, seat), color(&seen, seat));
                 }
-                let fixed = AROUND
-                    .iter()
-                    .zip(0..)
-                    .filter(|(_, n)| sometimes >> n & 1 == 0);
-                assert!(fixed.into_iter().all(|(seat, _)| few.seats.contains(seat)));
+                assert!(bigs.iter().all(|n| few.seats.contains(&seats[*n])));
             }
         }
     }

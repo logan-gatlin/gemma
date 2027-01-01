@@ -20,7 +20,7 @@
           "inputs": {"a": "one.value", "b": "previous.selected"}
         },
         "free": {"kind": "@gemma/signals#switch", "at": [960, 460], "values": {"case1": true}, "inputs": {"case0": "~released.result"}},
-        "button": {"kind": "@gemma/signals#rising-edge", "at": [0, 1400], "values": {"hold": 0}, "inputs": {"trigger": "in.Go"}},
+        "button": {"kind": "@gemma/signals#turns-on", "at": [0, 1400], "values": {"hold": 0}, "inputs": {"trigger": "in.Go"}},
         "clock": {"kind": "@gemma/motion#clock", "at": [1440, -620]},
         "point": {"kind": "@gemma/signals#switch", "at": [960, -620], "values": {"case1": 0}, "inputs": {"case0": "in.In"}},
         "none": {"kind": "@gemma/basics#text", "at": [480, 980], "values": { "text": "" }},
@@ -53,7 +53,7 @@
         "live": {"kind": "@gemma/math#math", "at": [6720, 550], "values": { "op": "Mod", "b": 2 }, "inputs": {"a": "number.total"}},
         "progress": {"kind": "@gemma/signals#switch", "at": [7200, 0], "inputs": {"case0": "fade.progress", "case1": "one.value"}},
         "done": {"kind": "@gemma/math#equals", "at": [7680, 0], "inputs": {"a": "progress.selected", "b": "one.value"}},
-        "settling": {"kind": "@gemma/signals#rising-edge", "at": [7680, -520], "values": {"hold": 0.004}, "inputs": {"trigger": "done.result"}},
+        "settling": {"kind": "@gemma/signals#turns-on", "at": [7680, -520], "values": {"hold": 0.004}, "inputs": {"trigger": "done.result"}},
         "released": {
           "kind": "@gemma/math#logic",
           "at": [7680, -1020],

@@ -18,20 +18,20 @@
   "gemma": {
     "name": "Signals",
     "groups": {
-      "Notice": ["changed", "counter", "cue-list", "rising-edge", "switch"],
-      "Remember": ["delay", "hold", "previous", "sample"],
+      "Notice": ["changed", "counter", "cue-list", "switch", "turns-on"],
+      "Remember": ["capture-value", "delay", "hold", "previous"],
       "Channels": ["transmitter", "receiver"]
     },
     "nodes": {
       "switch": "./switch.ts",
       "changed": "./changed.ts",
-      "rising-edge": "./rising-edge.ts",
+      "turns-on": "./turns-on.ts",
       "counter": "./counter.ts",
       "cue-list": "./cue-list.ts",
       "delay": "./delay.ts",
       "hold": "./hold.ts",
       "previous": "./previous.ts",
-      "sample": "./sample.ts",
+      "capture-value": "./capture-value.ts",
       "transmitter": "./transmitter.ts",
       "receiver": "./receiver.ts"
     }

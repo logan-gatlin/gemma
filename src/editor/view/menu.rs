@@ -2,7 +2,7 @@ use super::{
     art::Art,
     authoring::packages::Want,
     files::{Command as File, Errand, Laid},
-    flower::{Bloom, HUB, TOP},
+    flower::{Bloom, HUB, NOOK, SEATS, TOP},
     library::Ware,
     nine::{Emblem, Heart, Nine, Stand},
     palette::{CREAM, FADED, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
@@ -69,7 +69,12 @@ pub(in crate::editor) struct Tab {
 pub(super) enum Page {
     First,
     Pairs(usize),
+    All,
+    Groups,
     Settings,
+    Reset,
+    Library,
+    Move,
     Export,
     Ship,
     Wireless,
@@ -111,7 +116,6 @@ pub(super) struct Asked {
     pub owned: bool,
     pub renames: bool,
     pub removes: bool,
-    pub ships: bool,
     pub travels: [bool; 2],
 }
 
@@ -245,10 +249,15 @@ impl Item {
             Self::Licenses => (Art::Words, SKY, 7),
             Self::Travel(Way::Undo) => (Art::Undo, PINK, 0),
             Self::Transfer(Transfer::Cut) => (Art::Cut, ORANGE, 0),
-            Self::Factory(_) | Self::ResetArgument(_) => (Art::Factory, ORANGE, 0),
+            Self::Factory(_) | Self::Turn(Page::Reset) => (Art::Factory, ORANGE, 0),
+            Self::ResetArgument(_) => return (Art::Factory, ORANGE, None),
+            Self::Turn(Page::All) => (Art::Dots, YELLOW, NOOK),
+            Self::Turn(Page::Groups) => (Art::Group, ROYAL, 3),
+            Self::Turn(Page::Library) => (Art::Library, SKY, 2),
+            Self::Turn(Page::Move) => (Art::Enter, GREEN, 0),
             Self::Transfer(Transfer::Copy) => (Art::Copy, SKY, 5),
             Self::Transfer(Transfer::Paste) => (Art::Paste, SKY, 8),
-            Self::Save(_) => (Art::Save, GREEN, 2),
+            Self::Save(_) => (Art::Save, GREEN, 3),
             Self::Travel(Way::Redo) => (Art::Redo, PINK, 2),
             Self::Replace => (Art::Replace, PINK, 2),
             Self::Name(_) => (Art::Rename, PINK, TOP),
@@ -289,25 +298,26 @@ impl Item {
             Self::Wireless(_) => (Art::Radio, YELLOW, 6),
             Self::Insert(_) => (Art::Insert, PINK, 7),
             Self::File(File::Export) => (Art::Screen, VIOLET, TOP),
-            Self::Tab(_, Deed::Rename) => (Art::Rename, PINK, TOP),
-            Self::Tab(_, Deed::SaveAs) => (Art::SaveAs, GREEN, 3),
-            Self::Tab(_, Deed::Export) => (Art::Export, ORANGE, 5),
+            Self::Tab(_, Deed::Rename) => (Art::Rename, PINK, 0),
+            Self::Tab(_, Deed::SaveAs) => (Art::SaveAs, GREEN, TOP),
+            Self::Tab(_, Deed::Export) => (Art::Export, ORANGE, 2),
             Self::Export(_) => (Art::Export, ORANGE, 2),
             Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
-            Self::Turn(Page::Ship) => (Art::Export, ORANGE, 5),
+            Self::Turn(Page::Ship) => (Art::Export, ORANGE, 2),
             Self::Independent(_) => (Art::Clock, VIOLET, 8),
-            Self::Turn(Page::Setups) => (Art::Plug, VIOLET, 3),
+            Self::Turn(Page::Setups) => (Art::Plug, ROYAL, 3),
             Self::Turn(Page::Paper) => (Art::Sheet, YELLOW, 0),
             Self::Turn(Page::Variants) => (Art::Library, SKY, 2),
             Self::Variant(_, gemma::Change::New(_)) => (Art::Plus, SKY, TOP),
             Self::Variant(_, gemma::Change::Rename(_)) => (Art::Rename, PINK, 6),
             Self::Variant(_, gemma::Change::Remove) => (Art::Bin, RED, 7),
-            Self::Turn(Page::Watch) => (Art::Enter, SKY, 6),
-            Self::CopyLend => (Art::Copy, VIOLET, 4),
-            Self::Share => (Art::Screen, VIOLET, 4),
-            Self::Turn(Page::Machines | Page::Show) => (Art::Screen, VIOLET, 8),
-            Self::Ungroup => (Art::Ungroup, CREAM, 8),
-            Self::Browse(_) => (Art::Library, SKY, 8),
+            Self::Turn(Page::Watch) => (Art::Enter, YELLOW, 0),
+            Self::CopyLend => (Art::Copy, ORANGE, 5),
+            Self::Share => (Art::Screen, ORANGE, 5),
+            Self::Turn(Page::Show) => (Art::Screen, VIOLET, 7),
+            Self::Turn(Page::Machines) => (Art::Screen, VIOLET, 8),
+            Self::Ungroup => (Art::Ungroup, CREAM, 2),
+            Self::Browse(_) => (Art::Library, SKY, 2),
             Self::Packages => (Art::Package, YELLOW, 7),
             other => return (other.art(), CREAM, None),
         };
@@ -372,6 +382,10 @@ impl Choice {
     pub fn seat(self, seat: usize) -> Self {
         let seat = Some(seat);
         Self { seat, ..self }
+    }
+
+    pub fn ungroup() -> Self {
+        Self::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G")
     }
 
     pub fn write_node(home: Destination) -> Self {
@@ -448,16 +462,18 @@ impl Choice {
         Self { stand, ..self }
     }
 
-    pub fn between(self, a: usize, b: usize, there: bool) -> Self {
-        let stand = Stand::Between(a, b, there);
-        Self { stand, ..self }
+    pub fn there(&self) -> bool {
+        self.stand != Stand::Sometimes(false)
     }
 
-    pub fn there(&self) -> bool {
-        !matches!(
-            self.stand,
-            Stand::Sometimes(false) | Stand::Between(_, _, false)
-        )
+    pub fn joined(mut list: Vec<Self>, page: Page, text: &str) -> Self {
+        let join = Self::new(Item::Turn(page), text).sometimes(!list.is_empty());
+        if list.len() != 1 {
+            return join;
+        }
+        let Self { color, seat, .. } = join;
+        let one = list.remove(0);
+        Self { color, seat, ..one }.sometimes(true)
     }
 
     pub fn offer(&mut self, choices: impl IntoIterator<Item = Self>) {
@@ -593,7 +609,7 @@ impl Editor {
         };
         let nine = self.nine(choices, cx);
         let does = |does: fn(&Item) -> bool| {
-            (0..9).find(|seat| nine[*seat].as_ref().is_some_and(|at| does(&at.item)))
+            (0..SEATS).find(|seat| nine[*seat].as_ref().is_some_and(|at| does(&at.item)))
         };
         let tap = does(|item| matches!(item, Item::Click(_)));
         let tap = tap.or_else(|| does(|item| matches!(item, Item::Unplug(_))));
@@ -659,12 +675,14 @@ impl Editor {
                 .collect();
             let one = vec![wire.clone()];
             let count = all.len();
-            return vec![
-                Choice::new(Item::Wireless(one), "This cable").placed(Art::Radio, YELLOW, TOP),
-                Choice::new(Item::Wireless(all), format!("All {count}"))
-                    .placed(Art::Radio, ORANGE, 7)
-                    .sometimes(count > 1),
-            ];
+            let one = Choice::new(Item::Wireless(one), "This cable");
+            let all = Choice::new(Item::Wireless(all), format!("All {count}"));
+            let all = all.placed(Art::Radio, ORANGE, 7);
+            let one = one.placed(Art::Radio, YELLOW, TOP);
+            return [one]
+                .into_iter()
+                .chain((count > 1).then_some(all))
+                .collect();
         }
         let end = Socket {
             endpoint: wire.to.clone(),
@@ -774,9 +792,6 @@ impl Editor {
                     Thing::Project(path) => (tabs::may_rename(path, cx), self.may_remove(path, cx)),
                     _ => (true, true),
                 };
-                if let Thing::Project(path) = thing {
-                    asked.ships = tabs::ships(path, cx);
-                }
             }
             _ => {}
         }
@@ -943,7 +958,11 @@ impl Editor {
                 let version = if *newer { "New version" } else { "Version" };
                 let version = Choice::new(Item::Version, version);
                 let connect = Choice::new(Item::Connect, "Connect an AI");
-                licenses.into_iter().chain([version, connect]).collect()
+                let chat = Choice::new(Item::Chat, "Chat");
+                licenses
+                    .into_iter()
+                    .chain([version, connect, chat])
+                    .collect()
             }
             (Whose::Start, _) => vec![
                 Choice::new(Item::File(File::New), "New project").placed(Art::Sheet, ORANGE, TOP),
@@ -953,7 +972,16 @@ impl Editor {
                 Choice::write_node(Destination::New),
                 Choice::new(Item::Packages, "Packages"),
             ],
+            (Whose::Canvas, Page::All) => self.all_choices(),
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
+            (Whose::Cards(cards), Page::Groups) => {
+                let group = Choice::new(Item::Group, "Group").keys("Ctrl+G").seat(TOP);
+                let ungroup = self.ungroups(cards).then(|| Choice::ungroup().seat(7));
+                [group].into_iter().chain(ungroup).collect()
+            }
+            (Whose::Cards(cards), Page::Reset) => self.reset_choices(cards),
+            (Whose::Cards(cards), Page::Library) => self.library_choices(cards),
+            (Whose::Thing(Thing::Node(kind), _), Page::Move) => self.home_choices(kind),
             (Whose::Cards(cards), Page::Paper) => {
                 let id = &cards[0];
                 let active = self.worker.snapshot.graph.group(id).map(|g| g.paper);
@@ -1135,43 +1163,47 @@ impl Editor {
             .filter(|_| setups.len() > 1)
             .map(|setup| &setup.name);
         let mut options = Self::options(None, names);
-        if self.worker.file().is_some() {
-            if self.aimed.clipboard.is_none() {
-                if self.host.is_none() {
-                    options.push(match crate::peers::watch::audience() {
-                        Some(names) => Choice::new(Item::Share, "Share show").under(names),
-                        None => Choice::new(Item::CopyLend, "Share show")
-                            .side(Some("Copy command".into()))
-                            .under("Pair first. Copy gemma lend to run in a terminal on this computer.".into()),
-                    });
-                }
-                options.push(
-                    Choice::new(Item::Turn(Page::Watch), "Watch show")
-                        .sometimes(self.worker.fleet.known().iter().any(|m| m.met))
-                        .under("Open a read-only tab on a paired computer’s show.".into()),
-                );
+        if self.worker.file().is_none() {
+            return options;
+        }
+        if self.aimed.clipboard.is_none() {
+            if self.host.is_none() {
+                options.push(match crate::peers::watch::audience() {
+                    Some(names) => Choice::new(Item::Share, "Share show").under(names),
+                    None => Choice::new(Item::CopyLend, "Share show")
+                        .side(Some("Copy command".into()))
+                        .under(
+                            "Pair first. Copy gemma lend to run in a terminal on this computer."
+                                .into(),
+                        ),
+                });
             }
-            let home = self.worker.fleet.home("");
-            let status = home.as_ref().map_or_else(
-                || "Stops on close. On sleep, only lent groups run.".into(),
-                |home| {
-                    home.trouble
-                        .clone()
-                        .unwrap_or_else(|| super::machines::told(home))
-                },
-            );
-            let name = home.and_then(|home| home.name);
-            let label = if name.is_some() {
-                "Show runs on"
-            } else {
-                "Keep show running"
-            };
             options.push(
-                Choice::new(Item::Turn(Page::Show), label)
-                    .side(name)
-                    .under(status),
+                Choice::new(Item::Turn(Page::Watch), "Watch show")
+                    .sometimes(self.worker.fleet.known().iter().any(|m| m.met))
+                    .under("Open a read-only tab on a paired computer’s show.".into()),
             );
         }
+        let home = self.worker.fleet.home("");
+        let status = home.as_ref().map_or_else(
+            || "Stops on close. On sleep, only lent groups run.".into(),
+            |home| {
+                home.trouble
+                    .clone()
+                    .unwrap_or_else(|| super::machines::told(home))
+            },
+        );
+        let name = home.and_then(|home| home.name);
+        let label = if name.is_some() {
+            "Show runs on"
+        } else {
+            "Keep show running"
+        };
+        options.push(
+            Choice::new(Item::Turn(Page::Show), label)
+                .side(name)
+                .under(status),
+        );
         options
     }
 
@@ -1186,7 +1218,7 @@ impl Editor {
                 Art::Group,
             )
         } else {
-            ("New setup", "Rename setup", "Delete setup", Art::Plug)
+            ("New setup", "Rename", "Delete", Art::Plug)
         };
         let mut choices = vec![Choice::new(item(Change::New(String::new())), new)];
         let mut active = None;
@@ -1199,8 +1231,12 @@ impl Editor {
             active.get_or_insert(name);
         }
         if let Some(active) = active {
-            choices.push(Choice::new(item(Change::Rename(active.clone())), rename));
-            choices.push(Choice::new(item(Change::Remove), delete));
+            let rename = Choice::new(item(Change::Rename(active.clone())), rename);
+            let delete = Choice::new(item(Change::Remove), delete);
+            choices.extend(match id {
+                Some(_) => [rename, delete],
+                None => [rename.sometimes(true), delete.seat(8).sometimes(true)],
+            });
         }
         choices
     }
@@ -1226,23 +1262,27 @@ impl Editor {
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
                 .keys("Ctrl+V")
                 .sometimes(pastes),
-            if self.open_group().is_none() && self.worker.file().is_some() {
-                self.setup_choice()
-            } else {
-                Choice::new(Item::Leave, "Leave group")
-                    .keys("Esc")
-                    .sometimes(self.open_group().is_some())
+            match self.open_group() {
+                Some(_) => Choice::new(Item::Leave, "Leave group").keys("Esc"),
+                None => self.setup_choice(),
             },
             self.clock_choice(),
-            Choice::new(Item::Chat, "Chat"),
             Choice::new(Item::Channels, "Channels"),
-            Choice::new(Item::Untangle(None), "Untangle")
-                .sometimes(self.canvas_cards().nth(1).is_some()),
-            Choice::new(Item::SelectAll, "Select all")
-                .keys("Ctrl+A")
-                .between(TOP, 2, self.selectable_cards().next().is_some()),
+            Choice::new(Item::Chat, "Chat"),
+            Choice::joined(self.all_choices(), Page::All, "All cards"),
         ];
         self.way_choices().into_iter().chain(rest).collect()
+    }
+
+    fn all_choices(&self) -> Vec<Choice> {
+        let selects = self.selectable_cards().next().is_some();
+        let select = Choice::new(Item::SelectAll, "Select all")
+            .keys("Ctrl+A")
+            .seat(TOP);
+        let untangle = Choice::new(Item::Untangle(None), "Untangle").seat(7);
+        let untangles = self.canvas_cards().nth(1).is_some();
+        let select = selects.then_some(select).into_iter();
+        select.chain(untangles.then_some(untangle)).collect()
     }
 
     fn ship_choices(&self, cx: &gpui::App) -> [Choice; 2] {
@@ -1288,7 +1328,7 @@ impl Editor {
         ];
         if tab.front {
             choices.push(Choice::new(Item::FindInProject, "Find in project").keys("Ctrl+F"));
-            choices.push(Choice::new(Item::Turn(Page::Compare), "Compare with"));
+            choices.push(Choice::new(Item::Turn(Page::Compare), "Compare with").seat(5));
         }
         choices
     }
@@ -1344,7 +1384,7 @@ impl Editor {
                 };
                 match mark
                     .filter(|at| marked && *at != HUB)
-                    .or_else(|| (0..9).find(called))
+                    .or_else(|| (0..SEATS).find(called))
                 {
                     Some(at) if first => {
                         let spot = choices.now.bloom.spot(at);

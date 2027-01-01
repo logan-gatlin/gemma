@@ -36,13 +36,13 @@
           "inputs": { "a": "count.value" }
         },
         "line": { "kind": "path", "values": {"bend": "Sharp"}, "inputs": {"points": "points.list"} },
-        "least": { "kind": "@gemma/basics#total", "values": {"way": "Min"}, "inputs": {"list": "extent.chain"} },
+        "least": { "kind": "@gemma/basics#total", "values": {"way": "Min"}, "inputs": {"list": "extent.joined"} },
         "low": { "kind": "@gemma/math#math", "values": {"op": "Min"}, "inputs": {"b": "in.Lowest", "a": "least.value"} },
-        "greatest": { "kind": "@gemma/basics#total", "values": {"way": "Max"}, "inputs": {"list": "extent.chain"} },
+        "greatest": { "kind": "@gemma/basics#total", "values": {"way": "Max"}, "inputs": {"list": "extent.joined"} },
         "high": { "kind": "@gemma/math#math", "values": {"op": "Max"}, "inputs": {"b": "in.Highest", "a": "greatest.value"} },
         "nought": { "kind": "@gemma/basics#number", "values": {"value": 0} },
         "zero": {
-          "kind": "@gemma/math#range",
+          "kind": "@gemma/math#normalize",
           "inputs": { "low": "low.result", "high": "high.result", "value": "nought.value" }
         },
         "frame": {
@@ -55,11 +55,11 @@
           "values": { "to": 0.5, "count": 2 },
           "inputs": { "from": "to.result" }
         },
-        "round": { "kind": "@gemma/basics#chain", "inputs": {"list0": "points.list", "list1": "base.list"} },
+        "round": { "kind": "@gemma/basics#join-lists", "inputs": {"list0": "points.list", "list1": "base.list"} },
         "area": {
           "kind": "path",
           "values": { "bend": "Sharp", "ends": "Closed" },
-          "inputs": { "points": "round.chain" }
+          "inputs": { "points": "round.joined" }
         },
         "whole": {
           "kind": "@gemma/scene#apply-transform",
@@ -73,7 +73,7 @@
           "inputs": { "a": "wide.item" }
         },
         "width": {
-          "kind": "@gemma/math#range",
+          "kind": "@gemma/math#normalize",
           "values": { "low": 0 },
           "inputs": { "high": "count.value", "value": "share.result" }
         },
@@ -83,8 +83,8 @@
           "outputs": { "Result": "places.result" },
           "nodes": {
             "center": { "kind": "@gemma/math#math", "values": {"op": "Add", "b": 0.5}, "inputs": {"a": "in.Index"} },
-            "across": { "kind": "@gemma/math#range", "values": {"low": 0}, "inputs": {"high": "in.Count", "value": "center.result"} },
-            "up": { "kind": "@gemma/math#range", "inputs": {"value": "in.Item", "low": "in.Low", "high": "in.High"} },
+            "across": { "kind": "@gemma/math#normalize", "values": {"low": 0}, "inputs": {"high": "in.Count", "value": "center.result"} },
+            "up": { "kind": "@gemma/math#normalize", "inputs": {"value": "in.Item", "low": "in.Low", "high": "in.High"} },
             "place": { "kind": "@gemma/basics#vector", "inputs": {"in0": "across.progress", "in1": "up.progress"} },
             "places": { "kind": "@gemma/scene#apply-transform", "inputs": {"point": "place.value", "transform": "in.Frame"} }
           }
@@ -99,7 +99,7 @@
           "inputs": { "Item": null, "Count": "count.value", "Zero": "zero.progress", "Frame": "frame.transform" },
           "outputs": { "Result": "feet.result" },
           "nodes": {
-            "sides": { "kind": "@gemma/math#range", "values": {"low": 0}, "inputs": {"high": "in.Count", "value": "in.Item"} },
+            "sides": { "kind": "@gemma/math#normalize", "values": {"low": 0}, "inputs": {"high": "in.Count", "value": "in.Item"} },
             "foot": { "kind": "@gemma/basics#vector", "inputs": {"in0": "sides.progress", "in1": "in.Zero"} },
             "feet": { "kind": "@gemma/scene#apply-transform", "inputs": {"transform": "in.Frame", "point": "foot.value"} }
           }
@@ -131,7 +131,7 @@
           "slots": { "step": {"node": "bar", "inputs": {"item": "Item"}, "outputs": {"result": "Result"}} }
         },
         "baseline": { "kind": "@gemma/basics#list", "inputs": {"in0": "nought.value"} },
-        "extent": { "kind": "@gemma/basics#chain", "inputs": {"list0": "baseline.value", "list1": "in.Numbers"} }
+        "extent": { "kind": "@gemma/basics#join-lists", "inputs": {"list0": "baseline.value", "list1": "in.Numbers"} }
       }
     },
     "values": {

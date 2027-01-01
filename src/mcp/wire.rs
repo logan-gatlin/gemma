@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PLACE: &str = "GEMMA_DOOR";
+pub const PLACE: &str = "GEMMA_DOOR";
 const START: &str = "start";
 const OPENS: Duration = Duration::from_secs(60);
 const ANSWERS: Duration = Duration::from_secs(10);
@@ -18,7 +18,7 @@ const TRIAL: Duration = Duration::from_secs(3);
 const PAUSE: Duration = Duration::from_millis(50);
 const AGAIN: Duration = Duration::from_secs(2);
 
-fn place() -> io::Result<PathBuf> {
+pub fn place() -> io::Result<PathBuf> {
     if let Some(place) = std::env::var_os(PLACE) {
         return Ok(place.into());
     }
@@ -144,7 +144,7 @@ fn started() -> bool {
     starts.is_ok_and(|end| end.success())
 }
 
-pub fn reach() -> Result<Socket, String> {
+pub fn reach(opens: bool) -> Result<Socket, String> {
     let folder = place().and_then(|folder| made(&folder).map(|()| folder));
     let folder = folder.map_err(|error| format!("Gemma has no place for its door: {error}."))?;
     let begun = Instant::now();
@@ -152,6 +152,9 @@ pub fn reach() -> Result<Socket, String> {
     while begun.elapsed() < OPENS {
         if let Some(socket) = knock(&folder)? {
             return Ok(socket);
+        }
+        if !opens {
+            break;
         }
         turn = turn.or_else(|| free(&folder, "opens"));
         if turn.is_some() && !starts {

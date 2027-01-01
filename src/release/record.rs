@@ -49,6 +49,10 @@ impl Record {
         self.next.as_ref().unwrap_or(&self.current)
     }
 
+    pub fn newer(&self) -> Option<Version> {
+        Some(self.opens().version()).filter(|version| *version > own())
+    }
+
     pub fn names(&self, folder: &Folder) -> bool {
         let others = [&self.before, &self.next, &self.left];
         self.current == *folder || others.into_iter().flatten().any(|other| other == folder)
@@ -138,6 +142,19 @@ mod tests {
     fn runs(record: &mut Record, folder: &Folder) {
         record.stage(folder);
         record.works(folder);
+    }
+
+    #[test]
+    fn a_way_back_is_no_newer_version() {
+        let next = own().patch + 1;
+        let [old, new] = [Version::new(0, 0, 0), Version::new(0, 0, next)];
+        let [old, mine, new] = [old, own(), new].map(|version| Folder(format!("v{version}-x")));
+        let mut record = Record::new(mine.clone());
+        assert_eq!(record.newer(), None);
+        record.stage(&new);
+        assert_eq!(record.newer(), Some(new.version()));
+        record.put(&old);
+        assert_eq!(record.newer(), None);
     }
 
     #[test]

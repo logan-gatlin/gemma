@@ -808,7 +808,7 @@ impl Editor {
         }
         let path = self.file().map(Path::to_owned).unwrap_or_default();
         Some(Status {
-            loading: self.worker.starting(),
+            loading: self.worker.starting() && !self.canvas.preparing(),
             trouble: trouble(&self.worker, &names::known(&path)),
             path,
             editing: self.authoring.editing(),
@@ -843,6 +843,18 @@ impl Editor {
 
     pub(in crate::editor) fn leaving(&self, cx: &gpui::App) -> bool {
         self.file_bar.read(cx).leaving()
+    }
+
+    pub(in crate::editor) fn only_saves(&self, cx: &gpui::App) -> bool {
+        let stakes = Stakes {
+            work: None,
+            ..self.stakes(cx)
+        };
+        let saves = Stakes {
+            running: Some(Request::Save),
+            ..Stakes::default()
+        };
+        self.leaving(cx) && self.worker.sound() && stakes == saves
     }
 
     fn may_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {

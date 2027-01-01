@@ -377,9 +377,10 @@ impl Editor {
         let room = data.layout.result_area();
         let Sight {
             picture,
-            values,
+            mut values,
             output,
         } = self.window_shows(group);
+        values.truncate(data.layout.ports.outputs.len());
         let mut image = room;
         if let Some((_, surface)) = picture.filter(|_| output) {
             let rows = values
@@ -454,24 +455,7 @@ impl Editor {
         self.grabbable(column().size_full(), cx)
             .child(
                 drawing(scale, move |bounds, scale, pen| {
-                    let w = f32::from(bounds.size.width) / scale;
-                    let h = f32::from(bounds.size.height) / scale;
-                    let paper = [[0., 17.], [w, 0.], [w, h], [0., h - 17.]].map(|[x, y]| {
-                        bounds.origin + pos(if input { x } else { w - x }, y) * scale
-                    });
-                    if let Some(color) = rim {
-                        pen.shape(
-                            Pos::default(),
-                            marks::Shape {
-                                outline: marks::Outline::Polygon(paper.to_vec()),
-                                stroke: Some(marks::stroke(8. * scale)),
-                                nonzero: true,
-                                color: color.into(),
-                            },
-                        );
-                    }
-                    pen.polygon(paper, rgb(color));
-                    paper::fibers(bounds.inset(px(14. * scale)), pen);
+                    envelope::terminal(bounds, scale, !input, color, rim, pen);
                 })
                 .absolute()
                 .size_full(),
@@ -486,10 +470,12 @@ impl Editor {
         self.marks(data.id, || self.card_bounds(data.id))
     }
 
-    pub(super) fn trail(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn trail(&self, broad: bool, cx: &mut Context<Self>) -> Option<Div> {
         let open: Vec<_> = self.levels.groups().map(str::to_owned).collect();
         let current = open.last()?;
         let graph = &self.worker.snapshot.graph;
+        let paper = palette::paper(graph.group(current).map_or(0, |group| group.paper));
+        let [passed, last] = if broad { [140., 180.] } else { [64., 120.] };
         let name = |id: &str| graph.group(id).map_or("", |group| group.name.as_str());
         let clock = |id: &str| {
             graph
@@ -498,16 +484,16 @@ impl Editor {
                 .map(|_| super::art::picture(self.beside(id), 17.))
         };
         let slash = || div().flex_none().text_color(rgb(FADED)).child("/");
-        let mut trail = row().min_w_0().gap(px(2.)).text_size(px(13.)).child(
+        let mut trail = row().min_w_0().gap(px(2.)).text_size(px(14.)).child(
             row()
                 .relative()
-                .size(px(26.))
+                .size(px(32.))
                 .flex_none()
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(CREASE)))
-                .child(symbol("back.svg", px(13.), INK))
+                .child(symbol("back.svg", px(15.), INK))
                 .children(self.hover_tip("back".into(), "Back (Esc)"))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -525,7 +511,7 @@ impl Editor {
                 .gap(px(4.))
                 .children(depth.checked_sub(1).and_then(|i| clock(&open[i])))
                 .min_w_0()
-                .h(px(26.))
+                .h(px(32.))
                 .px(px(8.))
                 .rounded_full()
                 .cursor_pointer()
@@ -533,30 +519,26 @@ impl Editor {
                 .hover(|s| s.bg(rgb(CREASE)).text_color(rgb(INK)))
                 .child(
                     one_line(div())
-                        .max_w(px(140.))
+                        .max_w(px(passed))
                         .child(single_line(text).into_owned()),
                 )
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        if this.levels.groups().len() == depth + 1 {
-                            this.leave_group();
-                        } else {
-                            this.leave_to(depth);
-                        }
+                        this.leave_to(depth);
                         cx.notify();
                     }),
                 );
             crumb.style().flex_shrink = Some(if depth == 0 { 0. } else { 20. });
             trail = trail.child(crumb).child(slash());
         }
-        let field = self.name_field(&Input::Name(Target::new(current, "")), 13., 1., cx);
+        let field = self.name_field(&Input::Name(Target::new(current, "")), 14., 1., cx);
         let rename = current.clone();
         let field = field.map(|field| {
             field
-                .w(px(180.))
-                .h(px(26.))
+                .w(px(last))
+                .h(px(32.))
                 .px(px(9.))
                 .border_color(rgb(INK))
                 .rounded_full()
@@ -564,17 +546,19 @@ impl Editor {
         let here = field.unwrap_or_else(|| {
             row()
                 .min_w_0()
-                .h(px(26.))
-                .px(px(8.))
+                .h(px(32.))
+                .ml(px(4.))
+                .px(px(12.))
                 .rounded_full()
                 .cursor(CursorStyle::IBeam)
                 .font_weight(FontWeight::MEDIUM)
                 .gap(px(4.))
                 .children(clock(current))
-                .hover(|s| s.bg(rgb(CREASE)))
+                .bg(rgb(paper))
+                .hover(move |s| s.bg(rgb(palette::blend(paper, 0xffffff, 0.3))))
                 .child(
                     one_line(div())
-                        .max_w(px(180.))
+                        .max_w(px(last))
                         .child(single_line(name(current)).into_owned()),
                 )
                 .on_mouse_down(

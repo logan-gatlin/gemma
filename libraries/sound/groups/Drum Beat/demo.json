@@ -17,19 +17,19 @@
       "outputs": { "Sound": "mix.mixed" },
       "nodes": {
         "kick-steps": {
-          "kind": "@gemma/motion#steps",
+          "kind": "@gemma/motion#step-sequencer",
           "name": "Kick",
           "values": { "pads": [true, false, false, false, false, false, false, false, true, false, true, false, false, false, false, false] },
           "inputs": { "position": "in.Position" }
         },
         "snare-steps": {
-          "kind": "@gemma/motion#steps",
+          "kind": "@gemma/motion#step-sequencer",
           "name": "Snare",
           "values": { "pads": [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false] },
           "inputs": { "position": "in.Position" }
         },
         "hat-steps": {
-          "kind": "@gemma/motion#steps",
+          "kind": "@gemma/motion#step-sequencer",
           "name": "Hi-Hat",
           "values": { "pads": [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false] },
           "inputs": { "position": "in.Position" }

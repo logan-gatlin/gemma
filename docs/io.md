@@ -452,9 +452,9 @@ export default class AddLine {
 Add line tracks the previous Add value and writes once per transition from off to on.
 Editing Line while Add stays on runs the node again without appending a duplicate.
 
-## Save and Tape triggers
+## Save and Value Recorder triggers
 
-During playback, a value of `true` on Save’s `save` input or Tape’s `record` input requests a start.
+During playback, a value of `true` on Save’s `save` input or Value Recorder’s `record` input requests a start.
 A request that cannot start immediately stays pending while the input remains `true`.
 A change to `false` cancels it.
 
@@ -462,7 +462,7 @@ A change to `false` cancels it.
 | --- | --- |
 | Save with a data file such as `result.json` | Writes once when data becomes available. Another write requires a new transition from off to on. |
 | Save with `.wav` or `.mp4` | Records [sound or pictures](sound.md#recording) until Save turns off. The completed file gets its final name and `savedFile` reports its path. |
-| Tape | Records values such as numbers and positions. A pending recording starts when Value gets a cable and ends when Record turns off. |
+| Value Recorder | Records values such as numbers and positions. A pending recording starts when Value gets a cable and ends when Record turns off. |
 
 ## Recording across files
 

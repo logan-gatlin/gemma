@@ -93,7 +93,7 @@ impl Handle {
         }
     }
 
-    fn holds(&self, at: Pos, scale: f32) -> bool {
+    pub(super) fn holds(&self, at: Pos, scale: f32) -> bool {
         let there = self.bounds.contains(&at);
         there
             && self.area.as_ref().is_none_or(|area| {
@@ -102,7 +102,7 @@ impl Handle {
             })
     }
 
-    fn spots(&self) -> Vec<Pos> {
+    pub(super) fn spots(&self) -> Vec<Pos> {
         let share = |at: usize| (at as f32 + 0.5) / FINE as f32;
         let across = (0..FINE).flat_map(|x| (0..FINE).map(move |y| (share(x), share(y))));
         let mut shares: Vec<_> = across.collect();
@@ -287,6 +287,28 @@ impl Grasp {
             | Self::File { .. }
             | Self::Open(_) => false,
             _ => self.sets(key),
+        }
+    }
+
+    pub(super) fn types(&self) -> bool {
+        matches!(self, Self::Field { .. } | Self::Page(..))
+    }
+
+    pub(super) fn keys(&self) -> Vec<String> {
+        match self {
+            Self::Field { key, .. }
+            | Self::Page(key, _)
+            | Self::Choice(key, _)
+            | Self::File { key, .. }
+            | Self::Open(key)
+            | Self::Slide { key, .. }
+            | Self::Scrub { key, .. }
+            | Self::Turn { key, .. } => vec![key.clone()],
+            Self::Knob { sets, .. } => sets.clone(),
+            Self::Button { label, sets, .. } => {
+                let label = std::iter::once(label.clone()).filter(|label| !label.is_empty());
+                label.chain(sets.iter().cloned()).collect()
+            }
         }
     }
 
@@ -801,6 +823,19 @@ impl Editor {
         key == port || channels.is_some_and(|list| list.iter().any(|input| input == port))
     }
 
+    fn colored(&self, card: &str, key: &str) -> bool {
+        let display = self.worker.previews.displays.get(card);
+        let rules = display.and_then(|display| display.limits.as_ref()?.get(key));
+        rules.map_or_else(
+            || {
+                let spec = self.worker.snapshot.interfaces.get(card);
+                let shape = spec.and_then(|spec| spec.inputs.get(key));
+                shape.is_some_and(gemma::Shape::is_color)
+            },
+            |rules| rules["color"] == true,
+        )
+    }
+
     pub(super) fn goal(&self, card: &str, key: &str, to: &Value) -> Result<Value, String> {
         exact_numbers(to)?;
         let limits = self
@@ -822,7 +857,7 @@ impl Editor {
         if to.is_null() && limits.is_some_and(|rules| rules["optional"] == true) {
             return Ok(Value::Null);
         }
-        if limits.is_some_and(|rules| rules["color"] == true) {
+        if self.colored(card, key) {
             return rgba(to)
                 .ok_or_else(|| "Use a hex color or four RGBA numbers from 0 to 1.".into());
         }
@@ -907,7 +942,7 @@ impl Editor {
         }
         let cells = |grasp: &&Grasp| matches!(grasp, Grasp::Field { path, .. } if !path.is_empty());
         let plain = |grasp: &&Grasp| matches!(grasp, Grasp::Field { path, .. } if path.is_empty());
-        let color = limits.is_some_and(|r| r["color"] == true);
+        let color = self.colored(card, key);
         let fits = |field: &&Grasp| {
             color
                 || !(to.is_boolean() || to.is_array() || to.is_object())

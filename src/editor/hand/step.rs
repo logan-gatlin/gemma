@@ -220,7 +220,7 @@ impl Spot {
     }
 
     fn missing(&self) -> String {
-        if self.key().is_empty() {
+        if self.port().is_none() {
             format!(
                 "The new code did not add {}. Use `look` to see its fields and sockets.",
                 self.name()
@@ -251,7 +251,18 @@ impl Spot {
     pub fn end(&self) -> Option<Endpoint> {
         Some(Endpoint {
             node: self.card.id.clone()?,
-            port: self.key().to_owned(),
+            port: self.port()?.to_owned(),
+        })
+    }
+
+    pub fn port(&self) -> Option<&str> {
+        Some(self.key()).filter(|key| !key.is_empty())
+    }
+
+    pub fn there(&self) -> Result<Endpoint, String> {
+        self.end().ok_or_else(|| match self.card.id {
+            Some(_) => self.missing(),
+            None => "The card is not there.".into(),
         })
     }
 }
@@ -1074,6 +1085,9 @@ impl<'a> Sight<'a> {
                 };
                 let kind = like.and_then(|card| self.kind_of(card));
                 (kind.unwrap_or_default(), petal.makes.clone())
+            }
+            (None, _) if choose.last().is_some_and(|word| alike(word, "Group")) => {
+                (String::new(), Some("Group".into()))
             }
             (None, _) => {
                 let kind = with.as_deref().and_then(|with| {

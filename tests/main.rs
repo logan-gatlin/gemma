@@ -18,6 +18,7 @@ mod fluid;
 mod following;
 mod groups;
 mod hand;
+mod held;
 mod image_file;
 mod images;
 mod instances;
@@ -50,12 +51,12 @@ mod solids;
 mod sound;
 mod space;
 mod speed;
-mod tape;
 mod text;
 mod trace;
 mod tracking;
 mod trim_path;
 mod ui;
+mod value_recorder;
 
 #[test]
 fn every_test_file_belongs_to_this_program() {

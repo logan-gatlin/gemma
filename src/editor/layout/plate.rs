@@ -1,6 +1,6 @@
 use super::super::surface::Primitive;
 use super::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -163,7 +163,7 @@ impl Primitive {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Deserialize, Serialize)]
 pub(in crate::editor) struct Found {
     pub size: gpui::Size<Pixels>,
     pub rects: HashMap<String, Bounds<Pixels>>,
@@ -281,7 +281,7 @@ impl CardLayout {
         spec: &gemma::Interface,
         [root, face]: [Option<&Primitive>; 2],
         width: &dyn Fn(&str, Type) -> Pixels,
-        measure: &mut dyn FnMut(Asked<'_>) -> Found,
+        measure: &mut dyn FnMut(Asked<'_>) -> Arc<Found>,
     ) {
         let Some(root) = root else { return };
         let short = short_title(&self.title, px(MAX_TITLE), width);
@@ -426,6 +426,7 @@ impl CardLayout {
                 name = name.or(found.rects.get(path));
             }
         });
+        self.named = name.copied();
         self.short_title = name.and_then(|rect| short_title(&self.title, rect.size.width, width));
     }
 }

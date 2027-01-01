@@ -32,7 +32,7 @@
         "live": {"kind": "@gemma/math#math", "at": [6720, 550], "values": { "op": "Mod", "b": 2 }, "inputs": {"a": "number.total"}},
         "progress": {"kind": "@gemma/signals#switch", "at": [7200, 0], "inputs": {"case0": "fade.progress", "case1": "one.value"}},
         "done": {"kind": "@gemma/math#equals", "at": [7680, 0], "inputs": {"a": "progress.selected", "b": "one.value"}},
-        "settling": {"kind": "@gemma/signals#rising-edge", "at": [7680, -520], "values": {"hold": 0.004}, "inputs": {"trigger": "done.result"}},
+        "settling": {"kind": "@gemma/signals#turns-on", "at": [7680, -520], "values": {"hold": 0.004}, "inputs": {"trigger": "done.result"}},
         "released": {"kind": "@gemma/math#logic", "at": [7680, -1020], "values": { "op": "XOR" }, "inputs": {"a": "done.result", "b": "settling.pulse"}},
         "out": {"kind": "@gemma/math#math", "at": [7200, 1540], "values": { "op": "Subtract" }, "inputs": {"a": "one.value", "b": "progress.selected"}},
         "blend": {
@@ -51,11 +51,11 @@
         "cancel": {"kind": "@gemma/signals#switch", "at": [960, 1800], "values": {"case1": false}, "inputs": {"case0": "in.Cancel"}},
         "clear": {"kind": "@gemma/math#logic", "at": [1440, 1300], "values": { "op": "OR" }, "inputs": {"a": "changed.pulse", "b": "cancel.selected"}},
         "allow": {"kind": "@gemma/math#logic", "at": [1920, 1300], "values": { "op": "NOT" }, "inputs": {"a": "clear.result"}},
-        "request": {"kind": "@gemma/signals#rising-edge", "at": [1440, 800], "values": {"hold": 0}, "inputs": {"trigger": "in.Request"}},
+        "request": {"kind": "@gemma/signals#turns-on", "at": [1440, 800], "values": {"hold": 0}, "inputs": {"trigger": "in.Request"}},
         "queued": {"kind": "@gemma/signals#switch", "at": [1440, 1860], "values": {"case1": false}, "inputs": {"case0": "~pending.result"}},
         "intent": {"kind": "@gemma/math#logic", "at": [2400, 960], "values": { "op": "OR" }, "inputs": {"a": "request.pulse", "b": "queued.selected"}},
         "armed": {"kind": "@gemma/math#logic", "at": [2880, 1140], "values": { "op": "AND" }, "inputs": {"a": "intent.result", "b": "allow.result"}},
-        "beat": {"kind": "@gemma/signals#rising-edge", "at": [2880, 1650], "values": {"hold": 0}, "inputs": {"trigger": "in.Beat"}},
+        "beat": {"kind": "@gemma/signals#turns-on", "at": [2880, 1650], "values": {"hold": 0}, "inputs": {"trigger": "in.Beat"}},
         "go": {"kind": "@gemma/math#logic", "at": [3360, 1140], "values": { "op": "AND" }, "inputs": {"a": "armed.result", "b": "beat.pulse"}},
         "pending": {"kind": "@gemma/math#logic", "at": [6240, 1800], "values": { "op": "XOR" }, "inputs": {"a": "armed.result", "b": "take.result"}},
         "cut": {

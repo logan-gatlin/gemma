@@ -565,6 +565,14 @@ pub struct Editor {
     hand: Option<clipboard::Handful>,
 }
 
+fn same_rows(old: &gemma::Interface, new: &gemma::Interface) -> bool {
+    old.labels == new.labels
+        && old.vacant == new.vacant
+        && old.inputs.keys().eq(new.inputs.keys())
+        && old.outputs.keys().eq(new.outputs.keys())
+        && old.groups == new.groups
+}
+
 impl Editor {
     fn home(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut editor = Self::with_worker(Worker::rest(), window, cx);
@@ -1133,7 +1141,7 @@ impl Editor {
             Reply::Ui { displays, .. } => Some(displays),
             _ => None,
         };
-        let mut retitled = matches!(reply, Reply::Edited(_));
+        let mut retitled = matches!(reply, Reply::Edited(_) | Reply::Ready { .. });
         let full_layout = match &reply {
             Reply::Edited(Edited {
                 snapshot,
@@ -1154,13 +1162,7 @@ impl Editor {
                     if old.is_some_and(|old| Arc::ptr_eq(old, spec)) {
                         continue;
                     }
-                    if old.is_none_or(|old| {
-                        old.labels != spec.labels
-                            || old.vacant != spec.vacant
-                            || !old.inputs.keys().eq(spec.inputs.keys())
-                            || !old.outputs.keys().eq(spec.outputs.keys())
-                            || old.groups != spec.groups
-                    }) {
+                    if old.is_none_or(|old| !same_rows(old, spec)) {
                         changed.insert(id.clone());
                     }
                 }
@@ -1172,6 +1174,28 @@ impl Editor {
                 ..
             }) => {
                 changed.extend(self.worker.snapshot.reshaped(snapshot));
+                false
+            }
+            Reply::Ready {
+                snapshot,
+                controls: Some(controls),
+                ..
+            } if self.worker.foresaw(snapshot) => {
+                let before = &self.worker.snapshot.interfaces;
+                let same = |id: &String, spec: &gemma::Interface| {
+                    let old = before.get(id);
+                    old.is_some_and(|old| same_rows(old, spec) && old.slots == spec.slots)
+                };
+                let specs = snapshot.interfaces.iter();
+                let other = specs.filter(|(id, spec)| !same(id, spec));
+                changed.extend(other.map(|(id, _)| id.clone()));
+                let known = &self.worker.previews.displays;
+                let displays = controls.displays.iter();
+                let other = displays.filter(|(id, next)| {
+                    let last = known.get(*id);
+                    last.is_none_or(|last| !last.same_layout(next))
+                });
+                changed.extend(other.map(|(id, _)| id.clone()));
                 false
             }
             Reply::Ready { .. } | Reply::Edited(_) | Reply::Canvas(_) => true,
@@ -1263,9 +1287,9 @@ impl Editor {
                 self.order.keep(stays);
                 self.positions.keep(stays);
             }
-            let open = self.levels.groups().next_back();
+            let open = self.open_group().map(str::to_owned);
             self.selected.retain(|id| {
-                snapshot.interfaces.contains_key(id) && snapshot.routes.home(id) == open
+                snapshot.interfaces.contains_key(id) && snapshot.routes.home(id) == open.as_deref()
             });
             if added.is_some()
                 || self
@@ -1511,21 +1535,24 @@ impl Editor {
         self.showroom.restale();
         let library = &self.worker.library;
         self.showroom.follow(&self.measured, library);
-        self.library_layouts.retain(|kind, _| {
+        let changed = self.library_layouts.extract_if(|kind, _| {
             let mut both = self.measured.get(kind).zip(library.get(kind)).into_iter();
-            both.any(|(old, new)| new.listed && Arc::ptr_eq(old, new))
+            !both.any(|(old, new)| new.listed && Arc::ptr_eq(old, new))
         });
+        let changed: HashMap<_, _> = changed.collect();
         self.measured.clone_from(library);
         for (kind, t) in library {
             if !t.listed || self.library_layouts.contains_key(kind) {
                 continue;
             }
-            let layout = CardLayout::measured(
+            let mut layout = CardLayout::measured(
                 &t.interface,
                 t.display.card.as_ref(),
                 &t.metadata.name,
                 &|label, role| self.typography.width(label, role),
             );
+            let known = changed.get(kind).and_then(|old| old.survey.as_ref());
+            layout.recall(known);
             self.measure_layout |= layout.needs_measurement();
             self.library_layouts.insert(kind.clone(), layout);
         }
@@ -1595,7 +1622,11 @@ impl Editor {
             };
             let title = self.worker.title(node);
             let card = displays.get(id).and_then(|display| display.card.as_ref());
-            let layout = CardLayout::measured(spec, card, title, &width);
+            let mut layout = CardLayout::measured(spec, card, title, &width);
+            let listed = self.library_layouts.get(&node.kind);
+            let known = [self.layouts.get(id), listed].into_iter().flatten();
+            let known = known.filter_map(|layout| layout.survey.as_ref());
+            layout.recall(known.chain(self.worker.surveyed(id)));
             layouts.push((id.clone(), layout));
         }
         for group in &snapshot.graph.groups {
@@ -1866,7 +1897,7 @@ impl Editor {
         } else if let Some((id, socket)) = self.target_at(self.pointer, Some(e.button)) {
             let id = id.to_owned();
             if socket.is_none() && e.click_count == 2 && !e.modifiers.modified() {
-                let view = window.viewport_size();
+                let view = self.canvas_size(window);
                 if self.worker.snapshot.graph.group(&id).is_some() {
                     self.enter_group(&id, view);
                     cx.notify();
@@ -1944,7 +1975,7 @@ impl Editor {
             let twice = before.is_some_and(|before| now - before < TWICE);
             if e.click_count == 2 && twice && !e.modifiers.modified() {
                 self.pressed_paper = None;
-                self.look_over(e.position, window.viewport_size());
+                self.look_over(e.position, self.canvas_size(window));
                 cx.notify();
                 return;
             }
@@ -1986,6 +2017,13 @@ impl Editor {
         repaint
     }
 
+    fn pointer_back(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.pointer = window.mouse_position();
+        self.update_hover(cx);
+        self.redraw(cx);
+        cx.notify();
+    }
+
     fn pointer_left(&mut self, cx: &mut Context<Self>) {
         self.away = true;
         if self.update_hover(cx) {
@@ -2018,6 +2056,11 @@ impl Editor {
             && !e.dragging()
         {
             self.drop_held(cx);
+            return;
+        }
+        if matches!(self.drag, Some(Drag::Pan { .. })) && e.pressed_button.is_none() {
+            self.drag = None;
+            self.redraw(cx);
             return;
         }
         self.pointer = e.position;

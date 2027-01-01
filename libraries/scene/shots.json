@@ -877,7 +877,7 @@
       }
     }
   },
-  "window": {
+  "window-camera": {
     "aside": { "values": { "eye": [620, 260, 900] } },
     "wired": {
       "inputs": { "eye": "eye.value" },

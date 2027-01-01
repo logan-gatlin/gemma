@@ -342,8 +342,11 @@ async fn places_turn_the_short_way_to_the_nearest_target() {
 #[tokio::test]
 async fn the_corners_of_a_window_are_the_corners_of_its_picture() {
     let mut engine = library(&[]).await;
-    let window = format!("export {{ default }} from {:?};", node_file("window"));
-    engine.register("window", window).await.unwrap();
+    let window = format!(
+        "export {{ default }} from {:?};",
+        node_file("window-camera")
+    );
+    engine.register("window-camera", window).await.unwrap();
     let seen = format!(
         "import {{ project, viewOf }} from {:?};
         export default class {{
@@ -355,7 +358,7 @@ async fn the_corners_of_a_window_are_the_corners_of_its_picture() {
     engine.fixture("seen", seen).unwrap();
     let screen = json!({"x":[0,0,1],"y":[0,1,0],"z":[-1,0,0],"origin":[800,0,800]});
     let given = json!({"screen": screen, "eye": [-300, 260, 1420], "size": [1600, 900]});
-    let out = engine.execute("window", &Values::new(), &values(given));
+    let out = engine.execute("window-camera", &Values::new(), &values(given));
     let camera = &out.unwrap()["camera"];
     let corners = json!([
         [800, 450, 0],

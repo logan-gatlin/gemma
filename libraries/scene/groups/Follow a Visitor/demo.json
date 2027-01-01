@@ -179,7 +179,7 @@
       },
       "nodes": {
         "first": {
-          "kind": "@gemma/data#pick",
+          "kind": "@gemma/data#get-from-record",
           "inputs": {
             "data": "in.People"
           },

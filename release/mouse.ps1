@@ -78,7 +78,7 @@ function Move-Pointer($x, $y) {
     Start-Sleep -Milliseconds 600
 }
 if ($Picture -eq "start") {
-    Move-Pointer ($box.x+400) ($box.y+250)
+    Move-Pointer ($box.x+140) ($box.y+180)
     Save-Window start
     [Desk]::mouse_event(2, 0, 0, 0, 0)
     [Desk]::mouse_event(4, 0, 0, 0, 0)

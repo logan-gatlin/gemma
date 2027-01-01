@@ -6,13 +6,13 @@ use super::{
     sights::Sight,
     *,
 };
+use gpui::AnyElement;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Default, PartialEq)]
 struct Scenery {
     pan: Pos,
     scale: f32,
-    inside: bool,
     sights: Vec<Sight>,
     beams: Vec<Beam>,
 }
@@ -27,11 +27,10 @@ impl Render for Backdrop {
         let Scenery {
             pan,
             scale,
-            inside,
             sights,
             beams,
         } = self.scenery.clone();
-        paper::sheet(pan, scale, inside).child(
+        paper::sheet(pan, scale).child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
@@ -62,13 +61,12 @@ impl Editor {
         (sights, beams): (Vec<Sight>, Vec<Beam>),
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> [Div; 3] {
+    ) -> [AnyElement; 4] {
         let pan = cards::whole(self.camera.pan, window);
         window.set_canvas(pan, self.camera.scale());
         let scenery = Scenery {
             pan,
             scale: self.camera.scale(),
-            inside: self.open_group().is_some(),
             sights,
             beams,
         };
@@ -83,16 +81,21 @@ impl Editor {
         let mut fresh = vec![];
         let mut length = 0.;
         let (most, mut spent, mut blank) = (cards::room(cx) / 2, Duration::ZERO, false);
+        let now = self.pace.time;
         for wire in wires.iter().filter(|wire| wire.seen.get()) {
+            let inked = self.canvas.inked(&wire.ends, now);
+            if inked <= 0. {
+                continue;
+            }
             let course = &wire.course;
             let mut look = wire.look;
-            let mut fade = 1.;
+            let mut fade = inked;
             if let Some(trace) = self.value_trace() {
                 let lit = trace.wires.get(&wire.ends[1]);
                 look.selected = lit == Some(&true);
                 look.hovered = lit == Some(&false);
                 if lit.is_none() {
-                    fade = 0.2;
+                    fade *= 0.2;
                 }
             }
             let plain = !look.selected && !look.hovered;
@@ -141,8 +144,8 @@ impl Editor {
                 Pos::default()
             };
             let corner = pan + sway.view.pan + corner * sway.view.scale();
-            let print = (print, corner, pose, sway.fade * fade);
-            decks[wire.deck()].push(print);
+            let ends = wire.ends.clone();
+            decks[wire.deck()].push((ends, print, corner, pose, sway.fade * fade));
         }
         let length = length * window.scale_factor();
         if length > 32_768. || fresh.len() >= 8 && length > 2_048. {
@@ -151,11 +154,15 @@ impl Editor {
         }
         self.canvas.blank |= blank;
         self.canvas.spent = spent;
-        let [resting, floating, inner] = decks.map(|prints| {
+        let [resting, floating, inner] = decks.map(|mut prints| {
+            let editor = cx.weak_entity();
             let cables = canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
-                    for (print, corner, pose, fade) in &prints {
+                    let _ = editor.read_with(cx, |editor, _| {
+                        prints.retain(|(ends, ..)| editor.canvas.links(ends));
+                    });
+                    for (_, print, corner, pose, fade) in &prints {
                         faded(*fade, window, |window| {
                             print.paint(bounds.origin + *corner, *pose, window, cx);
                         });
@@ -164,15 +171,57 @@ impl Editor {
             );
             cables.absolute().size_full()
         });
-        let layer = || div().absolute().size_full();
-        let laid = self.film.is_none();
-        let paper = layer().when(laid, |s| {
-            s.child(paper).children(self.unfolded_under(window, cx))
+        let paper = match self.film {
+            None => paper,
+            Some(_) => gpui::Empty.into_any_element(),
+        };
+        let [resting, floating, inner] = [resting, floating, inner].map(|deck| {
+            let layer = div().absolute().size_full();
+            layer.child(deck).into_any_element()
         });
-        [
-            paper.child(resting),
-            layer().child(floating),
-            layer().child(inner),
-        ]
+        [paper, resting, floating, inner]
+    }
+
+    pub(super) fn still_cables(&self, wires: &[Rc<Wire>], window: &mut Window) -> Div {
+        let pan = cards::whole(self.camera.pan, window);
+        let seen = wires.iter().filter(|wire| wire.seen.get());
+        let prints: Vec<_> = seen
+            .map(|wire| {
+                let (course, look) = (&wire.course, wire.look);
+                let path = &course.first;
+                let finest = course.scale / path.scale;
+                let same = |cable: &&Cable| cable.look == look && Rc::ptr_eq(&cable.path, path);
+                let mut kept = course.print.borrow_mut();
+                let print = match kept.as_ref().filter(same) {
+                    Some(cable) => cable.print.clone(),
+                    None => {
+                        let print = Rc::new(Print::of(Sheet::drawn(window, |pen| {
+                            path.paint(look, Pos::default(), pen);
+                        })));
+                        *kept = Some(Cable {
+                            path: path.clone(),
+                            look,
+                            print: print.clone(),
+                        });
+                        print
+                    }
+                };
+                let pose = Pose {
+                    scale: finest,
+                    finest,
+                    ..Pose::STILL
+                };
+                (print, pan + course.corner(), pose)
+            })
+            .collect();
+        let cables = canvas(
+            |_, _, _| (),
+            move |bounds, _, window, cx| {
+                for (print, corner, pose) in &prints {
+                    print.paint(bounds.origin + *corner, *pose, window, cx);
+                }
+            },
+        );
+        div().absolute().size_full().child(cables.size_full())
     }
 }

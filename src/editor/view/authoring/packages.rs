@@ -242,7 +242,7 @@ impl Editor {
                 owner: owner.clone(),
                 dependency: dependency.clone(),
             };
-            if !version.starts_with("workspace:") {
+            if !own && !version.starts_with("workspace:") {
                 last.push(run(update, "Update"));
             }
             last.push(sure(Action::Remove { owner, dependency }, "Remove"));
@@ -264,7 +264,7 @@ impl Editor {
                 kind: kind.to_owned(),
                 target: name.clone(),
             };
-            Choice::new(Item::Package(action), format!("Move to {name}")).sometimes(true)
+            Choice::new(Item::Package(action), format!("Move to {name}"))
         });
         choices.collect()
     }

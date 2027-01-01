@@ -31,9 +31,39 @@ pub struct Hello {
     pub optimized: bool,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct Request {
     seconds: f64,
+    #[serde(default)]
+    seek: Option<String>,
+    #[serde(default)]
+    since: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Seen {
+    pub drawn: bool,
+    pub running: bool,
+    pub saved: bool,
+    pub troubles: BTreeMap<String, String>,
+    pub zoom: f32,
+    pub cards: BTreeMap<String, [f32; 4]>,
+    pub grips: BTreeMap<String, [f32; 2]>,
+    pub paper: Vec<[f32; 2]>,
+    pub chat: [f32; 4],
+    pub projects: Vec<[f32; 2]>,
+    pub inputs: BTreeMap<String, [f32; 2]>,
+    pub outputs: BTreeMap<String, [f32; 2]>,
+    pub handles: Vec<Grip>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Grip {
+    pub keys: Vec<String>,
+    pub drags: bool,
+    pub types: bool,
+    pub room: [f32; 4],
+    pub spots: Vec<[f32; 2]>,
 }
 
 const SECONDS: std::ops::RangeInclusive<f64> = 0.1..=60.;
@@ -67,6 +97,7 @@ pub struct NodeInfo {
 pub enum Ask {
     Watch,
     State(gemma::profiler::Owner, std::sync::mpsc::Sender<State>),
+    Seek(String, std::sync::mpsc::Sender<Seen>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -136,6 +167,8 @@ fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let (_, connection) = editors.into_iter().nth(index).unwrap();
     let report = connection.record(Request {
         seconds: options.seconds,
+        seek: None,
+        since: None,
     })?;
     if options.json {
         println!("{}", serde_json::to_string_pretty(&report).unwrap());

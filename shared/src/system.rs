@@ -19,7 +19,7 @@ use std::os::{
 };
 use std::{
     env,
-    fs::{self, File, Metadata},
+    fs::{self, File},
     io,
     path::{Path, PathBuf},
     process::Command,
@@ -64,6 +64,57 @@ pub fn group_apart(program: &mut Command) -> &mut Command {
     #[cfg(unix)]
     program.process_group(0);
     program
+}
+
+#[cfg(unix)]
+pub fn session_apart(program: &mut Command) -> &mut Command {
+    let apart = || match unsafe { libc::setsid() } {
+        -1 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    };
+    unsafe { program.pre_exec(apart) }
+}
+
+#[cfg(unix)]
+pub fn end_group(leader: &std::process::Child) {
+    unsafe { libc::kill(-(leader.id() as i32), libc::SIGKILL) };
+}
+
+#[cfg(unix)]
+pub fn lead_family() -> io::Result<()> {
+    match unsafe { libc::setpgid(0, 0) } {
+        -1 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+pub fn lead_family() -> io::Result<()> {
+    use windows_sys::Win32::System::{JobObjects::*, Threading::GetCurrentProcess};
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    let done = unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        !job.is_null()
+            && SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of_val(&limits) as u32,
+            ) != 0
+            && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
+    };
+    done.then_some(()).ok_or_else(io::Error::last_os_error)
+}
+
+pub fn end_family() -> ! {
+    #[cfg(unix)]
+    unsafe {
+        if libc::getpgrp() == libc::getpid() {
+            libc::kill(0, libc::SIGKILL);
+        }
+    }
+    std::process::exit(0)
 }
 
 pub fn pixels_per_step(scale: f64) -> f64 {
@@ -293,13 +344,17 @@ pub fn unlink_folder(at: &Path) -> io::Result<()> {
     }
 }
 
-pub fn runs(file: &Metadata) -> bool {
+pub fn runs(file: &Path) -> bool {
+    let Ok(about) = file.metadata() else {
+        return false;
+    };
     #[cfg(unix)]
-    return file.permissions().mode() & 0o100 != 0;
+    return about.is_file() && about.permissions().mode() & 0o100 != 0;
     #[cfg(windows)]
     {
-        let _ = file;
-        false
+        let kind = file.extension().map(|kind| kind.to_ascii_lowercase());
+        about.is_file()
+            && kind.is_some_and(|kind| ["exe", "cmd", "bat", "com"].iter().any(|own| kind == *own))
     }
 }
 

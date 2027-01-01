@@ -28,7 +28,7 @@
     },
     "render": {
       "kind": "render",
-      "inputs": { "camera": "camera.camera", "light0": "list-3.value", "object0": "chain.chain" }
+      "inputs": { "camera": "camera.camera", "light0": "list-3.value", "object0": "join-lists.joined" }
     },
     "camera": {
       "kind": "camera",
@@ -36,8 +36,8 @@
       "values": { "position": [500, 760, 1300], "target": [0, 20, -60] }
     },
     "lens": { "kind": "lens", "values": { "viewAngle": 36, "size": [1020, 680] } },
-    "chain": {
-      "kind": "@gemma/basics#chain",
+    "join-lists": {
+      "kind": "@gemma/basics#join-lists",
       "inputs": { "list0": "instance.copies", "list1": "list-2.value" }
     },
     "instance": {

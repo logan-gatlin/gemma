@@ -5,10 +5,8 @@ use super::{
     *,
 };
 use crate::editor::motion::{QUICK, Slide};
-use gpui::{App, Hsla};
+use gpui::App;
 use std::sync::Arc;
-
-const ASIDE: f32 = 0.45;
 
 #[derive(Clone, Copy)]
 pub(super) enum Fit {
@@ -24,14 +22,8 @@ pub(in crate::editor) enum Face {
     Picture(Picture),
     Cards(Rc<Sketch>),
     Blank,
+    Torn,
     Coming,
-}
-
-#[derive(Clone)]
-pub(in crate::editor) struct Look {
-    pub picture: Bounds<Pixels>,
-    pub said: Vec<Said>,
-    pub patch: Option<Bounds<Pixels>>,
 }
 
 impl Face {
@@ -48,6 +40,7 @@ impl Face {
                 Some((sketch, ready)) => (Self::Cards(sketch), Self::arrival(since.max(ready))),
                 None => (Self::Coming, Slide::rest(true)),
             },
+            Some((Some(Likeness::Torn), _)) => (Self::Torn, Slide::rest(true)),
             Some((None, _)) => (Self::Blank, Slide::rest(true)),
             None => (Self::Coming, Slide::rest(true)),
         }
@@ -57,7 +50,9 @@ impl Face {
         match (self, other) {
             (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(&a.image, &b.image),
             (Self::Cards(a), Self::Cards(b)) => Rc::ptr_eq(a, b),
-            (Self::Blank, Self::Blank) | (Self::Coming, Self::Coming) => true,
+            (Self::Blank, Self::Blank)
+            | (Self::Torn, Self::Torn)
+            | (Self::Coming, Self::Coming) => true,
             _ => false,
         }
     }
@@ -69,7 +64,7 @@ impl Face {
     pub(super) fn draw(&self, bounds: Bounds<Pixels>, fit: Fit, window: &mut Window, cx: &mut App) {
         let picture = match self {
             Self::Picture(picture) => picture,
-            Self::Blank | Self::Coming => return,
+            Self::Blank | Self::Torn | Self::Coming => return,
             Self::Cards(sketch) => return sketch.paint(bounds, window, cx),
         };
         let (w, h) = picture.extent;
@@ -92,29 +87,5 @@ impl Face {
         let image = picture.near(f32::from(whole.size.width) * window.scale_factor());
         let whole = whole.dilate(px(0.01));
         let _ = window.paint_image(clip, whole, px(round).into(), image.clone(), 0, false);
-    }
-}
-
-impl Look {
-    pub fn scaled(&self, from: Pos, to: Pos, scale: f32) -> Self {
-        let at = |at: Pos| to + (at - from) * scale;
-        let bounds = |bounds: Bounds<Pixels>| {
-            Bounds::from_corners(at(bounds.origin), at(bounds.bottom_right()))
-        };
-        let said = self.said.iter();
-        Self {
-            said: said
-                .map(|(word, place, size)| (word.clone(), at(*place), size * scale))
-                .collect(),
-            picture: bounds(self.picture),
-            patch: self.patch.map(bounds),
-        }
-    }
-
-    pub fn write(&self, ink: Hsla, window: &mut Window, cx: &mut App) {
-        for (word, at, size) in &self.said {
-            let ink = ink.opacity(if word.aside() { ASIDE } else { 1. });
-            word.paint(*at, *size, ink, window, cx);
-        }
     }
 }

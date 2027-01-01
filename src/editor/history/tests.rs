@@ -161,10 +161,17 @@ impl Desk {
 
     fn ask(&mut self) {
         while let Some(way) = self.worker.departs() {
-            let goal = self.look(|history, view| {
+            let mut goal = self.look(|history, view| {
                 let now = history.state(view);
                 history.depart(way, now)
             });
+            while goal.is_some()
+                && let Some(way) = self.worker.departs_next()
+                && let Some(further) = self.history.goes_on(way)
+            {
+                self.worker.joins_next();
+                goal = Some(further);
+            }
             self.worker.send_to(goal);
         }
         self.worker.request_view(vec![], None, None);
@@ -514,6 +521,46 @@ async fn a_group_lands_on_the_end_of_a_cable() {
     let graph = &desk.worker.snapshot.graph;
     let end = port(&graph.groups[0].id, "Light");
     assert!(graph.connections.iter().any(|wire| wire.to == end));
+}
+
+#[tokio::test]
+async fn undos_that_wait_are_one_change_and_stay_steps() {
+    let mut desk = Desk::new().await;
+    let id = desk.add("number").await;
+    let mut pictures = vec![desk.picture()];
+    for value in 1..=4 {
+        let values = Values::from_iter([("value".into(), json!(value))]);
+        let id = id.clone();
+        let scrub = None;
+        desk.press([Edit::Set { id, values, scrub }]).await;
+        pictures.push(desk.picture());
+    }
+    let travel = async |desk: &mut Desk, ways: &[Way]| {
+        for way in ways {
+            desk.worker.begin_step();
+            desk.worker.queue(Edit::Travel(*way, None));
+        }
+        desk.ask();
+        assert!(!desk.worker.waits());
+        desk.settle().await;
+        assert_eq!(desk.error, None);
+    };
+    travel(&mut desk, &[Way::Undo; 3]).await;
+    assert!(desk.picture() == pictures[1]);
+    assert_eq!(desk.steps(), [2, 3]);
+    travel(&mut desk, &[Way::Redo, Way::Redo, Way::Undo]).await;
+    assert!(desk.picture() == pictures[2]);
+    assert_eq!(desk.steps(), [3, 2]);
+    desk.go(Way::Redo).await;
+    assert!(desk.picture() == pictures[3]);
+
+    let now = desk.look(|history, view| history.state(view));
+    assert!(desk.history.depart(Way::Undo, now).is_some());
+    assert!(desk.history.goes_on(Way::Undo).is_some());
+    assert!(desk.history.arrive(false, None).is_none());
+    assert_eq!(desk.steps(), [4, 1]);
+    desk.go(Way::Undo).await;
+    assert!(desk.picture() == pictures[2]);
 }
 
 #[tokio::test]

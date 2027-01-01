@@ -382,6 +382,11 @@ impl Playback {
         })
     }
 
+    pub fn pace(&self) -> Option<f64> {
+        let ticks = self.status.runs() && !self.held && self.progress.next.is_some();
+        ticks.then_some(self.status.rate)
+    }
+
     pub fn sleep_until_next(&self, now: Instant) -> Option<Duration> {
         let next = self.progress.next.filter(|_| self.status.runs())?;
         Some(Duration::from_secs_f64(

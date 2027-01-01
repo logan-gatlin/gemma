@@ -19,6 +19,11 @@ const LONGEST: f32 = 4.;
 const HURRIED: usize = 60;
 const SLIPS: f32 = 1. / 40.;
 const WORD: usize = 4;
+const SWIFTEST: f32 = 0.38;
+const GLIDES: f32 = 0.19;
+const WARMS: f32 = 6.;
+const CALMS: f32 = 5.;
+const FELT: f32 = 0.6;
 
 #[derive(Clone)]
 struct Dice(u64);
@@ -102,6 +107,7 @@ pub struct Reach {
     from: Pos,
     along: (f32, f32),
     parts: Vec<Part>,
+    slow: f32,
     long: f32,
     ends: f32,
     bow: f32,
@@ -114,6 +120,14 @@ fn eased(part: f32) -> f32 {
     let part = part.clamp(0., 1.);
     let part = part + 0.33 * part * (1. - part);
     part.powi(3) * (10. - 15. * part + 6. * part * part)
+}
+
+pub fn slow(before: f32, played: usize, left: usize) -> f32 {
+    let warm = played as f32 / WARMS;
+    let calm = left.saturating_sub(2) as f32 / CALMS;
+    let haste = warm.min(calm).min(1.);
+    let goal = 1. - (1. - SWIFTEST) * haste * haste * (3. - 2. * haste);
+    goal.clamp(before - GLIDES, before + GLIDES)
 }
 
 fn sum(waves: &[Wave], time: f32) -> (f32, f32) {
@@ -149,7 +163,7 @@ impl Reach {
         let (mut far, mut off) = self.smooth(time);
         let before = self.smooth(time - STEP);
         let pace = (far - before.0).hypot(off - before.1) / STEP;
-        let edge = eased((time / 0.1).min((self.long - time) / 0.14));
+        let edge = eased((time / 0.1).min((self.long - time) / 0.14) / self.slow);
         let loose = self.loose * edge;
         let (sway, _) = sum(&self.sways, time);
         let (x, y) = sum(&self.shakes, time);
@@ -183,7 +197,7 @@ impl Wrist {
         Self::new(seed.wrapping_add((guest as u64) << 32))
     }
 
-    pub fn reach(&mut self, from: Pos, to: Pos, size: f32, how: How) -> Reach {
+    pub fn reach(&mut self, from: Pos, to: Pos, size: f32, how: How, slow: f32) -> Reach {
         let dice = &mut self.hand;
         let (slower, loose) = match how {
             How::Press => (1., 1.),
@@ -206,19 +220,22 @@ impl Wrist {
         };
         let hard = (far / size + 1.).log2();
         let eye = (far / size.min(EASY) + 1.).log2();
-        let long = (SETTLES + HARDER * eye) * slower * (1. + 0.07 * dice.bell());
+        let lap = LAP * slow;
+        let long = (SETTLES + HARDER * eye) * slower * slow * (1. + 0.07 * dice.bell());
         let twice = hard > 3.6 && dice.next() < (hard - 3.) / 4.5;
         let swift = matches!(how, How::Sweep | How::Pull);
         let count = match !swift && loose > 0. && hard > 1.6 && far > 40. {
             true => 1 + usize::from(twice),
             false => 0,
         };
-        let shorts: Vec<_> = (0..count).map(|_| dice.within(0.17, 0.24)).collect();
-        let spent = shorts.iter().sum::<f32>() - LAP * count as f32;
+        let shorts: Vec<_> = (0..count).map(|_| slow * dice.within(0.17, 0.24)).collect();
+        let spent = shorts.iter().sum::<f32>() - lap * count as f32;
         let surge = match how {
             How::Sweep => 0.04 + (far / 11000.).min(0.06),
             How::Pull => 0.12 + (far / 10000.).min(0.07),
-            _ => (long - spent).max(0.6 * long).max(2.3 * far / FASTEST),
+            _ => (long - spent)
+                .max(0.6 * long)
+                .max(2.3 * slow * far / FASTEST),
         };
         let mut left = (far, 0.);
         let mut step = left;
@@ -242,7 +259,7 @@ impl Wrist {
                 false => dice.within(0.72, 0.9),
             };
             step = (left.0 * share, left.1 * share);
-            let from = end - LAP;
+            let from = end - lap;
             parts.push(Part {
                 from,
                 long,
@@ -256,6 +273,7 @@ impl Wrist {
             from,
             along,
             parts,
+            slow,
             long: end,
             ends: end,
             bow: -bow * loose.sqrt(),
@@ -274,7 +292,7 @@ impl Wrist {
         reach
     }
 
-    pub fn beat(&mut self, beat: Beat) -> Duration {
+    pub fn beat(&mut self, beat: Beat, slow: f32) -> Duration {
         let (least, most) = match beat {
             Beat::Next => (0.16, 0.3),
             Beat::Seen => (0.22, 0.36),
@@ -282,22 +300,26 @@ impl Wrist {
             Beat::Aim => (0.05, 0.09),
             Beat::Press => (0.07, 0.11),
         };
-        Duration::from_secs_f32(self.hand.within(least, most))
+        let slow = match beat {
+            Beat::Press => slow.max(FELT),
+            _ => slow * slow,
+        };
+        Duration::from_secs_f32(slow * self.hand.within(least, most))
     }
 
-    pub fn types(&mut self, text: &str) -> Vec<(Stroke, Duration)> {
+    pub fn types(&mut self, text: &str, slow: f32) -> Vec<(Stroke, Duration)> {
         let letters: Vec<char> = text.chars().collect();
         let slips = motion::enabled() && letters.len() < HURRIED && prose(text);
         let mut strokes = vec![];
         let mut slip = None;
-        let mut slow = 1.;
+        let mut heavy = 1.;
         let mut at = 0;
         while let Some(&letter) = letters.get(at) {
             let last = at.checked_sub(1).map(|at| letters[at]);
             if last.is_none_or(char::is_whitespace) {
                 let word = letters[at..].iter().take_while(|own| own.is_alphabetic());
                 let word = word.count();
-                slow = 1.;
+                heavy = 1.;
                 slip = (slips && word >= WORD && self.keys.next() < SLIPS)
                     .then(|| at + self.keys.pick(1..word));
             }
@@ -317,20 +339,20 @@ impl Wrist {
                     *pace += self.keys.within(0.05, 0.14);
                 }
                 at += right;
-                slow = 1.3;
+                heavy = 1.3;
                 continue;
             }
-            strokes.push((Stroke::Letter(letter), slow * self.pace(letter, last)));
+            strokes.push((Stroke::Letter(letter), heavy * self.pace(letter, last)));
             at += 1;
         }
         let spent: f32 = strokes.iter().map(|(_, pace)| pace).sum();
-        let haste = match letters.len() < HURRIED {
-            true => 1.,
-            false => (LONGEST / spent).min(1.),
+        let slow = match letters.len() < HURRIED {
+            true => slow,
+            false => slow * (LONGEST / spent).min(1.),
         };
         let strokes = strokes.into_iter();
         strokes
-            .map(|(stroke, pace)| (stroke, Duration::from_secs_f32(pace * haste)))
+            .map(|(stroke, pace)| (stroke, Duration::from_secs_f32(pace * slow)))
             .collect()
     }
 
@@ -405,17 +427,17 @@ mod tests {
     #[test]
     fn a_hand_always_arrives_and_moves_the_same_way_for_the_same_seed() {
         let (from, to) = (pos(900., 520.), pos(245., 265.));
-        for size in [10., 60.] {
+        for (size, slow) in [(10., 1.), (60., 1.), (10., SWIFTEST)] {
             let mut wrists = [Wrist::new(7), Wrist::new(7)];
             for _ in 0..50 {
                 let [one, two] = wrists
                     .each_mut()
-                    .map(|wrist| wrist.reach(from, to, size, How::Press));
+                    .map(|wrist| wrist.reach(from, to, size, How::Press, slow));
                 let end = Duration::from_secs(3);
                 assert!(one.done(end));
                 assert!(((one.at(end) - to).magnitude() as f32) < 0.25 * size);
                 assert_eq!(one.at(Duration::ZERO), from);
-                let half = Duration::from_millis(300);
+                let half = Duration::from_millis(100);
                 assert_eq!(one.at(half), two.at(half));
             }
         }
@@ -423,7 +445,7 @@ mod tests {
         let (mut wrist, mut slips) = (Wrist::new(5), 0);
         for _ in 0..400 {
             let mut typed = String::new();
-            for (stroke, _) in wrist.types(text) {
+            for (stroke, _) in wrist.types(text, 1.) {
                 match stroke {
                     Stroke::Letter(letter) => typed.push(letter),
                     Stroke::Back => drop(typed.pop()),
@@ -431,15 +453,38 @@ mod tests {
             }
             assert_eq!(typed, text);
             slips += wrist
-                .types(text)
+                .types(text, 1.)
                 .iter()
                 .any(|(own, _)| *own == Stroke::Back) as usize;
             for plain in ["libraries/data", "x1 = sinus(time)", "1200", "soundLevel"] {
-                assert_eq!(wrist.types(plain).len(), plain.chars().count());
+                assert_eq!(wrist.types(plain, 1.).len(), plain.chars().count());
             }
         }
         assert!((20..120).contains(&slips), "{slips}");
-        let drag = Wrist::new(3).reach(from, to, 10., How::Drag);
+        let drag = Wrist::new(3).reach(from, to, 10., How::Drag, 1.);
         assert!(((drag.at(Duration::from_secs(3)) - to).magnitude() as f32) < 0.01);
+    }
+
+    #[test]
+    fn a_hand_hurries_only_within_a_long_batch_and_never_jumps() {
+        let paces = |left: &mut dyn Iterator<Item = usize>| {
+            let mut pace = 1.;
+            let steps = left.enumerate();
+            let paces = steps.map(|(played, left)| {
+                pace = slow(pace, played, left);
+                pace
+            });
+            paces.collect::<Vec<_>>()
+        };
+        let calm = |paces: &[f32]| {
+            let mut pairs = paces.windows(2);
+            pairs.all(|two| (two[0] - two[1]).abs() <= GLIDES + 0.001)
+        };
+        assert!(paces(&mut (1..=3).rev()).iter().all(|pace| *pace == 1.));
+        let long = paces(&mut (1..=40).rev());
+        assert_eq!((long[0], long[20], long[39]), (1., SWIFTEST, 1.));
+        let more = paces(&mut (2..=8).rev().chain((1..=9).rev()));
+        let fewer = paces(&mut (30..=40).rev().chain([1]));
+        assert!(calm(&long) && calm(&more) && calm(&fewer));
     }
 }

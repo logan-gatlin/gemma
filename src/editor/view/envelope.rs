@@ -5,12 +5,7 @@ use super::{
     palette::{CREAM, INK, INSIDE, SKY, YELLOW, blend},
     *,
 };
-use crate::editor::{
-    display::Line,
-    layout::ENVELOPE as W,
-    ports::{Berth, Way},
-    surface::Primitive,
-};
+use crate::editor::{display::Line, layout::ENVELOPE as W, ports::Way, surface::Primitive};
 use gemma::NodeGroup;
 use gpui::Hsla;
 use std::f32::consts::TAU;
@@ -179,6 +174,48 @@ pub(super) fn tag(
         plane.line(pen, &[[-5., 0.], [5., 0.]], 1.8, rgb(BLUE));
         plane.line(pen, &[[0., -5.], [0., 5.]], 1.8, rgb(BLUE));
     }
+}
+
+pub(super) fn terminal(
+    bounds: Bounds<Pixels>,
+    scale: f32,
+    enters: bool,
+    color: u32,
+    rim: Option<Hsla>,
+    pen: &mut Pen,
+) {
+    let p = Plane {
+        origin: bounds.origin,
+        scale,
+        angle: 0.,
+    };
+    let w = f32::from(bounds.size.width) / scale;
+    let h = f32::from(bounds.size.height) / scale;
+    let m = h * 0.5;
+    let tip = (h * 0.3).clamp(24., 46.);
+    let [back, front] = if enters { [tip, 0.] } else { [0., tip] };
+    let edge = [
+        [0., 0.],
+        [w - front, 0.],
+        [w, m],
+        [w - front, h],
+        [0., h],
+        [back, m],
+    ];
+    if let Some(rim) = rim {
+        p.rim(pen, &edge, rim);
+    }
+    for (drop, alpha) in [(5., 0x0a), (2.5, 0x14), (1., 0x18)] {
+        pen.polygon(
+            p.child(0., drop, 1., 0.).edge(&edge),
+            rgba(0x05112200 | alpha),
+        );
+    }
+    p.cut(pen, &edge, color);
+    let under = [[back, m], [w, m], [w - front, h], [0., h]];
+    p.cut(pen, &under, blend(color, 0x541b05, 0.13));
+    let room = Bounds::from_corners(p.at(back, 0.), p.at(w - front, h));
+    paper::fibers(room, pen);
 }
 
 type Trace = Arc<[[f32; 2]]>;
@@ -705,6 +742,11 @@ fn phase(t: f32, a: f32, b: f32) -> f32 {
     motion::ease(((t - a) / (b - a)).clamp(0., 1.))
 }
 
+const LIP: f32 = 18.;
+const LEAST_LIP: f32 = 0.12;
+const GUTTER: f32 = 40.;
+const WIDE: f32 = 0.85;
+
 #[derive(Clone, Copy)]
 struct Fold {
     area: Bounds<Pixels>,
@@ -712,9 +754,25 @@ struct Fold {
 }
 
 impl Fold {
-    fn back(self) -> Bounds<Pixels> {
-        let at = self.plane().at(W * 0.5, self.high() - 9.);
-        Bounds::centered_at(at, size(px(92.), px(44.)))
+    fn around(opening: Bounds<Pixels>) -> Bounds<Pixels> {
+        let scale = f32::from(opening.size.width) / (W - 2. * GUTTER);
+        let high = f32::from(opening.size.height) / scale;
+        let high = (high + 2. * LIP).min(high / (1. - 2. * LEAST_LIP));
+        Bounds::centered_at(opening.center(), size(px(W * scale), px(high * scale)))
+    }
+
+    fn lip(self) -> f32 {
+        LIP.min(self.high() * LEAST_LIP)
+    }
+
+    fn opening(self) -> Bounds<Pixels> {
+        let (p, h) = (self.plane(), self.high());
+        let gutter = self.gutter();
+        Bounds::from_corners(p.at(gutter, self.lip()), p.at(W - gutter, h - self.lip()))
+    }
+
+    fn gutter(self) -> f32 {
+        GUTTER.min(self.high() * 0.21)
     }
 
     fn plane(self) -> Plane {
@@ -732,9 +790,8 @@ impl Fold {
     fn border(self, color: u32, name: &str, pen: &mut Pen) {
         let p = self.plane();
         let h = self.high();
-        let lip = 18_f32.min(h * 0.12);
+        let (lip, gutter) = (self.lip(), self.gutter());
         let bevel = 28_f32.min(h * 0.17);
-        let gutter = 40_f32.min(h * 0.21);
         let side = blend(color, 0x5c1f06, 0.12);
         let dark = blend(color, 0x4b1907, 0.24);
         p.cut(
@@ -781,19 +838,6 @@ impl Fold {
             0.,
             INK,
         );
-        for n in [0.42, 0.66] {
-            let y = h - lip * n;
-            p.line(
-                pen,
-                &[
-                    [W * 0.5 - 5., y + 1.],
-                    [W * 0.5, y - 1.9],
-                    [W * 0.5 + 5., y + 1.],
-                ],
-                1.1,
-                rgb(INK),
-            );
-        }
     }
 
     fn cover(self, envelope: Envelope, strength: f32) -> Div {
@@ -827,264 +871,221 @@ impl Fold {
 }
 
 impl Editor {
-    pub(in crate::editor) fn sheet_extent(&self, group: &NodeGroup) -> Option<Bounds<Pixels>> {
-        let whole = self.inside(group)?;
-        let w = (whole.size.width + px(76.)).max(px(520.));
-        let h = (whole.size.height + px(189.)).max(px(384.));
-        Some(Bounds::centered_at(whole.center(), size(w, h)))
+    fn turning_fold(&self) -> Option<(usize, Fold)> {
+        let (depth, open) = self.turning_envelope().filter(|(_, open)| *open < WIDE)?;
+        let (group, outer) = self.outer(depth);
+        let card = self.card_extent(group)?;
+        let card = Bounds::new(outer.project(card.origin), outer.project_size(card.size));
+        let window = Bounds::new(Pos::default(), self.viewport.size()?);
+        let window = window.dilate(window.size.width * 0.01);
+        let area = motion::between(card, Fold::around(window), phase(open, 0., WIDE));
+        Some((depth, Fold { area, open }))
     }
 
-    fn fold_at(&self, group: &NodeGroup) -> Option<Fold> {
-        let (outer, open) = self.turning_envelope().unwrap_or((self.camera, 1.));
-        let project = |camera: Camera, bounds: Bounds<Pixels>| {
-            Bounds::new(
-                camera.project(bounds.origin),
-                camera.project_size(bounds.size),
-            )
+    pub(super) fn turning_depth(&self) -> Option<usize> {
+        self.turning_fold().map(|(depth, _)| depth)
+    }
+
+    pub(super) fn turning_group(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Vec<AnyElement>, Option<Bounds<Pixels>>, Vec<Div>) {
+        let mut over = self.gathering();
+        let Some((depth, fold)) = self.turning_fold() else {
+            self.turn_over(Bounds::default());
+            return (vec![], None, over);
         };
-        let inside = project(self.camera, self.sheet_extent(group)?);
-        let outside = project(outer, self.card_extent(&group.id)?);
-        let area = motion::between(outside, inside, phase(open, 0., 0.85));
-        Some(Fold { open, area })
+        self.turn_over(fold.area);
+        let opening = fold.opening();
+        let opening = Bounds::from_corners(
+            cards::whole(opening.origin, window),
+            cards::whole(opening.bottom_right(), window),
+        );
+        let id = self.outer(depth).0.to_owned();
+        let (mut under, held) = self.outside(depth, |editor| {
+            editor.surroundings(&id, opening, window, cx)
+        });
+        under.extend(self.unfolded_under(depth, fold));
+        over.extend(self.folded_over(depth, fold, &held, cx));
+        (under, Some(opening), over)
     }
 
-    fn neighbours(
+    fn surroundings(
         &mut self,
         id: &str,
-        fold: Fold,
+        opening: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let current = self.card_extent(id)?;
-        let scale = fold.plane().scale;
-        let origin = fold.area.center() - current.center() * scale;
-        let snapshot = &self.worker.snapshot;
-        let parent = snapshot.routes.home(id);
-        let visible = placement::window(window.viewport_size());
-        let papers = self
-            .order
-            .iter()
-            .filter_map(|node| {
-                if node == id || snapshot.routes.home(node) != parent {
-                    return None;
-                }
-                let extent = self.card_extent(node)?;
-                let area = Bounds::new(
-                    origin + extent.origin * scale,
-                    extent.size.map(|n| n * scale),
-                );
-                area.intersects(&visible).then(|| (node.clone(), area))
-            })
-            .collect::<Vec<_>>();
-        let wires = snapshot
-            .graph
-            .connections
-            .iter()
-            .filter_map(|wire| {
-                if wire.from.node == id
-                    || wire.to.node == id
-                    || snapshot.routes.home(&wire.from.node) != parent
-                {
-                    return None;
-                }
-                let seat = |end: &gemma::Endpoint, input| {
-                    Some((self.port_seat(end, input)?, self.paper_tag(&end.node)))
-                };
-                Some([seat(&wire.from, false)?, seat(&wire.to, true)?])
-            })
-            .collect::<Vec<_>>();
-        let cords = Self::fold_wires(wires, origin, scale, window);
-        let layer = div()
-            .absolute()
-            .size_full()
-            .child(cords)
-            .opacity(1. - phase(fold.open, 0.4, 0.66));
-        Some(self.at_scale(scale, |editor| {
-            layer.children(papers.into_iter().map(|(node, area)| {
-                let card = editor.card(&node, Cut::Whole, cx);
-                let card = editor.with_jacks(card, editor.card_data(&node));
-                cards::place(card, area)
-            }))
-        }))
+    ) -> (Vec<AnyElement>, Ports) {
+        let view = self.viewport.size().unwrap_or(window.viewport_size());
+        let view = Bounds::new(Pos::default(), view);
+        let pan = cards::whole(self.camera.pan, window);
+        let plan = self.plan();
+        let Strung {
+            wires, mut mounts, ..
+        } = self.string(&plan, view, false, None);
+        let [lights, ..] = self.painted(&wires);
+        if !self.canvas.preparing() {
+            self.canvas.plot.left.remove(id);
+        }
+        let left = &self.canvas.plot.left;
+        let drawn = |wire: &Rc<Wire>| wire.ends.iter().any(|end| left.contains_key(&end.node));
+        let (lines, wires): (Vec<_>, Vec<_>) = wires.into_iter().partition(drawn);
+        let mut layers = vec![
+            paper::sheet(pan, self.camera.scale()).into_any_element(),
+            self.still_cables(&wires, window).into_any_element(),
+            self.plotted_around(id, &lines, window).into_any_element(),
+            self.shine(lights, window).into_any_element(),
+        ];
+        let mut lined = false;
+        for card in &plan.cards {
+            let node = self.order[card.card].clone();
+            let seat = self.seat(card.extent);
+            if node == id || !seat.intersects(&view) || seat.is_contained_within(&opening) {
+                continue;
+            }
+            let left = &self.canvas.plot.left;
+            let mut hosts = self.worker.snapshot.ancestors(&node);
+            if left.contains_key(&node) || hosts.any(|host| left.contains_key(host)) {
+                lined = true;
+                continue;
+            }
+            let held = mounts.take(&node);
+            let face = self.card(&node, Cut::Whole, cx);
+            let data = self.card_data(&node);
+            let jacks = self.sockets(data, Some(&held)).into_iter();
+            let jacks = jacks.chain(self.spares(data, Some(&held)));
+            let face = face.children(jacks.map(|jack| jack.draw(data.scale)));
+            layers.push(cards::freely(face, seat).into_any_element());
+        }
+        if !lined {
+            layers.extend(self.clips(&plan, view, false, cx));
+        }
+        (layers, mounts.take(id))
     }
 
-    fn fold_wires(
-        wires: Vec<[(Berth, bool); 2]>,
-        origin: Pos,
-        scale: f32,
-        window: &mut Window,
-    ) -> Div {
-        let pose = marks::Pose {
-            scale,
-            ..marks::Pose::STILL
-        };
-        let cords = marks::Sheet::drawn(window, |pen| cables::strung(&wires, Pos::default(), pen));
-        let drawing = canvas(
-            |_, _, _| (),
-            move |bounds, _, window, cx| {
-                cords.paint_once(bounds.origin + origin, pose, window, cx);
-            },
-        );
-        div().absolute().size_full().child(drawing.size_full())
-    }
-
-    fn fold_ports(&self, group: &NodeGroup, fold: Fold, window: &mut Window) -> Option<Div> {
-        let current = self.card_extent(&group.id)?;
+    fn fold_ports(&self, group: &NodeGroup, fold: Fold, held: &Ports) -> Div {
         let p = fold.plane();
-        let origin = fold.area.center() - current.center() * p.scale;
-        let travel = phase(fold.open, 0., 0.32);
-        let scale = p.scale + (self.camera.scale() - p.scale) * travel;
         let data = self.card_data(&group.id);
-        let mut tags = HashMap::new();
-        let mut jacks = self.sockets(data, None).into_iter();
-        for (input, ports, node) in [
+        let whole = self.open_group() == Some(&group.id);
+        let travel = if whole {
+            phase(fold.open, 0., 0.32)
+        } else {
+            0.
+        };
+        let scale = p.scale + (self.camera.scale() - p.scale) * travel;
+        let ends = [
             (true, &data.spec.inputs, group.inlet()),
             (false, &data.spec.outputs, group.outlet()),
-        ] {
-            for (i, name) in ports.keys().enumerate() {
-                let Some(seat) = data.layout.ports.seat(input, i) else {
-                    continue;
-                };
-                let mut jack = jacks.next()?;
-                let end = gemma::Endpoint {
-                    node: node.clone(),
-                    port: name.clone(),
-                };
-                let outside = p.origin + seat.at * p.scale;
-                let inside = self
-                    .port_seat(&end, !input)
-                    .map_or(outside, |seat| self.camera.project(seat.at));
-                jack.seat.at = (outside * (1. - travel) + inside * travel) * (1. / scale);
-                tags.insert((input, name.as_str()), jack);
-            }
-        }
-        let gone = phase(fold.open, 0.62, 0.94);
-        let wires = self
-            .worker
-            .snapshot
-            .graph
-            .connections
-            .iter()
-            .filter_map(|wire| {
-                let input = wire.to.node == group.id;
-                let (end, other) = if input {
-                    (&wire.to, &wire.from)
-                } else if wire.from.node == group.id {
-                    (&wire.from, &wire.to)
-                } else {
-                    return None;
-                };
-                let seat = tags.get(&(input, end.port.as_str()))?.seat;
-                let mut neighbor = self.port_seat(other, !input)?;
-                let start = origin + neighbor.at * p.scale;
-                let wing = p.at(if input { -159. } else { W + 159. }, 0.);
-                let offset = (start.y - seat.at.y * scale).clamp(px(-45. * scale), px(45. * scale));
-                let finish = point(wing.x, seat.at.y * scale + offset);
-                neighbor.at = (start * (1. - gone) + finish * gone) * (1. / scale);
-                if gone > 0. {
-                    neighbor.way = seat.way.back();
-                }
-                let mut pair = [
-                    (seat, true),
-                    (neighbor, gone > 0. || self.paper_tag(&other.node)),
-                ];
-                if input {
-                    pair.reverse();
-                }
-                Some(pair)
-            })
-            .collect();
-        let cords = Self::fold_wires(wires, Pos::default(), scale, window);
-        let mut layer = div().absolute().size_full();
-        if fold.open < 0.7 {
-            layer = layer.children(tags.into_values().map(|jack| jack.draw(scale)));
-        }
-        Some(layer.child(cords))
+        ];
+        let ends = ends.into_iter().flat_map(|(input, ports, node)| {
+            let ports = ports.keys().enumerate();
+            ports.map(move |(i, name)| (input, i, name, node.clone()))
+        });
+        let ends = ends.filter_map(|(input, i, name, node)| {
+            let seat = data.layout.ports.seat(input, i)?;
+            let end = gemma::Endpoint {
+                node,
+                port: name.clone(),
+            };
+            let outside = p.origin + seat.at * p.scale;
+            let inside = self.port_seat(&end, !input);
+            let inside = inside.map_or(outside, |seat| self.camera.project(seat.at));
+            Some(outside * (1. - travel) + inside * travel)
+        });
+        let jacks = self.sockets(data, Some(held)).into_iter().zip(ends);
+        let jacks = jacks.map(|(mut jack, at)| {
+            jack.seat.at = at * (1. / scale);
+            jack.draw(scale)
+        });
+        let fade = if whole {
+            1.
+        } else {
+            1. - phase(fold.open, 0., 0.3)
+        };
+        div().absolute().size_full().opacity(fade).children(jacks)
     }
 
-    pub(super) fn unfolded_under(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let group = self.worker.snapshot.graph.group(self.open_group()?)?;
-        let fold = self.fold_at(group)?;
-        let outside = if fold.open >= 0.7 {
-            self.fold_ports(group, fold, window)
-        } else {
-            None
-        };
+    fn unfolded_under(&self, depth: usize, fold: Fold) -> Option<AnyElement> {
+        let group = self.worker.snapshot.graph.group(self.outer(depth).0)?;
         let unfolded =
             (fold.open >= 0.7).then(|| fold.cover(self.fill_envelope(group, 2, false), 1.));
-        let (id, name, color) = (
-            group.id.clone(),
-            group.name.clone(),
-            palette::paper(group.paper),
-        );
-        let mut layer = div().absolute().size_full();
-        if fold.open < 0.66 {
-            layer = layer.children(self.neighbours(&id, fold, window, cx));
-        }
+        let (name, color) = (group.name.clone(), palette::paper(group.paper));
         let border = drawing(1., move |_, _, pen| fold.border(color, &name, pen));
-        Some(
-            layer
-                .child(border.absolute().size_full())
-                .children(unfolded)
-                .children(outside),
-        )
+        let layer = div().absolute().size_full();
+        let layer = layer.child(border.absolute().size_full());
+        Some(layer.children(unfolded).into_any_element())
     }
 
-    pub(super) fn back_at(&self, at: Pos) -> bool {
-        self.open_group()
-            .and_then(|id| self.worker.snapshot.graph.group(id))
-            .and_then(|g| self.fold_at(g))
-            .is_some_and(|f| f.back().contains(&at))
-    }
-
-    pub(super) fn folded_over(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
-        let mut layers = vec![];
-        for gather in &self.shifts.gathers {
-            let seat = self.seat(gather.seat);
+    fn gathering(&self) -> Vec<Div> {
+        let gathers = self.shifts.gathers.iter().filter_map(|gather| {
             let fold = Fold {
-                area: seat,
+                area: self.seat(gather.seat),
                 open: 1. - phase(gather.at, 0.15, 0.91),
             };
             let alpha = phase(gather.at, 0.19, 0.48) * (1. - gather.shows_group());
-            if alpha > 0. {
-                layers.push(fold.cover(gather.envelope.clone(), alpha));
+            (alpha > 0.).then(|| fold.cover(gather.envelope.clone(), alpha))
+        });
+        gathers.collect()
+    }
+
+    fn folded_over(
+        &mut self,
+        depth: usize,
+        fold: Fold,
+        held: &Ports,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        let (id, scale) = (self.outer(depth).0.to_owned(), fold.plane().scale);
+        let Some(group) = self.worker.snapshot.graph.group(&id) else {
+            return vec![];
+        };
+        let mut layers = vec![];
+        if fold.open < 0.7 {
+            layers.push(fold.cover(self.envelope(group), 1.));
+            let ports = self.fold_ports(group, fold, held);
+            if fold.open < 0.17 {
+                let size = self
+                    .card_extent(&id)
+                    .map(|card| card.size.map(|side| side * scale));
+                let card = self.at_scale(scale, |editor| editor.card(&id, Cut::Whole, cx));
+                let seat = Bounds::new(fold.area.origin, size.unwrap_or_default());
+                let fade = 1. - phase(fold.open, 0.03, 0.17);
+                layers.push(cards::place(card, seat).opacity(fade));
             }
+            layers.push(ports);
         }
-        if let Some(group) = self
-            .open_group()
-            .and_then(|id| self.worker.snapshot.graph.group(id))
-            && let Some(fold) = self.fold_at(group)
-        {
-            if fold.open < 0.7 {
-                layers.push(fold.cover(self.envelope(group), 1.));
-                let ports = self.fold_ports(group, fold, window);
-                if fold.open < 0.17 {
-                    let id = group.id.clone();
-                    let scale = fold.plane().scale;
-                    let size = self.card_extent(&id).unwrap().size.map(|v| v * scale);
-                    let card = self.at_scale(scale, |editor| editor.card(&id, Cut::Whole, cx));
-                    layers.push(
-                        cards::place(card, Bounds::new(fold.area.origin, size))
-                            .opacity(1. - phase(fold.open, 0.03, 0.17)),
-                    );
-                }
-                layers.extend(ports);
-            }
-            let hit = fold.back();
-            let back = cards::place(div(), hit).cursor_pointer().on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.leave_group();
-                    cx.notify();
-                }),
-            );
-            layers.push(back);
-        }
+        let turn = cards::place(div(), fold.area).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.turn_flight();
+                cx.notify();
+            }),
+        );
+        layers.push(turn);
         layers
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_open_envelope_lies_wholly_outside_the_window() {
+        for (wide, high) in [
+            (1280., 800.),
+            (2560., 1440.),
+            (400., 1400.),
+            (3000., 300.),
+            (900., 303.),
+        ] {
+            let window = Bounds::new(pos(0., 0.), size(px(wide), px(high)));
+            let area = Fold::around(window.dilate(px(1.)));
+            let opening = Fold { area, open: 1. }.opening();
+            assert!(window.is_contained_within(&opening), "{wide} {high}");
+        }
     }
 }

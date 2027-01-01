@@ -331,6 +331,7 @@ struct Trip {
     from: State,
     to: State,
     aside: Aside,
+    earlier: Option<Box<Trip>>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -342,10 +343,33 @@ struct Changes {
 }
 
 impl Trip {
+    fn hops(&self) -> impl Iterator<Item = &Self> {
+        std::iter::successors(Some(self), |trip| trip.earlier.as_deref())
+    }
+
+    fn start(&self) -> &Self {
+        self.hops().last().unwrap_or(self)
+    }
+
+    fn camera(&self) -> Option<[Camera; 2]> {
+        let [from, _] = self.start().aside.camera?;
+        let [_, to] = self.aside.camera?;
+        Some([from, to])
+    }
+
+    fn goes_on_to(&self, step: &Step) -> bool {
+        let joins = match (&self.aside.camera, &step.aside.camera) {
+            (None, None) => true,
+            (Some([_, here]), Some([next, _])) => here == next,
+            _ => false,
+        };
+        joins && !self.aside.acts() && !step.aside.acts()
+    }
+
     fn place(&self, known: &Interfaces, cards: Cards) {
         let missing = |id: &&String| !cards.positions.contains_key(*id);
         let back: HashSet<_> = known.keys().filter(missing).cloned().collect();
-        let (from, to) = (&self.from, &self.to);
+        let (from, to) = (&self.start().from, &self.to);
         if from.film != to.film {
             *cards.film = to.film;
         }
@@ -730,18 +754,44 @@ impl History {
             parts: step.state.parts.clone(),
             code: step.aside.code.clone(),
         };
-        let trip = Trip {
+        self.set_out(way, now, step, None);
+        Some(goal)
+    }
+
+    fn goes_on(&mut self, way: Way) -> Option<Goal> {
+        let trip = self.trip.as_ref()?;
+        let steps = match way {
+            Way::Undo => &mut self.past,
+            Way::Redo => &mut self.future,
+        };
+        let next = |step: &Step| step.aside.acts() || !step.state.same(&trip.to);
+        let at = steps.iter().rposition(next)?;
+        if !trip.goes_on_to(&steps[at]) {
+            return None;
+        }
+        steps.truncate(at + 1);
+        let step = steps.pop()?;
+        let trip = self.trip.take()?;
+        let goal = Goal {
+            parts: step.state.parts.clone(),
+            code: None,
+        };
+        self.set_out(way, trip.to.clone(), step, Some(Box::new(trip)));
+        Some(goal)
+    }
+
+    fn set_out(&mut self, way: Way, from: State, step: Step, earlier: Option<Box<Trip>>) {
+        let back = step.aside.clone().reversed();
+        self.follow(way, step.id, step.name, from.clone(), back);
+        self.trip = Some(Trip {
             way,
             id: step.id,
             name: step.name,
-            from: now,
+            from,
             to: step.state,
             aside: step.aside,
-        };
-        let back = trip.aside.clone().reversed();
-        self.follow(way, trip.id, trip.name, trip.from.clone(), back);
-        self.trip = Some(trip);
-        Some(goal)
+            earlier,
+        });
     }
 
     pub fn last(&self) -> Option<u64> {
@@ -773,23 +823,25 @@ impl History {
     }
 
     fn arrive(&mut self, there: bool, code: Option<&Rewrite>) -> Option<Trip> {
-        let trip = self.trip.take()?;
-        let (way, steps) = match trip.way {
-            Way::Undo => (Way::Redo, &mut self.future),
-            Way::Redo => (Way::Undo, &mut self.past),
-        };
-        let left = steps.last_mut().filter(|_| self.open.is_none());
-        if there {
-            if let Some(left) = left {
-                left.aside.code = code.cloned().map(Rewrite::reversed);
+        let mut trip = self.trip.take()?;
+        loop {
+            let (way, steps) = match trip.way {
+                Way::Undo => (Way::Redo, &mut self.future),
+                Way::Redo => (Way::Undo, &mut self.past),
+            };
+            let left = steps.last_mut().filter(|_| self.open.is_none());
+            if there {
+                if let Some(left) = left {
+                    left.aside.code = code.cloned().map(Rewrite::reversed);
+                }
+                return Some(trip);
             }
-            return Some(trip);
+            if left.is_some() {
+                steps.pop();
+                self.follow(way, trip.id, trip.name, trip.to, trip.aside);
+            }
+            trip = *trip.earlier?;
         }
-        if left.is_some() {
-            steps.pop();
-            self.follow(way, trip.id, trip.name, trip.to, trip.aside);
-        }
-        None
     }
 
     pub fn looked(&mut self, step: u64, from: Camera, to: Camera) {
@@ -838,6 +890,27 @@ impl History {
                 node
             })
         });
+    }
+
+    pub fn part(&mut self, ways: impl Fn(&HashMap<String, Pos>) -> Vec<(String, Pos)>) {
+        let steps = [&mut self.past, &mut self.future, &mut self.kept];
+        let states = steps.into_iter().flatten().map(|step| &mut step.state);
+        let held = self.drag.iter_mut().map(|(_, state)| state);
+        let trips = self.trip.iter_mut();
+        let trips = trips.flat_map(|trip| [&mut trip.from, &mut trip.to]);
+        let mut parted = HashMap::new();
+        for state in states.chain(held).chain(trips) {
+            let places = &state.positions;
+            let next = parted.entry(Arc::as_ptr(places)).or_insert_with(|| {
+                let mut next = places.clone();
+                for (id, way) in ways(places) {
+                    let at = Arc::make_mut(&mut next).get_mut(&id);
+                    at.into_iter().for_each(|at| *at += way);
+                }
+                (places.clone(), next)
+            });
+            state.positions = next.1.clone();
+        }
     }
 
     fn change_nodes(&mut self, change: impl Fn(&Node) -> Option<Node>) {

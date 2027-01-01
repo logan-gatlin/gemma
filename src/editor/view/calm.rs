@@ -263,7 +263,6 @@ impl Editor {
             && self.glides.rest()
             && self.film.is_none()
             && self.in_flight().is_none()
-            && !self.canvas.preparing()
             && !self.canvas.still
             && !matches!(self.drag, Some(Drag::Marquee { .. }))
     }
@@ -418,8 +417,7 @@ impl Editor {
             if !moves && !cable.reach.intersects(&near) {
                 continue;
             }
-            let ready = [&wire.from, &wire.to].map(|end| self.canvas.ready(&end.node));
-            if self.lifted(wire) || ready != [true; 2] {
+            if self.lifted(wire) {
                 continue;
             }
             let look = self.look_of(wire);
@@ -559,16 +557,50 @@ impl Editor {
         if self.canvas.laid.sees(&seen) {
             return self.canvas.sampled();
         }
+        let visible = self.nodes_shown(shown, &seen.wires, &seen.doors);
+        self.canvas.laid.seen = Some(seen);
+        visible.into()
+    }
+
+    pub(super) fn nodes_around(
+        &mut self,
+        seen: Arc<[String]>,
+        view: Bounds<Pixels>,
+    ) -> Arc<[String]> {
+        let Some(depth) = self.turning_depth() else {
+            return seen;
+        };
+        let around = self.outside(depth, |editor| {
+            let plan = editor.plan();
+            let world = editor.camera.unproject_bounds(view);
+            let cards = plan.cards.iter();
+            let cards: Vec<_> = cards
+                .filter(|card| card.extent.intersects(&world))
+                .collect();
+            let cables = plan
+                .cables
+                .iter()
+                .filter(|cable| cable.reach.intersects(&world));
+            let wires: Vec<_> = cables.map(|cable| cable.wire).collect();
+            editor.nodes_shown(&cards, &wires, &[])
+        });
+        self.canvas.laid.seen = None;
+        let known: HashSet<_> = seen.iter().cloned().collect();
+        let more = around.into_iter().filter(|id| !known.contains(id));
+        seen.iter().cloned().chain(more).collect()
+    }
+
+    fn nodes_shown(&self, shown: &[&Placed], wires: &[usize], doors: &[String]) -> Vec<String> {
         let snapshot = &self.worker.snapshot;
         let named = shown.iter().map(|card| &self.order[card.card]);
         let nodes = named.clone().filter(|id| snapshot.node(id).is_some());
         let groups = named.filter_map(|id| snapshot.insides.get(id));
         let ends = groups.flat_map(|inside| &inside.ends);
-        let mut visible: Vec<_> = nodes.chain(ends).chain(&seen.doors).cloned().collect();
+        let mut visible: Vec<_> = nodes.chain(ends).chain(doors).cloned().collect();
         visible.sort_unstable();
         visible.dedup();
         let mut requested: HashSet<_> = visible.iter().cloned().collect();
-        for wire in &seen.wires {
+        for wire in wires {
             let wire = &snapshot.graph.connections[*wire];
             if (self.film.is_some() || !requested.contains(&wire.to.node))
                 && let Some(source) = snapshot.routes.source(&wire.from)
@@ -577,7 +609,6 @@ impl Editor {
                 visible.push(source.node.clone());
             }
         }
-        self.canvas.laid.seen = Some(seen);
-        visible.into()
+        visible
     }
 }

@@ -722,6 +722,7 @@ pub(super) fn preview(
         kinds: BTreeMap::new(),
         interfaces: Default::default(),
         displays: Default::default(),
+        surveys: Default::default(),
     };
     let mut batches = vec![graph];
     while let Some(mut graph) = batches.pop() {

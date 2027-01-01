@@ -239,7 +239,7 @@
       }
     }
   },
-  "steps": {
+  "step-sequencer": {
     "running": { "after": 0.52 },
     "between": { "after": 0.8 },
     "drums": {
@@ -342,9 +342,9 @@
     "next-day": { "values": { "duration": 97845.678 } },
     "long": { "values": { "duration": 1234567.125 } },
     "missing": {
-      "inputs": { "duration": "sample.stored" },
+      "inputs": { "duration": "capture-value.stored" },
       "nodes": {
-        "sample": { "kind": "@gemma/signals#sample", "inputs": { "value": "value.value" } },
+        "capture-value": { "kind": "@gemma/signals#capture-value", "inputs": { "value": "value.value" } },
         "value": { "kind": "@gemma/basics#number", "values": { "value": 1 } }
       }
     }
@@ -1051,7 +1051,7 @@
       }
     }
   },
-  "tape": {
+  "value-recorder": {
     "live": {
       "inputs": { "value": "oscillator.value" },
       "nodes": { "oscillator": { "kind": "oscillator" } }

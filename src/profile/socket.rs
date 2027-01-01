@@ -131,7 +131,21 @@ fn answer(stream: TcpStream, word: u64, hello: &Hello, ask: &impl Fn(Ask)) -> io
         return Ok(());
     }
     send(reader.get_mut(), hello)?;
-    let Request { seconds } = receive(&mut reader, PATIENCE)?;
+    let Request {
+        seconds,
+        seek,
+        since,
+    } = receive(&mut reader, PATIENCE)?;
+    if let Some(card) = seek {
+        let (seen, reply) = mpsc::channel();
+        ask(Ask::Seek(card, seen));
+        return send(reader.get_mut(), &reply.recv_timeout(PATIENCE).ok());
+    }
+    if let Some(since) = since {
+        let since = Duration::try_from_secs_f64(since).unwrap_or_default();
+        let since = std::time::Instant::now().checked_sub(since);
+        return send(reader.get_mut(), &since.map(crate::touch::times));
+    }
     let seconds = seconds.clamp(*SECONDS.start(), *SECONDS.end());
     let owner = *FRONT.lock().unwrap();
     let Some(session) = owner.start() else {
@@ -179,7 +193,13 @@ mod tests {
         assert_eq!(editors.len(), 1);
         let (hello, connection) = editors.pop().unwrap();
         assert_eq!(hello.pid, std::process::id());
-        let report = connection.record(Request { seconds: 0.1 }).unwrap();
+        let report = connection
+            .record(Request {
+                seconds: 0.1,
+                seek: None,
+                since: None,
+            })
+            .unwrap();
         assert!(report.state.is_none());
         assert_eq!(report.recording.counters["socket test"], 7);
         let rows = &report.recording.rows;

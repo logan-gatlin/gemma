@@ -36,8 +36,8 @@
           "values": { "op": "Max", "b": 1 },
           "inputs": { "a": "step-slots.value" }
         },
-        "step-next": { "kind": "@gemma/signals#rising-edge", "at": [0, 420], "values": { "hold": 0 }, "inputs": { "trigger": "in.Next" } },
-        "step-back": { "kind": "@gemma/signals#rising-edge", "at": [0, 840], "values": { "hold": 0 }, "inputs": { "trigger": "in.Back" } },
+        "step-next": { "kind": "@gemma/signals#turns-on", "at": [0, 420], "values": { "hold": 0 }, "inputs": { "trigger": "in.Next" } },
+        "step-back": { "kind": "@gemma/signals#turns-on", "at": [0, 840], "values": { "hold": 0 }, "inputs": { "trigger": "in.Back" } },
         "step-move": {
           "kind": "@gemma/math#math",
           "at": [460, 420],

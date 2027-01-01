@@ -50,6 +50,74 @@ profile *args: editor
     #!/usr/bin/env bash
     exec target/editor/gemma profile "$@"
 
+[private]
+feel-projects:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    projects=${GEMMA_FEEL:-$HOME/.local/share/gemma-feel}
+    mkdir -p target/feel/projects
+    if [ -d "$projects" ]; then cp -ru "$projects/." target/feel/projects/; fi
+
+[private]
+feel-slow entry:
+    rm -rf "target/feel/projects/slow-$1"
+    just slow "$1" --json --to "target/feel/projects/slow-$1" > "target/feel/projects/slow-$1.json"
+
+feel *args: feel-projects
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${1:-}" = --slow ]; then just feel-slow "$2"; fi
+    words=()
+    while [ $# -gt 0 ]; do
+      words+=("$1")
+      if [ "$1" = --against ]; then
+        before=$(bash feel/build.sh "$2")
+        mapfile -t -O "${#words[@]}" words <<< "$before"
+        shift
+      fi
+      shift
+    done
+    now=$(bash feel/build.sh)
+    mapfile -t gemma <<< "$now"
+    out=${GEMMA_FEEL_OUT:-target/feel/seen}
+    use=(bash feel/run.sh --gemma "${gemma[@]}" --projects target/feel/projects --out "$out" "${words[@]}")
+    if [ -n "{{burst}}" ]; then use=(burst --remote --out "$out" -- "${use[@]}"); fi
+    exec "${use[@]}"
+
+feel-build against="": feel-projects
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bash feel/build.sh > target/feel/now
+    rm -f target/feel/before
+    if [ -n "$1" ]; then bash feel/build.sh "$1" > target/feel/before; fi
+    {{burst}} bash -c 'CARGO_PROFILE_DEV_OPT_LEVEL=1 cargo build --quiet --locked -p gemma-feel'
+    cp target/debug/gemma-feel target/feel/gemma-feel
+
+feel-here *parts:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    on=(${GEMMA_FEEL_ON:-})
+    feel=(target/feel/gemma-feel --projects target/feel/projects --out target/feel/here)
+    sides=(now)
+    if [ -s target/feel/before ]; then sides+=(before); fi
+    use() {
+      mapfile -t gemma < "target/feel/$1"
+      if [ "$1" = before ]; then gemma+=(--before); fi
+      "${on[@]}" "${feel[@]}" --gemma "${gemma[@]}" "${@:2}"
+    }
+    if [ $# = 0 ]; then rm -rf target/feel/here; fi
+    for side in "${sides[@]}"; do use "$side" --install; done
+    if [ $# = 0 ]; then set -- $(seq "$("${feel[@]}" --parts)"); fi
+    for part; do
+      case $part in
+        slow-*) just feel-slow "${part#slow-}"; what=(--slow "${part#slow-}") ;;
+        *[!0-9]*) what=("$part") ;;
+        *) what=(--part "$part") ;;
+      esac
+      for side in "${sides[@]}"; do use "$side" "${what[@]}" || true; done
+    done
+    exec "${feel[@]}" --join
+
 shot *args:
     #!/usr/bin/env bash
     set -e

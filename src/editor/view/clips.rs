@@ -726,7 +726,13 @@ impl Editor {
         }
     }
 
-    pub(super) fn clips(&self, plan: &Plan, viewport: Rect, floating: bool) -> Option<AnyElement> {
+    pub(super) fn clips(
+        &self,
+        plan: &Plan,
+        viewport: Rect,
+        floating: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let mut fronts = vec![];
         let hot = self.clamps.hot.as_ref();
         for card in &plan.cards {
@@ -735,35 +741,38 @@ impl Editor {
                 continue;
             };
             if layout.bays.is_empty()
+                || !self.canvas.awaits(host)
                 || self.floats(host) != floating
                 || !self.seat(card.extent).intersects(&viewport)
             {
                 continue;
             }
             let pose = self.screen_pose(host)?;
+            let uncovered = self.canvas.uncovered(host);
             let mut last = None;
             for bay in &layout.bays {
-                if bay.mount.mode == MountMode::Box {
+                if bay.mount.mode == MountMode::Box || bay.room.bottom() * pose.scale > uncovered {
                     continue;
                 }
                 let mut front = self.front(host, bay, pose, hot);
                 front.link(bay, &mut last);
-                fronts.push(front);
+                fronts.push((host.clone(), front));
             }
         }
         if fronts.is_empty() {
             return None;
         }
-        Some(
-            drawing(1., move |_, _, pen| {
-                for front in &fronts {
-                    front.paint(pen);
-                }
-            })
-            .absolute()
-            .inset_0()
-            .size_full()
-            .into_any_element(),
-        )
+        let editor = cx.weak_entity();
+        let paint = move |bounds: Rect, (), window: &mut Window, cx: &mut gpui::App| {
+            let _ = editor.read_with(cx, |editor, _| {
+                fronts.retain(|(host, _)| editor.canvas.ready(host));
+            });
+            let sheet = marks::Sheet::drawn(window, |pen| {
+                fronts.iter().for_each(|(_, front)| front.paint(pen));
+            });
+            sheet.paint_once(bounds.origin, marks::Pose::STILL, window, cx);
+        };
+        let clips = canvas(|_, _, _| (), paint);
+        Some(clips.absolute().inset_0().size_full().into_any_element())
     }
 }

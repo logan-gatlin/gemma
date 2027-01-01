@@ -45,6 +45,7 @@ pub(super) mod peek;
 pub(super) mod pictures;
 mod plant;
 mod player;
+pub(in crate::editor) mod plot;
 mod popup;
 mod print;
 mod radio;
@@ -1189,23 +1190,32 @@ impl Editor {
                 if this.authoring.editing() || !window.keeps_input() && this.turn_wheel(e) {
                     return;
                 }
-                this.pointer = e.position;
-                let least = Camera::least_zoom(&this.canvas_bounds(), this.canvas_size(window));
-                let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
-                this.scroll(e.delta, held, least);
+                this.wheel(e, window, cx);
                 this.carry();
-                this.redraw(cx);
             }))
     }
 }
 
 impl Editor {
+    pub(in crate::editor) fn wheel(
+        &mut self,
+        e: &ScrollEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pointer = e.position;
+        let least = Camera::least_zoom(&self.canvas_bounds(), self.canvas_size(window));
+        let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
+        self.scroll(e.delta, held, least);
+        self.redraw(cx);
+    }
+
     pub(super) fn canvas_focused(&self, cx: &gpui::App) -> bool {
         self.inspection.is_none() && self.popup.is_none() && self.canvas_shown(cx)
     }
 
     fn canvas_shown(&self, cx: &gpui::App) -> bool {
-        self.project_shown(cx) && !self.worker.starting()
+        self.project_shown(cx)
     }
 
     fn project_shown(&self, cx: &gpui::App) -> bool {
@@ -1263,10 +1273,16 @@ impl Editor {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if e.click_count > 1 && this.turns_at(e.position) {
+                        return;
+                    }
+                    if this.turns_at(e.position) {
+                        this.turn_flight();
+                        cx.notify();
+                        return;
+                    }
                     this.settle_view();
-                    if this.back_at(e.position) {
-                        this.leave_group();
-                    } else if let Some((id, _)) = this.target_at(e.position, Some(e.button))
+                    if let Some((id, _)) = this.target_at(e.position, Some(e.button))
                         && this.worker.snapshot.graph.group(id).is_some()
                     {
                         let id = id.to_owned();
@@ -1299,13 +1315,7 @@ impl Editor {
                     }
                 }),
             )
-            .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
-                this.pointer = e.position;
-                let least = Camera::least_zoom(&this.canvas_bounds(), this.canvas_size(window));
-                let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
-                this.scroll(e.delta, held, least);
-                this.redraw(cx);
-            }))
+            .on_scroll(cx.listener(Self::wheel))
     }
 
     fn editor_root(&self, cx: &mut Context<Self>) -> Div {
@@ -1449,6 +1459,7 @@ impl Editor {
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut phases = profiling::Phases::begin();
+        self.canvas.fill_purse(self.film.is_some(), cx);
         self.tell_drag();
         self.restore_focus(window, cx);
         let pixels = window.scale_factor();
@@ -1508,7 +1519,7 @@ impl Render for Editor {
             Vec::new()
         };
         self.viewport.update(&mut self.camera, view, &opening);
-        let settled = self.crowd.is_empty() && self.worker.shows_faces();
+        let settled = self.crowd.is_empty() && self.worker.knows_cards();
         let mut camera = self.camera;
         let mut viewport = std::mem::take(&mut self.viewport);
         let framed = settled && viewport.settle(&mut camera, || self.canvas_bounds());
@@ -1520,6 +1531,7 @@ impl Render for Editor {
         }
         let flies = self.fly() | self.move_clips() | self.advance_shifts();
         self.update_hover(cx);
+        let stepped = self.step_in();
         let plan = self.plan();
         let world = self.camera.unproject_bounds(viewport);
         let shown = plan.cards.iter().filter(|_| !hidden);
@@ -1544,6 +1556,7 @@ impl Render for Editor {
             loose,
         } = strung.unwrap_or_else(|| self.string(&plan, viewport, hidden, aim.as_ref()));
         let visible = self.seen_nodes(&shown, seen);
+        let visible = self.nodes_around(visible, viewport);
         if self.worker.fleet.used() && !self.worker.retired() {
             let snapshot = &self.worker.snapshot;
             let inside = shown
@@ -1597,35 +1610,39 @@ impl Render for Editor {
             self.canvas.beams.wait(now),
         ];
         self.await_label(waits.into_iter().flatten().min(), cx);
-        let [backdrop, raised_cables, gathered_cables] =
+        let [paper, cables, raised_cables, gathered_cables] =
             self.backdrop(&wires, (sights, beams), window, cx);
         let [lights, raised_lights, gathered_lights] = self.painted(&wires);
-        let mut layers = vec![
-            backdrop.into_any_element(),
-            self.lights(lights, window, cx).into_any_element(),
-        ];
+        let mut layers = vec![cables, self.lights(lights, window, cx).into_any_element()];
         let decks = self.cards(viewport, mounts, &tied, shifting, window, cx);
+        self.plot_wires(&wires, window);
         layers.extend(decks.under);
-        layers.push(gathered_cables.into_any_element());
+        layers.push(gathered_cables);
         layers.push(self.shine(gathered_lights, window).into_any_element());
         layers.extend(decks.resting);
         if !hidden {
-            layers.extend(self.clips(&plan, viewport, false));
+            layers.extend(self.clips(&plan, viewport, false, cx));
         }
-        layers.push(raised_cables.into_any_element());
+        layers.push(Self::plotted(cx.weak_entity(), false).into_any_element());
+        layers.push(raised_cables);
         layers.push(self.shine(raised_lights, window).into_any_element());
         layers.push(decks.plugs);
         layers.push(self.casts().into_any_element());
         layers.extend(decks.floating);
         if !hidden {
-            layers.extend(self.clips(&plan, viewport, true));
+            layers.extend(self.clips(&plan, viewport, true, cx));
         }
         layers.extend(decks.above);
-        layers.extend(
-            self.folded_over(window, cx)
-                .into_iter()
-                .map(IntoElement::into_any_element),
-        );
+        layers.insert(0, paper);
+        let inside = div().children(layers);
+        let (under, opening, over) = self.turning_group(window, cx);
+        let inside = match opening {
+            Some(opening) => cards::cropped(inside, view, opening),
+            None => inside.absolute().size_full(),
+        };
+        let mut layers = under;
+        layers.push(inside.into_any_element());
+        layers.extend(over.into_iter().map(IntoElement::into_any_element));
         layers.extend(loose.into_iter().map(IntoElement::into_any_element));
         let ghosts = self.ghosts(cx);
         let workspace = self.workspace(layers, moving, cx);
@@ -1636,6 +1653,7 @@ impl Render for Editor {
             })
             .when(self.visit.is_none(), |s| s.children(self.empty_note(cx)));
         self.sample(visible, cx);
+        self.step_home(&stepped);
         if !inspecting {
             self.inspector = None;
         }
@@ -1708,14 +1726,8 @@ impl Render for Editor {
             .when(self.stays() && !files, |s| {
                 s.children(self.leave_button(now, cx))
             })
-            .when(self.starting(), |s| {
-                s.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .occlude()
-                        .on_mouse_move(cx.listener(Self::hover)),
-                )
+            .when(self.opening(), |s| {
+                s.child(div().absolute().inset_0().occlude())
             })
             .children(flying)
             .children(remark)

@@ -148,7 +148,7 @@ impl Player {
         self.await_project(|tabs| {
             let tab = tabs.open.iter().find(|tab| tab.id == id);
             if close {
-                tab.is_none()
+                tab.is_none() && tabs.parting.iter().all(|own| own.tab.id != id)
             } else {
                 tab.is_some_and(|t| tabs.shows(t))
             }

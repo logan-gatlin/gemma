@@ -10,7 +10,7 @@
       }
     },
     "columns": {
-      "kind": "pick",
+      "kind": "get-from-record",
       "inputs": { "data": "record.record" },
       "values": {
         "picks": [

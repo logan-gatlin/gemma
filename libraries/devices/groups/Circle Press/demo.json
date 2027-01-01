@@ -40,7 +40,7 @@
           }
         },
         "press-inside": { "kind": "@gemma/math#compare", "values": {"op": "≤", "b": 150}, "inputs": {"a": "press-distance.Distance", "b": "in.Radius"} },
-        "press-start": { "kind": "@gemma/signals#sample", "inputs": {"value": "press-inside.result", "trigger": "press-down.result"} },
+        "press-start": { "kind": "@gemma/signals#capture-value", "inputs": {"value": "press-inside.result", "trigger": "press-down.result"} },
         "press-known": { "kind": "@gemma/signals#switch", "values": {"case1": false}, "inputs": {"case0": "press-start.stored"} },
         "press-held": { "kind": "@gemma/signals#switch", "values": {"case0": false}, "inputs": {"index": "press-down.result", "case1": "press-known.selected"} },
         "press-osc": { "kind": "@gemma/motion#oscillator", "values": {"rate": 0.5} },

@@ -21,7 +21,7 @@ use super::{
     scene::Facts,
     slots::Slot,
     step::{Beside, Deed, Menu, Of, Spot, Whom, told},
-    wrist::{Beat, How, Stroke, Wrist},
+    wrist::{Beat, How, Stroke, Wrist, slow},
 };
 use futures::{channel::oneshot, future::select};
 use gemma::{Aimed, Connection, Endpoint};
@@ -104,6 +104,7 @@ pub struct Player {
     guest: usize,
     term: Term,
     step: Option<String>,
+    slow: f32,
     clicks: usize,
     shift: bool,
     light: bool,
@@ -124,6 +125,7 @@ impl Player {
             guest,
             term,
             step: None,
+            slow: 1.,
             clicks: 1,
             shift: false,
             light: false,
@@ -134,8 +136,17 @@ impl Player {
     }
 
     pub async fn run(mut self) {
-        while let Ok(Some(step)) = self.with(Tabs::next_step) {
+        let guest = self.guest;
+        let mut pace = 1.;
+        for played in 0.. {
+            let next = self.with(|tabs, cx| {
+                let step = tabs.next_step(cx)?;
+                Some((step, tabs.hand.queue.steps(tabs.owner(guest)).count()))
+            });
+            let Ok(Some((step, left))) = next else { break };
             self.step = Some(step.id);
+            pace = slow(pace, played, left);
+            self.slow = pace;
             let done = match step.proof {
                 Some(_) => self.proven().await,
                 None => self.turn_to(&step.deed).await,
@@ -499,6 +510,7 @@ impl Player {
         &mut self,
         mut seek: impl FnMut(&mut Editor, &mut Context<Editor>) -> Option<Pos>,
     ) -> Does<Pos> {
+        let rests = RESTS.mul_f32(self.slow);
         let mut last: Option<(Pos, Instant)> = None;
         let mut seen: Option<Instant> = None;
         self.until(SOON, "It isn't in sight.", |editor, _, cx| {
@@ -509,7 +521,7 @@ impl Player {
             last = now.map(|now| (now, since));
             seen = now.and(seen.or_else(|| Some(Instant::now())));
             now.filter(|_| {
-                since.elapsed() > RESTS || seen.is_some_and(|seen| seen.elapsed() > MOVING)
+                since.elapsed() > rests || seen.is_some_and(|seen| seen.elapsed() > MOVING)
             })
         })
         .await
@@ -522,7 +534,8 @@ impl Player {
     }
 
     async fn beat(&mut self, beat: Beat) -> Does<()> {
-        let long = self.wrist(|wrist| wrist.beat(beat))?;
+        let slow = self.slow;
+        let long = self.wrist(|wrist| wrist.beat(beat, slow))?;
         self.pause(long.as_millis() as u64).await
     }
 
@@ -583,7 +596,7 @@ impl Player {
     ) -> Does<()> {
         self.hush()?;
         self.mark = None;
-        let from = self.at()?;
+        let (from, slow) = (self.at()?, self.slow);
         let mut reach = None;
         let mut time = Duration::ZERO;
         let mut last = Instant::now();
@@ -592,7 +605,10 @@ impl Player {
                 return fails("It went out of sight.");
             };
             if reach.is_none() {
-                reach = Some((to, self.wrist(|wrist| wrist.reach(from, to, size, how))?));
+                reach = Some((
+                    to,
+                    self.wrist(|wrist| wrist.reach(from, to, size, how, slow))?,
+                ));
             }
             let (first, reach) = reach.as_ref().expect("a way");
             time += last.elapsed().min(STRIDE);
@@ -783,7 +799,8 @@ impl Player {
     }
 
     async fn write(&mut self, text: &str) -> Does<()> {
-        let strokes = self.wrist(|wrist| wrist.types(text))?;
+        let slow = self.slow;
+        let strokes = self.wrist(|wrist| wrist.types(text, slow))?;
         let mut late = Instant::now();
         for (stroke, pace) in strokes {
             let takes = self.desk(|editor, _, cx| {
@@ -1007,9 +1024,7 @@ impl Player {
     }
 
     async fn reach_socket(&mut self, spot: &Spot) -> Does<()> {
-        let Some(end) = spot.end() else {
-            return fails("The card is not there.");
-        };
+        let end = spot.there().map_err(Stop::Fails)?;
         let input = matches!(spot.part, Some((Side::Input, ..)));
         self.show(|editor| editor.extent([end.node.as_str()]))
             .await?;
@@ -1036,9 +1051,8 @@ impl Player {
     }
 
     async fn reach_cable(&mut self, from: &Spot, to: &Spot) -> Does<()> {
-        let (Some(start), Some(end)) = (from.end(), to.end()) else {
-            return fails("The card is not there.");
-        };
+        let start = from.there().map_err(Stop::Fails)?;
+        let end = to.there().map_err(Stop::Fails)?;
         let cards = [&start, &end].map(|end| end.node.clone());
         self.show(|editor| editor.extent(cards.iter().map(String::as_str)))
             .await?;
@@ -1149,7 +1163,7 @@ impl Player {
             self.choose_path(errand, path, before).await?;
             return self.proven().await;
         }
-        let sign = if path == ["Untangle"] {
+        let sign = if path.last().is_some_and(|name| name == "Untangle") {
             self.desk(|editor, _, _| {
                 let cards = editor
                     .canvas_cards()
@@ -1455,9 +1469,8 @@ impl Player {
     }
 
     async fn connect(&mut self, from: &Spot, to: &Spot) -> Does<()> {
-        let (Some(start), Some(end)) = (from.end(), to.end()) else {
-            return fails("The card is not there.");
-        };
+        let start = from.there().map_err(Stop::Fails)?;
+        let end = to.there().map_err(Stop::Fails)?;
         let before = self.desk(|editor, _, _| editor.worker.snapshot.graph.connections.clone())?;
         if before
             .iter()
@@ -1515,13 +1528,10 @@ impl Player {
     }
 
     async fn set(&mut self, what: &Spot, to: &Value) -> Does<()> {
-        let Some(Endpoint {
+        let Endpoint {
             node: card,
             port: key,
-        }) = what.end()
-        else {
-            return fails("The card is not there.");
-        };
+        } = what.there().map_err(Stop::Fails)?;
         if key == super::step::CODE {
             let old = self
                 .desk(|editor, _, _| editor.setting(what))?
@@ -1790,6 +1800,7 @@ impl Player {
     }
 
     async fn trace(&mut self, id: &str, path: &[Pos]) -> Does<()> {
+        self.slow = 1.;
         self.beat(Beat::Press).await?;
         for &to in path {
             self.glide(SOCKET, How::Drag, |editor, _| {
@@ -2171,7 +2182,7 @@ impl Editor {
                     && self.target_at(at, Some(MouseButton::Right)).is_none()
                     && self.wire_at(at) == Some(wire)
             }
-            Mark::Tile(kind) => near(self.tile_seat(kind), TILE / 2.),
+            Mark::Tile(kind) => near(self.tile_seat(kind), TILE / 2.) || self.tile_waits(kind, at),
             Mark::Petal(menu, word) => {
                 self.menu_is(menu) && near(self.petal_seat(word, cx).map(|seat| seat.0), PETAL / 2.)
             }
@@ -2217,15 +2228,15 @@ impl Editor {
         let corner = bounds.bottom_right() - pos(18., 14.);
         match &spot.part {
             Some((side @ (Side::Input | Side::Output), ..)) => {
-                let end = spot.end()?;
                 let input = *side == Side::Input;
-                self.socket_seen(&end, input).or(Some(corner))
+                let seat = spot.end().and_then(|end| self.socket_seen(&end, input));
+                seat.or(Some(corner))
             }
             _ => Some(corner),
         }
     }
 
-    fn card_grip(&self, id: &str, window: &Window, cx: &gpui::App) -> Option<Pos> {
+    pub(super) fn card_grip(&self, id: &str, window: &Window, cx: &gpui::App) -> Option<Pos> {
         const ALONG: [f32; 5] = [0.5, 0.35, 0.65, 0.2, 0.8];
         let view = placement::window(self.canvas_size(window));
         let card = self.card_seen(id)?;
@@ -2256,7 +2267,7 @@ impl Editor {
         })
     }
 
-    fn bare_at(&self, at: Pos, window: &Window, cx: &gpui::App) -> bool {
+    pub(super) fn bare_at(&self, at: Pos, window: &Window, cx: &gpui::App) -> bool {
         self.target_at(at, Some(MouseButton::Right)).is_none()
             && self.wire_at(at).is_none()
             && self.canvas_at(at, window, cx)

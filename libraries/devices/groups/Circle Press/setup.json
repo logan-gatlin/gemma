@@ -46,7 +46,7 @@
           }
         },
         "press-inside": { "kind": "@gemma/math#compare", "at": [920, 0], "values": {"op": "≤", "b": 150}, "inputs": {"a": "press-distance.Distance", "b": "in.Radius"} },
-        "press-start": { "kind": "@gemma/signals#sample", "at": [1380, 0], "inputs": {"value": "press-inside.result", "trigger": "press-pointer.pressed"} },
+        "press-start": { "kind": "@gemma/signals#capture-value", "at": [1380, 0], "inputs": {"value": "press-inside.result", "trigger": "press-pointer.pressed"} },
         "press-known": { "kind": "@gemma/signals#switch", "at": [1840, 0], "values": {"case1": false}, "inputs": {"case0": "press-start.stored"} },
         "press-held": { "kind": "@gemma/signals#switch", "at": [2300, 0], "values": {"case0": false}, "inputs": {"index": "press-pointer.pressed", "case1": "press-known.selected"} }
       }

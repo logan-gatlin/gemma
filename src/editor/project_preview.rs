@@ -65,6 +65,10 @@ pub(super) fn forget_preview(project: &Path) {
     }
 }
 
+pub(super) fn readable(project: &Path) -> bool {
+    bounded(project, LARGEST).is_some_and(|bytes| Workspace::parse(&bytes).is_ok())
+}
+
 pub(super) fn plan(project: &Path, faces: &Faces) -> Option<Arc<Plan>> {
     let bytes = bounded(project, LARGEST)?;
     let workspace = Workspace::parse(&bytes).ok()?;
@@ -245,15 +249,22 @@ impl Editor {
         worker.file().filter(|_| ready).map(Path::to_owned)
     }
 
+    pub(super) fn surveys(&self) -> cards::Surveys {
+        let layouts = self.layouts.iter();
+        let surveys = layouts.filter_map(|(id, own)| Some((id.clone(), own.survey.clone()?)));
+        surveys.collect()
+    }
+
     fn keep_cards(&self) -> Option<impl FnOnce() + Send + use<>> {
         let file = self.kept_file()?;
         let interfaces = self.worker.snapshot.interfaces.clone();
         let (written, kinds) = (self.worker.written(), self.worker.named());
+        let surveys = self.surveys();
         let frame = self.worker.cards();
         Some(move || {
             if let Ok(file) = file.real()
                 && let Ok(frame) = frame.recv_timeout(PATIENCE)
-                && let Some(page) = cards::pack(&written, kinds, &interfaces, &frame)
+                && let Some(page) = cards::pack(&written, kinds, &interfaces, &surveys, &frame)
             {
                 cards::keep(&file, &page);
             }

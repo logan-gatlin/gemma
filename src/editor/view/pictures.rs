@@ -64,13 +64,14 @@ impl Picture {
 pub enum Likeness {
     Picture(Picture),
     Drawn(Arc<Plan>),
+    Torn,
 }
 
 impl Likeness {
     pub fn extent(&self) -> Option<Extent> {
         match self {
             Self::Picture(picture) => Some(picture.extent),
-            Self::Drawn(_) => None,
+            Self::Drawn(_) | Self::Torn => None,
         }
     }
 }

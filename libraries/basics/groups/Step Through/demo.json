@@ -17,8 +17,8 @@
       "nodes": {
         "step-slots": { "kind": "@gemma/basics#total", "values": { "way": "Count" }, "inputs": { "list": "in.List" } },
         "step-length": { "kind": "@gemma/math#math", "values": { "op": "Max", "b": 1 }, "inputs": { "a": "step-slots.value" } },
-        "step-next": { "kind": "@gemma/signals#rising-edge", "values": { "hold": 0 }, "inputs": { "trigger": "in.Next" } },
-        "step-back": { "kind": "@gemma/signals#rising-edge", "values": { "hold": 0 }, "inputs": { "trigger": "in.Back" } },
+        "step-next": { "kind": "@gemma/signals#turns-on", "values": { "hold": 0 }, "inputs": { "trigger": "in.Next" } },
+        "step-back": { "kind": "@gemma/signals#turns-on", "values": { "hold": 0 }, "inputs": { "trigger": "in.Back" } },
         "step-move": {
           "kind": "@gemma/math#math",
           "values": { "op": "Subtract" },
@@ -45,13 +45,13 @@
     },
     "series": { "kind": "@gemma/basics#number-series", "values": { "count": 5, "to": 4 } },
     "next": {
-      "kind": "@gemma/motion#steps",
+      "kind": "@gemma/motion#step-sequencer",
       "values": {
         "pads": [false, false, true, false, false, false, true, false, false, false, false, false, false, false, false, false]
       }
     },
     "back": {
-      "kind": "@gemma/motion#steps",
+      "kind": "@gemma/motion#step-sequencer",
       "values": {
         "pads": [false, false, false, false, false, false, false, false, false, false, true, false, false, false, true, false]
       }

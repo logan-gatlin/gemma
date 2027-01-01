@@ -84,10 +84,10 @@ async fn total_skips_empty_places_and_takes_vectors_apart() {
 }
 
 #[tokio::test]
-async fn chain_joins_lists() {
+async fn join_lists_puts_them_end_to_end() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register("chain", library_node("chain"))
+        .register("join-lists", library_node("join-lists"))
         .await
         .unwrap();
     engine
@@ -101,10 +101,10 @@ async fn chain_joins_lists() {
         .unwrap();
     let g = graph(json!({
         "source":{"kind":"mixed"},
-        "join":{"kind":"chain","inputs":{"list0":"source.first","list1":"source.second"}}
+        "join":{"kind":"join-lists","inputs":{"list0":"source.first","list1":"source.second"}}
     }));
     let mixed = engine.compile(&g).unwrap().run().unwrap();
-    assert_eq!(mixed["join"]["chain"], json!([1, 2, 3, 4, 5]));
+    assert_eq!(mixed["join"]["joined"], json!([1, 2, 3, 4, 5]));
 }
 
 #[tokio::test]

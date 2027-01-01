@@ -27,7 +27,7 @@
       "ends": [[-480, 240], [3536, 120]],
       "nodes": {
         "first": {
-          "kind": "@gemma/data#pick",
+          "kind": "@gemma/data#get-from-record",
           "at": [0, 0],
           "inputs": { "data": "in.People" },
           "values": {

@@ -3,6 +3,7 @@ use super::*;
 pub(in crate::editor) const ENVELOPE: f32 = 418.;
 pub(in crate::editor) const FIRST_TAG: f32 = 152.;
 pub(in crate::editor) const MARGIN: f32 = 62.;
+const TERMINAL: f32 = 136.;
 const FRONT: f32 = MARGIN + 22.;
 
 pub(in crate::editor) struct Door<'a> {
@@ -123,6 +124,7 @@ impl CardLayout {
         Self {
             bounds: Bounds::default(),
             header: Bounds::default(),
+            named: None,
             corner: CORNER,
             own: false,
             empty: false,
@@ -136,6 +138,7 @@ impl CardLayout {
             hidden_ports: vec![],
             opening: px(0.),
             pending: None,
+            survey: None,
             title: String::new(),
             riders: HashMap::new(),
             pushes: HashMap::new(),
@@ -159,8 +162,8 @@ impl CardLayout {
             let input = !card.ports.inputs.is_empty();
             let count = card.legends.len();
             let high = card.ports.fill(input, &(0..count).collect::<Vec<_>>(), 16.);
-            card.ports.width = 88.;
-            card.bounds.size = size(px(88.), px(high + 12.));
+            card.ports.width = TERMINAL;
+            card.bounds.size = size(px(TERMINAL), px(high + 12.));
             return card;
         }
         let heading = width(title, Type::Title).min(px(MAX_TITLE));

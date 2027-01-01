@@ -2,12 +2,12 @@
   "@gemma/basics#button": {
     "pressed": { "module": "src/shot/button.ts" }
   },
-  "@gemma/data#pick": {
-    "deep": { "module": "src/shot/pick.ts" },
-    "inside": { "module": "src/shot/pick.ts" },
-    "long": { "module": "src/shot/pick.ts" },
-    "many": { "module": "src/shot/pick.ts" },
-    "table": { "module": "src/shot/pick.ts" }
+  "@gemma/data#get-from-record": {
+    "deep": { "module": "src/shot/get-from-record.ts" },
+    "inside": { "module": "src/shot/get-from-record.ts" },
+    "long": { "module": "src/shot/get-from-record.ts" },
+    "many": { "module": "src/shot/get-from-record.ts" },
+    "table": { "module": "src/shot/get-from-record.ts" }
   },
   "@gemma/data#table": {
     "end": { "module": "src/shot/table.ts" },
@@ -23,10 +23,10 @@
   "@gemma/scene#sweep": {
     "behind": { "module": "src/shot/sweep.ts" }
   },
-  "@gemma/devices#notes": {
+  "@gemma/devices#midi-notes": {
     "learning": { "lit": true }
   },
-  "@gemma/devices#notes-out": {
+  "@gemma/devices#midi-notes-out": {
     "chord": { "lit": true }
   },
   "@gemma/devices#control-out": {

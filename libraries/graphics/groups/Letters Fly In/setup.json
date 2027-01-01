@@ -78,7 +78,7 @@
             },
             "position": { "kind": "@gemma/basics#item", "at": [3460, 0], "values": {"index": 0}, "inputs": {"list": "pose.items"} },
             "initial": {
-              "kind": "@gemma/data#pick",
+              "kind": "@gemma/data#get-from-record",
               "at": [550, 0],
               "values": {
                 "picks": [{"port": "x", "path": ["position", 0], "type": "number", "lists": 0}, {"port": "y", "path": ["position", 1], "type": "number", "lists": 0}]
@@ -86,7 +86,7 @@
               "inputs": { "data": "in.Item" }
             },
             "final": {
-              "kind": "@gemma/data#pick",
+              "kind": "@gemma/data#get-from-record",
               "at": [550, 570],
               "values": {
                 "picks": [{"port": "x", "path": ["position", 0], "type": "number", "lists": 0}, {"port": "y", "path": ["position", 1], "type": "number", "lists": 0}]

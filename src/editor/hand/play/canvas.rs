@@ -222,8 +222,7 @@ impl Player {
     async fn settled(&mut self) -> Does<()> {
         let since = Instant::now();
         self.until(SOON, "The canvas didn't come to rest.", |editor, _, _| {
-            (editor.camera == editor.destination()
-                && (editor.glides.rest() || since.elapsed() > GLIDES))
+            (editor.view_rests() && (editor.glides.rest() || since.elapsed() > GLIDES))
                 .then_some(())
         })
         .await

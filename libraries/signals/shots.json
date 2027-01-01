@@ -49,7 +49,7 @@
       }
     }
   },
-  "rising-edge": {
+  "turns-on": {
     "wired": {
       "inputs": { "trigger": "compare.result" },
       "after": 3.3,
@@ -176,7 +176,7 @@
       }
     }
   },
-  "sample": {
+  "capture-value": {
     "taken": {
       "inputs": { "value": "trig.result", "trigger": "compare.result" },
       "after": 2.7,

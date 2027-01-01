@@ -1,4 +1,5 @@
 use super::{Attachment, Id, Message};
+use crate::mcp::Talk;
 use futures::channel::oneshot;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -29,6 +30,7 @@ pub enum Line {
     Gone(Id),
     Last(String),
     Unread(bool),
+    Talk(Option<String>, PathBuf),
 }
 
 #[derive(Default)]
@@ -37,6 +39,8 @@ pub struct Past {
     pub last: String,
     pub unread: bool,
     pub lost: bool,
+    pub talk: Option<Talk>,
+    folder: PathBuf,
 }
 
 pub struct Folder {
@@ -326,7 +330,10 @@ pub fn picture(path: &Path) -> Option<Vec<u8>> {
 }
 
 fn read(folder: &Path) -> Past {
-    let mut past = Past::default();
+    let mut past = Past {
+        folder: folder.to_owned(),
+        ..Default::default()
+    };
     let path = folder.join(MESSAGES);
     let text = match plain(&path) {
         Ok(false) => return past,
@@ -346,7 +353,7 @@ fn read(folder: &Path) -> Past {
             past.add(line);
         }
     }
-    if past.messages.is_empty() && !past.lost {
+    if past.messages.is_empty() && past.talk.is_none() && !past.lost {
         let _ = fs::remove_file(&path);
     }
     for message in &mut past.messages {
@@ -410,6 +417,10 @@ impl Past {
             Line::Gone(id) => self.messages.retain(|message| message.id != id),
             Line::Last(name) => self.last = name,
             Line::Unread(unread) => self.unread = unread,
+            Line::Talk(id, at) => {
+                let copied = at != self.folder;
+                self.talk = id.map(|id| Talk { id, copied });
+            }
         }
     }
 }

@@ -321,7 +321,7 @@
       }
     }
   },
-  "range": {
+  "normalize": {
     "wired": {
       "inputs": { "value": "value.value" },
       "values": { "low": 20, "high": 60 },

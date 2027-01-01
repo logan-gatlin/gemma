@@ -14,18 +14,36 @@ use std::{
     time::{Duration, Instant},
 };
 
+const SOON: Duration = Duration::from_millis(200);
 const BEAT: Duration = Duration::from_millis(10);
 
 impl Tabs {
-    pub(super) fn serve_profile(cx: &mut Context<Self>) {
+    pub(super) fn serve_profile(window: &mut Window, cx: &mut Context<Self>) {
         let (questions, mut asked) = mpsc::unbounded();
         profile::serve(super::project_root(), move |ask| {
             let _ = questions.unbounded_send(ask);
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             while let Some(ask) = asked.next().await {
                 match ask {
                     Ask::Watch => cx.spawn(async move |cx| beat(cx).await).detach(),
+                    Ask::Seek(card, reply) => {
+                        let card = Some(card).filter(|card| !card.is_empty());
+                        let marked =
+                            this.update(cx, |tabs, cx| tabs.mark_seen(card.as_deref(), cx));
+                        if marked.is_err() {
+                            break;
+                        }
+                        if card.is_some() {
+                            cx.background_executor().timer(SOON).await;
+                        }
+                        let seen = this.update_in(cx, |tabs, window, cx| {
+                            tabs.seen(card.as_deref(), window, cx)
+                        });
+                        if let Ok(seen) = seen {
+                            let _ = reply.send(seen);
+                        }
+                    }
                     Ask::State(owner, reply) => {
                         let Ok(state) = this.update(cx, |tabs, cx| {
                             let editor = tabs.front.read(cx);

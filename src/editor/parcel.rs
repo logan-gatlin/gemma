@@ -43,7 +43,7 @@ impl Hold {
     }
 
     fn file(&mut self, to: String, from: PathBuf) -> io::Result<u64> {
-        let runs = gemma_shared::system::runs(&from.metadata()?);
+        let runs = gemma_shared::system::runs(&from);
         self.add(to, Cargo::File(from), runs)
     }
 

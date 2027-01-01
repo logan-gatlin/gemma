@@ -37,6 +37,7 @@ const TRIAL: Duration = Duration::from_mins(2);
 pub enum News {
     Looking,
     Newest,
+    There(Version),
     Loading(Version, f32),
     Ready(Version),
     Later(Version),
@@ -218,6 +219,7 @@ fn look(home: &Home, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
     let Some((version, parcel)) = found else {
         return Ok(true);
     };
+    tell(News::There(version.clone()));
     let part = home.loading().join(&parcel.sha256);
     let report = || {
         tell(part.metadata().map_or(News::Looking, |part| {
@@ -327,13 +329,10 @@ fn watch(home: &Home, orders: &Receiver<bool>, news: &UnboundedSender<News>) {
             last = None;
             due = Instant::now() + OFTEN;
         }
-        let opens = home.record().map(|record| record.opens().clone());
-        let now = match (
-            opens.filter(|opens| home.me.as_ref() != Some(opens)),
-            &found,
-        ) {
-            (Some(next), _) if calm => News::Ready(next.version()),
-            (Some(next), _) => News::Later(next.version()),
+        let newer = home.record().and_then(|record| record.newer());
+        let now = match (newer, &found) {
+            (Some(next), _) if calm => News::Ready(next),
+            (Some(next), _) => News::Later(next),
             (None, Some(Some(said))) => News::Trouble(said.clone()),
             (None, Some(None)) => News::Newest,
             (None, None) => continue,

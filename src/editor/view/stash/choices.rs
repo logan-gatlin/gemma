@@ -32,17 +32,16 @@ impl Editor {
                 list.push(self.code_choice(kind, None));
                 let variants = Choice::new(Item::Browse(kind.clone()), "Variants");
                 list.push(variants.sometimes(self.has_variants(kind)));
-                if let Some(own) = self.worker.library.get(kind).filter(|_| self.owns(kind)) {
-                    list.extend(self.bond_choices(kind));
-                    list.extend(self.move_choices(kind, &own.stem));
+                if self.owns(kind) {
+                    let moves = self.home_choices(kind);
+                    list.push(Choice::joined(moves, Page::Move, "Move"));
                 }
             }
             Thing::Saved(_) => {}
             Thing::Project(project) => {
-                let copy = Choice::new(Item::Copy(project.clone()), "Duplicate");
+                let copy = Choice::new(Item::Copy(project.clone()), "Duplicate").seat(TOP);
                 list.extend(asked.owned.then_some(copy));
-                let export = Choice::new(Item::Export(project.clone()), "Export");
-                list.push(export.sometimes(asked.ships));
+                list.push(Choice::new(Item::Export(project.clone()), "Export"));
             }
         }
         let path = self.named_thing(thing).map(|(_, path)| path);
@@ -52,10 +51,10 @@ impl Editor {
             list.extend(folder.filter(|_| project));
             return list;
         }
-        list.extend(folder);
+        list.extend(folder.map(|folder| if project { folder.seat(3) } else { folder }));
         let rename = Choice::new(Item::Rename(thing.clone()), "Rename").keys("F2");
         list.push(match project {
-            true => rename.seat(TOP).sometimes(asked.renames),
+            true => rename.seat(0).sometimes(asked.renames),
             false => rename,
         });
         let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
@@ -96,11 +95,84 @@ impl Editor {
             Some(_) => format!("The library has another {name}"),
         };
         let take = Choice::new(Item::Take(kind.to_owned()), "Take from library");
-        vec![
-            put.under(state.clone())
-                .sometimes(twin.is_none() || differs),
-            take.under(state).sometimes(differs),
-        ]
+        let put = put.under(state.clone());
+        let puts = (twin.is_none() || differs).then_some(put);
+        let take = differs.then(|| take.under(state));
+        puts.into_iter().chain(take).collect()
+    }
+
+    pub(in crate::editor::view) fn home_choices(&self, kind: &str) -> Vec<Choice> {
+        let Some(own) = self.worker.library.get(kind) else {
+            return vec![];
+        };
+        let moves = self.move_choices(kind, &own.stem);
+        self.bond_choices(kind).into_iter().chain(moves).collect()
+    }
+
+    pub(in crate::editor::view) fn ungroups(&self, cards: &[String]) -> bool {
+        let graph = &self.worker.snapshot.graph;
+        let mut groups = cards.iter().filter_map(|id| graph.group(id)).peekable();
+        groups.peek().is_some() && groups.all(|group| group.variants.is_none())
+    }
+
+    fn set_cards(&self, cards: &[String]) -> Vec<&gemma::Node> {
+        let nodes = self.worker.snapshot.graph.nodes.iter();
+        let nodes = nodes.filter(|node| cards.contains(&node.id));
+        let set = nodes.filter(|node| {
+            !node.args.is_empty()
+                || !node.config.is_empty()
+                || !node.open.is_empty()
+                || node.name.is_some()
+        });
+        set.collect()
+    }
+
+    pub(in crate::editor::view) fn reset_choices(&self, cards: &[String]) -> Vec<Choice> {
+        let set = self.set_cards(cards);
+        if set.is_empty() {
+            return vec![];
+        }
+        let ids = set.iter().map(|node| node.id.clone()).collect();
+        let all = Choice::new(Item::Factory(ids), "Factory settings").seat(TOP);
+        let parts = match (cards, &set[..]) {
+            ([_], [node]) => {
+                let rest = !node.config.is_empty() || !node.open.is_empty() || node.name.is_some();
+                Some(*node).filter(|node| node.args.len() + usize::from(rest) > 1)
+            }
+            _ => None,
+        };
+        let parts = parts.into_iter().flat_map(|node| {
+            node.args.keys().map(|key| {
+                let target = crate::editor::controls::Target::new(&node.id, key);
+                let text = format!("Reset {}", gemma::words::capital(key));
+                Choice::new(Item::ResetArgument(target), text)
+            })
+        });
+        [all].into_iter().chain(parts).collect()
+    }
+
+    pub(in crate::editor::view) fn library_choices(&self, cards: &[String]) -> Vec<Choice> {
+        let Some((id, kind)) = self.card_node(cards) else {
+            return vec![];
+        };
+        let kinds = self.kinds();
+        let saved = self.stash.list.iter();
+        let saved = saved.filter(|saved| kinds.home(saved) == Some(kind));
+        let saved = saved.filter(|saved| kinds.trouble(saved).is_none());
+        let mut list: Vec<_> = saved
+            .map(|saved| {
+                let guests = (saved.guests > 0).then(|| format!("+{}", saved.guests));
+                Choice::new(Item::Wear(id.clone(), saved.clone()), &*saved.name).side(guests)
+            })
+            .collect();
+        if !list.is_empty() {
+            list.push(Choice::new(
+                Item::Browse(kind.to_owned()),
+                "Show in library",
+            ));
+        }
+        list.extend(self.bond_choices(kind));
+        list
     }
 
     pub(in crate::editor::view) fn export_choices(
@@ -195,17 +267,8 @@ impl Editor {
                 Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys("Ctrl+X"),
             );
         }
-        let settings = Choice::new(Item::Turn(Page::Settings), "Settings");
-        list.push(match cards {
-            [_] => settings,
-            _ => settings.sometimes(true),
-        });
+        list.push(Choice::new(Item::Turn(Page::Settings), "Settings"));
         let export = Choice::new(Item::Turn(Page::Export), "Export").sometimes(true);
-        let groups = cards.iter().any(|id| graph.group(id).is_some());
-        let shared = cards
-            .iter()
-            .any(|id| graph.group(id).is_some_and(|g| g.variants.is_some()));
-        let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");
         if let Some((card, kind)) = self.card_node(cards) {
             list.push(self.code_choice(kind, Some(card)));
             list.push(Choice::new(Item::Replace, "Replace").keys("Shift+Tab"));
@@ -230,7 +293,10 @@ impl Editor {
                 false => Choice::new(Item::Independent(group.clone()), "Run independently"),
             });
         } else {
-            list.push(Choice::new(Item::Group, "Group").keys("Ctrl+G"));
+            list.push(match self.ungroups(cards) {
+                true => Choice::new(Item::Turn(Page::Groups), "Groups"),
+                false => Choice::new(Item::Group, "Group").keys("Ctrl+G"),
+            });
             list.push(Choice::new(
                 Item::Untangle(Some(cards.to_vec())),
                 "Untangle",
@@ -240,77 +306,35 @@ impl Editor {
             let out = Item::Deselect(under.unwrap_or_default().to_owned());
             let out = Choice::new(out, "Deselect").keys("Middle click");
             list.push(out.sometimes(under.is_some()));
-            if groups && !shared {
-                list.push(ungroup);
-            }
         }
         list
     }
 
     pub(in crate::editor::view) fn setting_choices(&self, cards: &[String]) -> Vec<Choice> {
-        let mut list = vec![];
         let graph = &self.worker.snapshot.graph;
-        let nodes = graph.nodes.iter().filter(|node| cards.contains(&node.id));
-        let set = nodes.filter(|node| {
-            !node.args.is_empty()
-                || !node.config.is_empty()
-                || !node.open.is_empty()
-                || node.name.is_some()
-        });
-        let set: Vec<_> = set.map(|node| node.id.clone()).collect();
-        let changed = !set.is_empty();
-        list.push(Choice::new(Item::Factory(set), "Factory settings").sometimes(changed));
-        let node = self.card_node(cards);
-        let group = cards.len() == 1 && node.is_none();
-        let text = if group {
-            "Save group"
-        } else {
-            "Save as variant"
+        let node = self.card_node(cards).is_some();
+        let text = match cards {
+            [_] if !node => "Save group",
+            _ => "Save as variant",
         };
-        list.push(Choice::new(Item::Save(cards.to_vec()), text));
-        if let [card] = cards {
-            list.push(Choice::new(Item::Name(card.clone()), "Rename").keys("F2"));
-            if let Some(group) = graph.group(card) {
-                list.push(
-                    Choice::new(Item::Transfer(Transfer::Cut), "Cut")
-                        .keys("Ctrl+X")
-                        .seat(5),
-                );
-                if group.variants.is_none() {
-                    list.push(Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G"));
-                }
-                if group.independent || group.variants.is_some() {
-                    list.push(self.setup_choice());
-                }
-                list.push(Choice::new(Item::Turn(Page::Export), "Export").sometimes(true));
-            }
-        }
-        let Some((id, kind)) = node else {
+        let mut list = vec![
+            Choice::joined(self.reset_choices(cards), Page::Reset, "Reset"),
+            Choice::new(Item::Save(cards.to_vec()), text),
+        ];
+        let [card] = cards else {
             return list;
         };
-        if let Some(node) = self.worker.snapshot.node(id) {
-            list.extend(node.args.keys().map(|key| {
-                let target = crate::editor::controls::Target::new(id, key);
-                Choice::new(
-                    Item::ResetArgument(target),
-                    format!("Reset {}", gemma::words::capital(key)),
-                )
-                .sometimes(true)
-            }));
+        list.push(Choice::new(Item::Name(card.clone()), "Rename").keys("F2"));
+        if node {
+            let library = self.library_choices(cards);
+            list.push(Choice::joined(library, Page::Library, "Library"));
         }
-        list.extend(self.bond_choices(kind));
-        let kinds = self.kinds();
-        let saved = self.stash.list.iter();
-        let saved = saved.filter(|saved| kinds.home(saved) == Some(kind));
-        let saved = saved.filter(|saved| kinds.trouble(saved).is_none());
-        let before = list.len();
-        list.extend(saved.map(|saved| {
-            let guests = (saved.guests > 0).then(|| format!("+{}", saved.guests));
-            let wear = Choice::new(Item::Wear(id.clone(), saved.clone()), &*saved.name);
-            wear.side(guests).sometimes(true)
-        }));
-        let browse = Choice::new(Item::Browse(kind.to_owned()), "Show in library");
-        list.push(browse.sometimes(list.len() > before));
+        if graph.group(card).is_some() {
+            let cut = Choice::new(Item::Transfer(Transfer::Cut), "Cut");
+            list.push(cut.keys("Ctrl+X").seat(5));
+            list.push(Choice::ungroup().sometimes(self.ungroups(cards)));
+            list.push(Choice::new(Item::Turn(Page::Export), "Export").sometimes(true));
+        }
         list
     }
 

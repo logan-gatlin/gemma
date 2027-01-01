@@ -109,7 +109,7 @@ fn local(kind: &NodeKind, args: &Settings, values: &Settings) -> bool {
         | ("@gemma/graphics", "screen" | "virtual-webcam" | "video-input")
         | ("@gemma/sound", "sound-input" | "speaker") => false,
         ("@gemma/motion", "tempo") => saved("source").is_none_or(|v| v == "Local"),
-        ("@gemma/motion", "tape") => true,
+        ("@gemma/motion", "value-recorder") => true,
         _ => !kind.metadata.saves,
     }
 }
@@ -196,7 +196,7 @@ impl<'a> Paths<'a> {
             }
             ("@gemma/basics#item", "item") => self.input(source, "list", folder),
             ("@gemma/data#folder", "files") => !folder && self.input(source, "folder", true),
-            ("@gemma/data#pick", port) => self.column(source, port, folder).is_some(),
+            ("@gemma/data#get-from-record", port) => self.column(source, port, folder).is_some(),
             _ => false,
         };
         self.checked.insert((from, folder), valid);
@@ -263,7 +263,7 @@ impl<'a> Examples<'a> {
                 Ok(())
             })
             .ok()?;
-        if graph.wired("@gemma/motion#tape", "record") {
+        if graph.wired("@gemma/motion#value-recorder", "record") {
             return None;
         }
         let routes = graph.routes().ok()?;

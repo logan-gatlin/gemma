@@ -126,8 +126,13 @@ impl Ear {
         pen
     }
 
-    pub fn paint(
+    pub fn paint(&self, card: Bounds<Pixels>, corner: f32, colors: [u32; 2], window: &mut Window) {
+        self.paint_at(Pos::default(), card, corner, colors, window);
+    }
+
+    pub fn paint_at(
         &self,
+        at: Pos,
         card: Bounds<Pixels>,
         corner: f32,
         [face, rim]: [u32; 2],
@@ -136,7 +141,7 @@ impl Ear {
         let room = [card.left(), card.right(), card.bottom()].map(f32::from);
         for (out, color) in [(1., rim), (0., face)] {
             if let Some(cut) = self.cut(out, room, corner, window.scale_factor()) {
-                window.paint_cut_path(&cut, Pos::default(), 1., rgb(color));
+                window.paint_cut_path(&cut, at, 1., rgb(color));
             }
         }
     }

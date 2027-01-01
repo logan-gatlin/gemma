@@ -756,11 +756,19 @@ mod tests {
         let changes = || Changes(near(None, &root).seen);
         let before = changes();
         assert!(!before.changed());
-        let file = put(&root, "new/workspace.json", WORKSPACE);
-        assert!(before.changed());
+        let make = || put(&root, "new/workspace.json", WORKSPACE);
+        let remove = || fs::remove_file(empty.join("workspace.json"));
+        crate::patience::until(|| {
+            let _ = remove();
+            make();
+            before.changed()
+        });
         let before = changes();
-        fs::remove_file(file).unwrap();
-        assert!(before.changed());
+        crate::patience::until(|| {
+            make();
+            remove().unwrap();
+            before.changed()
+        });
     }
 
     #[cfg(unix)]

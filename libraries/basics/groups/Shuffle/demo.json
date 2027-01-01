@@ -28,7 +28,7 @@
     "loop": { "kind": "@gemma/math#math", "values": { "op": "Mod", "b": 4 }, "inputs": { "a": "count.total" } },
     "series": { "kind": "@gemma/basics#number-series", "values": { "count": 5, "to": 4 } },
     "beat": {
-      "kind": "@gemma/motion#steps",
+      "kind": "@gemma/motion#step-sequencer",
       "values": {
         "pads": [false, false, true, false, false, false, false, false, false, false, true, false, false, false, false, false]
       }

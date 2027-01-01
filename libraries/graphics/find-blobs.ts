@@ -156,7 +156,7 @@ type Row = {
 };
 
 type Result = {
-  /** Use Pick to read position, size or id for each area. */
+  /** Use Get from Record to read position, size or id for each area. */
   blobs: Points<{ position: Vector2; size: number; id: number }>;
 };
 

@@ -14,14 +14,11 @@ pub(super) const HUB: usize = 4;
 pub(super) const TOP: usize = 1;
 const SLIM: f32 = 9.4;
 const SLIM_WORD: f32 = 9.;
-const SLIM_APART: f32 = 80.;
 const WORDS_APART: f32 = 72.;
 const FARTHEST: f32 = 190.;
-const CLEAR: f32 = PI / 4.;
-const CLOSE: f32 = PI / 5.1;
 const CROWD: usize = 5;
 const BESIDE: f32 = 6.;
-const BEYOND: f32 = 14.;
+const BEYOND: f32 = 20.;
 const WITHIN: f32 = 4.;
 const ROW: f32 = 14.;
 const SIDE_ROW: f32 = 13.;
@@ -29,7 +26,9 @@ const LEAST_SIDE: f32 = 24.;
 const SIDE_LIMIT: f32 = 36.;
 const ART: f32 = 34.;
 
-pub(super) const AROUND: [usize; 8] = [5, 8, 7, 6, 3, 0, 1, 2];
+pub(super) const SEATS: usize = 10;
+pub(super) const NOOK: usize = 9;
+pub(super) const AROUND: [usize; 9] = [5, 8, 7, 6, NOOK, 3, 0, 1, 2];
 const LATE: f32 = 0.014;
 const FOLDS: f32 = 0.006;
 const LINGER: f32 = 0.06;
@@ -45,7 +44,10 @@ const OPENS: (f32, f32) = (520., 32.);
 const LIGHTS: (f32, f32) = (620., 33.);
 
 fn place(seat: usize) -> f32 {
-    let place = AROUND.iter().position(|at| *at == seat);
+    if seat == NOOK {
+        return (place(6) + place(3)) / 2.;
+    }
+    let place = Form::compass().iter().position(|at| *at == seat);
     place.unwrap_or_default() as f32
 }
 
@@ -125,12 +127,12 @@ pub(super) fn apart(a: f32, b: f32) -> f32 {
 pub(super) struct Form {
     pub seats: Vec<usize>,
     ring: Vec<usize>,
-    slim: [bool; 9],
+    slim: [bool; SEATS],
     fixed: usize,
-    longer: [f32; 9],
-    counts: [f32; 9],
-    ways: [f32; 9],
-    words: [Pos; 9],
+    longer: [f32; SEATS],
+    counts: [f32; SEATS],
+    ways: [f32; SEATS],
+    words: [Pos; SEATS],
 }
 
 impl Form {
@@ -145,7 +147,12 @@ impl Form {
     }
 
     pub fn full() -> Self {
-        Self::with(|_| Some(Stand::Always), |_| true, None)
+        let there = |seat| seat != NOOK;
+        Self::with(|seat| there(seat).then_some(Stand::Always), there, None)
+    }
+
+    pub fn compass() -> Vec<usize> {
+        Self::ring(|seat| seat != NOOK)
     }
 
     pub fn ring(there: impl Fn(usize) -> bool) -> Vec<usize> {
@@ -157,11 +164,9 @@ impl Form {
         there: impl Fn(usize) -> bool,
         held: Option<(usize, f32)>,
     ) -> Self {
-        let between = |seat| matches!(stand(seat), Some(Stand::Between(..)));
-        let taken = Self::ring(|seat| stand(seat).is_some() && !between(seat));
-        let firm = taken.iter().any(|seat| stand(*seat) == Some(Stand::Always));
-        let firm = |seat: usize| !firm || stand(seat) == Some(Stand::Always);
-        let seats = Self::ring(|seat| taken.contains(&seat) && firm(seat));
+        let ring = Self::ring(|seat| stand(seat).is_some());
+        let firm = |seat: usize| stand(seat) == Some(Stand::Always);
+        let seats = Self::ring(firm);
         let step = TAU / seats.len().max(1) as f32;
         let top = seats.iter().position(|seat| *seat == TOP);
         let off = |start: f32| -> f32 {
@@ -182,29 +187,18 @@ impl Form {
             seats: Self::ring(there),
             slim: std::array::from_fn(|seat| !firm(seat)),
             fixed: seats.len(),
-            longer: [1.; 9],
+            longer: [1.; SEATS],
             ..Self::default()
         };
-        let first = taken.iter().position(|seat| firm(*seat)).unwrap_or(0);
-        let around: Vec<_> = taken[first..].iter().chain(&taken[..first]).collect();
-        let around = around.chunk_by(|_, next| !firm(**next));
-        for (n, part) in around.enumerate() {
-            let few = part.len().saturating_sub(2) as f32;
-            let even = step / part.len() as f32;
-            let lead = even.max(CLEAR.min((step - few * CLOSE) / 2.));
-            let apart = (step - 2. * lead) / few.max(1.);
-            for (at, seat) in part.iter().enumerate() {
-                let between = match at {
-                    0 => 0.,
-                    at => lead + (at - 1) as f32 * apart,
-                };
-                form.ways[**seat] = start + n as f32 * step + between;
-            }
-        }
-        for seat in AROUND {
-            if let Some(Stand::Between(a, b, _)) = stand(seat) {
-                form.ways[seat] = form.ways[a] + turn(form.ways[a], form.ways[b]) / 2.;
-            }
+        let first = ring.iter().position(|seat| firm(*seat)).unwrap_or(0);
+        let mut way = start - step;
+        for seat in ring[first..].iter().chain(&ring[..first]) {
+            form.ways[*seat] = if firm(*seat) {
+                way += step;
+                way
+            } else {
+                way + step / 2.
+            };
         }
         if let Some((held, way)) = held {
             let off = way - form.ways[held];
@@ -220,26 +214,23 @@ impl Form {
             }
         });
         let slim = Cut::of(SLIM);
-        let ring = Self::ring(|seat| stand(seat).is_some());
-        for seat in ring.iter().copied().filter(|seat| !firm(*seat)) {
-            let others = taken.iter().copied().filter(|at| *at != seat);
-            let far = others.map(|at| {
-                let way = apart(form.ways[at], form.ways[seat]);
-                if !firm(at) {
-                    return SLIM_APART / (2. * (way / 2.).sin());
-                }
-                let Cut { word, tip, .. } = Cut::of(form.counts[at]);
-                let (sin, cos) = way.sin_cos();
-                let beside = (WORDS_APART.powi(2) - (word * sin).powi(2)).max(0.).sqrt();
-                match form.crowded() {
-                    true => tip + BEYOND,
-                    false if word * sin < WORDS_APART => word * cos + beside,
-                    false => 0.,
-                }
-            });
-            let near = slim.word + SLIM_WORD;
-            let far = far.fold(near, f32::max).min(FARTHEST);
-            form.longer[seat] = (slim.tip + far - near) / slim.tip;
+        let slims = || ring.iter().copied().filter(|seat| !firm(*seat));
+        let far = slims().flat_map(|seat| seats.iter().map(move |at| (*at, seat)));
+        let far = far.map(|(at, seat)| {
+            let Cut { word, tip, .. } = Cut::of(form.counts[at]);
+            let (sin, cos) = apart(form.ways[at], form.ways[seat]).sin_cos();
+            let beside = (WORDS_APART.powi(2) - (word * sin).powi(2)).max(0.).sqrt();
+            match form.crowded() {
+                true => tip + BEYOND,
+                false if word * sin < WORDS_APART => word * cos + beside,
+                false => 0.,
+            }
+        });
+        let near = slim.word + SLIM_WORD;
+        let far = far.fold(near, f32::max).min(FARTHEST);
+        let longer = (slim.tip + far - near) / slim.tip;
+        for seat in slims() {
+            form.longer[seat] = longer;
         }
         form.ring = ring;
         for seat in form.seats.clone() {
@@ -517,14 +508,14 @@ pub(super) enum Pose {
 pub(super) struct Bloom {
     pub form: Form,
     shown: Form,
-    there: [bool; 9],
-    ways: [Spring; 9],
-    counts: [Spring; 9],
+    there: [bool; SEATS],
+    ways: [Spring; SEATS],
+    counts: [Spring; SEATS],
     at: [Spring; 2],
     fold: Spring,
-    open: [Spring; 9],
-    lit: [Spring; 9],
-    kept: [Spring; 9],
+    open: [Spring; SEATS],
+    lit: [Spring; SEATS],
+    kept: [Spring; SEATS],
     fade: Spring,
     since: Instant,
     seen: Option<Instant>,
@@ -535,7 +526,7 @@ impl Bloom {
         Self {
             form: Form::default(),
             shown: Form::default(),
-            there: [true; 9],
+            there: [true; SEATS],
             ways: Default::default(),
             counts: Default::default(),
             at: far(at).map(Spring::rest),
@@ -701,7 +692,7 @@ impl Bloom {
         }
         self.shown = self.shape();
         rests &= !turns;
-        for seat in 0..9 {
+        for seat in 0..SEATS {
             let (open, speed) = match pose {
                 Pose::Gone(_) if seat == HUB => (self.open[seat].at, SHUTS),
                 Pose::Gone(chosen) if passed < stays(seat, chosen) => (self.open[seat].at, SHUTS),
@@ -773,7 +764,7 @@ impl Bloom {
             labels: vec![],
             heart: None,
         };
-        let seats = (0..9).filter_map(|seat| Some((seat, nine[seat].as_ref()?)));
+        let seats = (0..SEATS).filter_map(|seat| Some((seat, nine[seat].as_ref()?)));
         let mut seats: Vec<_> = seats.collect();
         seats.sort_by_key(|(seat, choice)| {
             (self.over(*seat), self.lit[*seat].at > 0.5, choice.chosen)

@@ -17,7 +17,7 @@ use gpui::{
     LayoutId, LineCap, LineJoin, MouseMoveEvent, StrokeOptions,
 };
 use serde_json::Value;
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{cell::RefCell, cmp::Reverse, rc::Rc, time::Instant};
 use svgtypes::SimplePathSegment as Segment;
 
 type Locations = Rc<RefCell<Vec<(LayoutId, String)>>>;
@@ -881,6 +881,10 @@ impl Editor {
         if !std::mem::take(&mut self.measure_layout) {
             return;
         }
+        let start = Instant::now();
+        let share = if self.worker.placeholders() { 1 } else { 2 };
+        let spare = self.canvas.purse / share;
+        let over = || start.elapsed() > spare;
         let width = &|text: &str, role| self.typography.width(text, role);
         let mut settle = |display: &Display, layout: &mut CardLayout, spec: &gemma::Interface| {
             layout.resolve_nested(spec, width, |asked| measure(asked, display, window, cx))
@@ -889,20 +893,17 @@ impl Editor {
         let grabbed = self.drag.as_ref().and_then(Drag::control);
         let grabbed = grabbed.map(|held| held.node.clone());
         let time = self.pace.time;
-        let mut ids: Vec<_> = self
-            .layouts
-            .iter()
-            .filter(|(_, layout)| layout.needs_measurement())
-            .map(|(id, _)| id.clone())
-            .collect();
         let snapshot = &self.worker.snapshot;
-        if !snapshot.parents.is_empty() {
-            ids.sort_by_cached_key(|id| std::cmp::Reverse(snapshot.ancestors(id).count()));
-        }
-        for id in &ids {
+        let mut waiting = HashSet::new();
+        for id in &self.unmeasured() {
             let Some(display) = self.worker.previews.displays.get(id) else {
                 continue;
             };
+            if waiting.contains(id.as_str()) || !self.canvas.holds(id) && over() {
+                waiting.extend(snapshot.ancestors(id));
+                self.measure_layout = true;
+                continue;
+            }
             let mut layout = self.layouts.remove(id).unwrap();
             let opening = self
                 .dock
@@ -924,9 +925,18 @@ impl Editor {
             }
             self.layouts.insert(id.clone(), layout);
         }
-        self.glides.measured();
+        if !self.measure_layout {
+            self.glides.measured();
+        }
         let (mut resized, mut open) = (false, vec![]);
         for (id, layout) in &mut self.library_layouts {
+            if !layout.needs_measurement() {
+                continue;
+            }
+            if over() {
+                self.measure_layout = true;
+                continue;
+            }
             let node = &self.worker.library[id];
             if settle(&node.display, layout, &node.interface) {
                 resized = true;
@@ -948,6 +958,38 @@ impl Editor {
         for (kind, places) in open {
             self.draw_listed(kind, &places, cx);
         }
+        if self.measure_layout {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
+    }
+
+    fn unmeasured(&self) -> Vec<String> {
+        let layouts = self.layouts.iter();
+        let ids = layouts.filter(|(_, layout)| layout.needs_measurement());
+        let mut ids: Vec<_> = ids.map(|(id, _)| id.clone()).collect();
+        if ids.len() < 2 {
+            return ids;
+        }
+        let snapshot = &self.worker.snapshot;
+        let view = self.viewport.size().unwrap_or_default();
+        let view = [Pos::default(), point(view.width, view.height)];
+        let [from, to] = view.map(|at| self.camera.unproject(at));
+        let view = Bounds::from_corners(from, to);
+        ids.sort_by_cached_key(|id| {
+            let around: Vec<_> = snapshot.ancestors(id).collect();
+            let host = around.last().copied().unwrap_or(id);
+            let at = self.positions.get(host).filter(|_| self.here(host));
+            let turn = at.map(|at| {
+                let size = self.layouts[host].bounds.size;
+                super::cards::queue(Bounds::new(*at, size), view)
+            });
+            (
+                turn.unwrap_or(u32::MAX),
+                host.to_owned(),
+                Reverse(around.len()),
+            )
+        });
+        ids
     }
 
     fn draw_listed(&mut self, kind: String, places: &[gpui::Size<f32>], cx: &mut Context<Self>) {

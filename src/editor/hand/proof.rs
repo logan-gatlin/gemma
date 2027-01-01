@@ -301,7 +301,7 @@ impl Editor {
             (Deed::Menu(menu), Sign::Untangled(before)) => {
                 if spent < LANDS
                     || self.untangling.is_some()
-                    || plays && (!self.afloat.is_empty() || self.camera != self.destination())
+                    || plays && (!self.afloat.is_empty() || !self.view_rests())
                 {
                     return None;
                 }
@@ -318,7 +318,7 @@ impl Editor {
             }
             (Deed::Menu(_), Sign::Chosen(_, writes)) => {
                 let still = self.glides.rest() || spent > LANDS + GLIDES;
-                let there = self.camera == self.destination() && still;
+                let there = self.view_rests() && still;
                 let told = !writes || self.remark.is_some() || spent > WRITES;
                 let done = spent > LANDS && worker.shows_every_edit();
                 ((there && told || !plays) && done).then_some(Shown::Chosen)?

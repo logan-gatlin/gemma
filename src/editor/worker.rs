@@ -42,6 +42,7 @@ use super::{
     groups::Inside,
     guests::Luggage,
     history::{Goal as Past, Parts, Way},
+    layout::Survey,
     lists::Lists,
     packages::Action,
     parcel::{Parcel, Portion},
@@ -57,7 +58,7 @@ use super::{
     windows::Windows,
     workspace::{self, EMPTY, Layout, Revision, Workspace, left_behind},
 };
-pub(super) use file::{Arrival, FOREIGN, Fate};
+pub(super) use file::{Arrival, FOREIGN, Fate, Hushed};
 
 pub(super) struct Wiring {
     parents: Arc<HashMap<String, String>>,
@@ -609,6 +610,7 @@ pub struct Previews {
     looked: HashMap<String, bool>,
     touch: u64,
     behind: HashMap<String, u64>,
+    left: HashSet<String>,
     took: Duration,
 }
 
@@ -777,6 +779,7 @@ fn present<E: std::fmt::Display>(
         looked: frame.looked,
         touch: frame.touch,
         behind: frame.behind,
+        left: frame.left,
         took: began.elapsed(),
     })
 }
@@ -804,6 +807,7 @@ fn changed_ports(before: &Interfaces, after: &Interfaces, again: &[String]) -> V
 fn layouts(
     doc: &mut Document,
     ids: Option<Vec<String>>,
+    rate: Option<f64>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
     let nodes = doc.live.interfaces();
     let ids = match ids {
@@ -813,7 +817,7 @@ fn layouts(
         }
         None => nodes.keys().cloned().collect(),
     };
-    preview(doc, ids.into(), None, true, Default::default(), None)
+    preview(doc, ids.into(), None, true, Default::default(), rate)
 }
 
 fn evaluate(
@@ -1298,7 +1302,9 @@ fn run(
     let mut painter = painter.unwrap_or_default();
     replies.unbounded_send(Reply::Ready {
         first_run,
-        controls: layouts(&mut doc, None)(&mut painter).ok().map(Box::new),
+        controls: layouts(&mut doc, None, None)(&mut painter)
+            .ok()
+            .map(Box::new),
         workspace,
         note: doc.note.take(),
         warning,
@@ -1437,7 +1443,7 @@ impl Restart {
         if doubtful {
             doc.live.reset()?;
             doc.live.play_to(Duration::ZERO)?;
-            layouts(&mut doc, None)(&mut Painter::default())?;
+            layouts(&mut doc, None, None)(&mut Painter::default())?;
         }
         if !catalog.sources.current()
             || !paths
@@ -1586,8 +1592,8 @@ fn serve(
     }
     type Paint = Box<dyn FnOnce(&mut Painter) -> Option<Reply> + Send>;
     let (paint, frames) = mpsc::channel::<Paint>();
-    let draw_layout = |doc: &mut Document, ids, sampled| {
-        let pending = layouts(doc, ids);
+    let draw_layout = |doc: &mut Document, ids, sampled, rate| {
+        let pending = layouts(doc, ids, rate);
         touch::leave_round(true);
         paint.send(Box::new(move |painter| {
             Some(Reply::Layout {
@@ -2047,8 +2053,7 @@ fn serve(
             structural_layout = false;
             doc.faces = request.faces;
             doc.density = request.density;
-            let rate = (clock.status.runs() && !clock.held && clock.progress.next.is_some())
-                .then_some(clock.status.rate);
+            let rate = clock.pace();
             if clock.ferry.busy()
                 && let Some(fleet) = &clock.fleet
             {
@@ -2113,7 +2118,7 @@ fn serve(
                     doc.tend_windows();
                     clock.held = file.is_none();
                     evaluate_plan = true;
-                    let pending = layouts(&mut doc, None);
+                    let pending = layouts(&mut doc, None, None);
                     let library = catalog.entries.clone();
                     let snapshot = Snapshot::new(&doc, &catalog);
                     let note = doc.note.take().map(Box::new);
@@ -2274,7 +2279,7 @@ fn serve(
             }
         } else if let Job::Layout(ids, round) = job {
             touch::take_round(round, "engine thread: cards");
-            if draw_layout(&mut doc, ids, !structural_layout).is_err() {
+            if draw_layout(&mut doc, ids, !structural_layout, clock.pace()).is_err() {
                 break;
             }
             continue;
@@ -2320,14 +2325,14 @@ fn serve(
             {
                 edited.drawing = true;
                 if replies.unbounded_send(reply).is_err()
-                    || draw_layout(&mut doc, Some(ids), !structural_layout).is_err()
+                    || draw_layout(&mut doc, Some(ids), !structural_layout, clock.pace()).is_err()
                 {
                     break;
                 }
                 continue;
             }
             if !other.is_empty() {
-                let pending = layouts(&mut doc, Some(other));
+                let pending = layouts(&mut doc, Some(other), None);
                 let reply = Arc::new(Mutex::new(Some(reply)));
                 let (late, sender) = (reply.clone(), replies.clone());
                 let finish = move |painter: &mut Painter| {
@@ -2858,8 +2863,21 @@ impl Worker {
         self.sketched
     }
 
+    pub fn surveyed(&self, id: &str) -> Option<&Arc<Survey>> {
+        self.cards.as_ref()?.surveys.get(id)
+    }
+
     pub fn placeholders(&self) -> bool {
         self.sketched && self.cards.is_none()
+    }
+
+    pub fn foresaw(&self, next: &Snapshot) -> bool {
+        let (old, new) = (&self.snapshot.graph, &next.graph);
+        self.sketched
+            && self.cards.is_some()
+            && old.connections == new.connections
+            && old.groups == new.groups
+            && self.snapshot.interfaces.keys().eq(next.interfaces.keys())
     }
 
     pub fn load_scene(&mut self, workspace: String) {
@@ -2959,6 +2977,7 @@ impl Worker {
         let painted = self.painting.as_ref().is_some_and(HashSet::is_empty);
         self.pending.is_empty()
             && !self.needs_layout
+            && self.previews.left.is_empty()
             && match self.state {
                 State::Idle => !self.stale_preview || painted,
                 State::Rendering => painted,
@@ -2980,7 +2999,10 @@ impl Worker {
             nodes.as_ref().is_some_and(|nodes| !nodes.contains(id))
         };
         let painting = self.state == State::Rendering || self.stale_preview;
-        without(&self.touched) && (!painting || without(&self.painting)) && self.applied(id)
+        without(&self.touched)
+            && (!painting || without(&self.painting))
+            && !self.previews.left.contains(id)
+            && self.applied(id)
     }
 
     pub(super) fn applied(&self, id: &str) -> bool {
@@ -3063,6 +3085,10 @@ impl Worker {
 
     pub fn shows_faces(&self) -> bool {
         !self.awaits_faces() && !self.starting()
+    }
+
+    pub fn knows_cards(&self) -> bool {
+        self.shows_faces() || self.starting() && self.sketched && self.cards.is_some()
     }
 
     pub fn managing(&self) -> bool {
@@ -3202,6 +3228,22 @@ impl Worker {
                 Some(*way)
             }
             _ => None,
+        }
+    }
+
+    pub fn departs_next(&self) -> Option<Way> {
+        match self.pending.get(1) {
+            Some((_, Edit::Travel(way, None))) => Some(*way),
+            _ => None,
+        }
+    }
+
+    pub fn joins_next(&mut self) {
+        if let Some((next, _)) = self.pending.remove(1)
+            && let Some((stamp, _)) = self.pending.front_mut()
+        {
+            let touch = stamp.touch.max(next.touch);
+            *stamp = Stamp { touch, ..next };
         }
     }
 
@@ -4041,6 +4083,15 @@ impl Worker {
         (self.owed.made, self.owed.sent) = (0, 0);
     }
 
+    fn miss(&mut self, Previews { displays, left, .. }: Previews) {
+        let mut lost = std::mem::replace(&mut self.previews.left, left);
+        lost.retain(|id| displays.contains_key(id) && !self.previews.left.contains(id));
+        if !lost.is_empty() {
+            self.needs_layout = true;
+            self.owe_faces(Some(lost));
+        }
+    }
+
     pub fn obsolete(&self, reply: &Reply) -> bool {
         if let Reply::Frame(Ok((previews, _)))
         | Reply::Layout {
@@ -4081,6 +4132,14 @@ impl Worker {
             if self.state == State::Rendering {
                 self.state = State::Idle;
             }
+            if let Reply::Frame(Ok((previews, _)))
+            | Reply::Layout {
+                result: Ok(previews),
+                ..
+            } = reply
+            {
+                self.miss(previews);
+            }
             return Ok(());
         }
         if let Reply::Disk(number, event) = reply {
@@ -4096,6 +4155,7 @@ impl Worker {
                 let known = &self.snapshot.interfaces;
                 landed.displays.retain(|id, _| known.contains_key(id));
                 self.pay(&landed, true, false);
+                self.previews.left = landed.left;
                 self.snapshot.size_outputs(&landed.displays);
                 self.previews.displays.extend(landed.displays);
             }
@@ -4409,6 +4469,9 @@ impl Worker {
                 } else {
                     let lost = self.painting.take();
                     self.owe_faces(lost);
+                    if let Ok(previews) = result {
+                        self.miss(previews);
+                    }
                 }
             }
             Reply::Frame(result) => {
@@ -4440,8 +4503,11 @@ impl Worker {
                         }
                     }
                     self.previews.hidden = previews.hidden;
+                    self.previews.left = previews.left;
                     self.previews.displays.extend(previews.displays);
                     self.previews.errors = previews.errors;
+                } else if let Ok((previews, _)) = result {
+                    self.miss(previews);
                 }
             }
             Reply::Failed(error) => {
@@ -4714,7 +4780,14 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         let frame = patience::arrives(&worker.cards());
         let known = &worker.snapshot.interfaces;
-        let kept = pack(&worker.written(), worker.named(), known, &frame).unwrap();
+        let kept = pack(
+            &worker.written(),
+            worker.named(),
+            known,
+            &HashMap::new(),
+            &frame,
+        )
+        .unwrap();
         let file = Workspace::read(&file).unwrap();
         let cards = unpack(&kept, &file.graph).unwrap();
         let (mut again, _events) = Worker::start_at(paths);
@@ -6867,6 +6940,64 @@ mod tests {
             worker.request(ids.to_vec(), None);
         }
         assert!(worker.confirmed("n"));
+    }
+
+    #[tokio::test]
+    async fn a_change_counts_as_shown_only_when_every_card_it_touches_is_new() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().to_owned();
+        std::fs::create_dir(root.join("nodes")).unwrap();
+        let slow = r#"const cell = new Int32Array(new SharedArrayBuffer(4));
+            export default class {
+                static test = 'in n:number; out m:number';
+                execute({ n }) { return { m: n }; }
+                display({ n }) {
+                    Atomics.wait(cell, 0, 0, 12);
+                    return gp.text(n ?? -1);
+                }
+            }"#;
+        let clock = r#"export default class {
+            static test = 'fields value:number; in value; out n:number tick:number';
+            value = 0;
+            execute({ value }) { return { n: value, tick: performance.now() }; }
+            display(_, result) { return gp.text(result?.n ?? null); }
+        }"#;
+        std::fs::write(root.join("nodes/slow.js"), slow).unwrap();
+        std::fs::write(root.join("nodes/clock.js"), clock).unwrap();
+        let cards: Vec<_> = (0..12).map(|i| format!("c{i}")).collect();
+        let mut nodes = serde_json::json!({"s": {"kind": "clock"}});
+        for id in &cards {
+            nodes[id] = serde_json::json!({"kind": "slow", "inputs": {"n": "s.n"}});
+        }
+        let workspace = serde_json::json!({ "nodes": nodes }).to_string();
+        std::fs::write(root.join("workspace.json"), workspace).unwrap();
+        let (mut worker, mut events) = Worker::start_at(Paths { root });
+        worker.receive(next(&mut events).await).unwrap();
+        assert_eq!(worker.workspace_error, None);
+        let near: Vec<_> = ["s".to_owned()]
+            .into_iter()
+            .chain(cards[..4].to_vec())
+            .collect();
+        worker.queue(Edit::Transport(Command::Play));
+        let mut pieces = false;
+        for value in 1..=6 {
+            worker.set_field("s", "value", value.into());
+            while !worker.shows_every_edit() {
+                worker.request(near.clone(), None);
+                let reply = next(&mut events).await;
+                let drops = value % 3 == 0 && matches!(reply, Reply::Frame(Ok(_)));
+                if drops && !worker.previews.left.is_empty() {
+                    worker.stale_preview = true;
+                }
+                worker.receive(reply).unwrap();
+                pieces |= !worker.previews.left.is_empty();
+            }
+            let old = cards
+                .iter()
+                .filter(|id| reading(&worker, id) != f64::from(value));
+            assert_eq!(old.count(), 0, "after change {value}");
+        }
+        assert!(pieces);
     }
 
     #[tokio::test]

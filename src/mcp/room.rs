@@ -16,7 +16,7 @@ use std::{
     cell::RefCell,
     collections::{HashMap, hash_map::RandomState},
     hash::BuildHasher as _,
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant},
@@ -40,6 +40,7 @@ struct Member {
     mark: String,
     wanted: String,
     door: Option<usize>,
+    own: Weak<()>,
     waits: usize,
     heard: Instant,
 }
@@ -53,6 +54,27 @@ struct Book {
 }
 
 type Shared = Rc<RefCell<Book>>;
+
+#[derive(Clone, Default)]
+pub struct Doors(Shared);
+
+impl Member {
+    fn own(&self) -> bool {
+        self.own.strong_count() > 0
+    }
+}
+
+impl Doors {
+    pub fn invite(&self, name: &str) -> (Guest, String, Rc<()>) {
+        let mut book = self.0.borrow_mut();
+        let id = book.invite(name);
+        let member = &mut book.members[id - 1];
+        member.guest.name = name.to_owned();
+        let stays = Rc::new(());
+        member.own = Rc::downgrade(&stays);
+        (member.guest.clone(), member.mark.clone(), stays)
+    }
+}
 
 struct Work {
     batch: Option<String>,
@@ -88,7 +110,7 @@ impl Said {
     }
 }
 
-fn written(content: Content) -> Value {
+pub(super) fn written(content: Content) -> Value {
     let drawn = |bytes: &[u8]| json!({ "picture": BASE64_STANDARD.encode(bytes) });
     match content {
         Content::Text(text) => json!({ "text": text }),
@@ -147,12 +169,12 @@ struct Door {
     works: Works,
 }
 
-pub fn open(window: &mut Window, cx: &mut Context<Tabs>) {
+pub fn open(book: &Doors, window: &mut Window, cx: &mut Context<Tabs>) {
     let (tell, mut doors) = unbounded();
     wire::listen(move |socket| {
         let _ = tell.unbounded_send(Arc::new(socket));
     });
-    let book = Shared::default();
+    let book = book.0.clone();
     let own = book.clone();
     cx.spawn_in(window, async move |tabs, cx| {
         let mut count = 0;
@@ -196,7 +218,7 @@ pub fn open(window: &mut Window, cx: &mut Context<Tabs>) {
 fn silent(book: &Shared, tabs: &Tabs) -> Vec<usize> {
     let mut book = book.borrow_mut();
     let quiet = book.members.iter_mut().filter(|member| {
-        let here = member.door.is_some() && member.waits == 0;
+        let here = member.door.is_some() && member.waits == 0 && !member.own();
         here && member.heard.elapsed() > SILENT && tabs.idle(member.guest.id)
     });
     let quiet = quiet.map(|member| {
@@ -217,10 +239,31 @@ fn fresh(name: &str) -> String {
 }
 
 impl Book {
+    fn invite(&mut self, name: &str) -> usize {
+        let id = self.members.len() + 1;
+        let mut marks = std::iter::repeat_with(|| fresh(name));
+        let free = |mark: &String| self.members.iter().all(|other| other.mark != *mark);
+        let mark = marks.find(free).unwrap_or_default();
+        self.members.push(Member {
+            guest: Guest {
+                id,
+                name: String::new(),
+            },
+            mark,
+            wanted: String::new(),
+            door: None,
+            own: Weak::new(),
+            waits: 0,
+            heard: Instant::now(),
+        });
+        id
+    }
+
     fn free(&self, id: usize, wanted: &str) -> String {
         let taken = |name: &str| {
-            let mut here = self.members.iter().filter(|other| other.door.is_some());
-            here.any(|other| other.guest.id != id && other.guest.name == name)
+            let others = self.members.iter().filter(|other| other.guest.id != id);
+            let mut here = others.filter(|other| other.door.is_some() || other.own());
+            here.any(|other| other.guest.name == name)
         };
         let mut names = (1..).map(|count| match count {
             1 => wanted.to_owned(),
@@ -479,25 +522,7 @@ impl Door {
         let id = match (said["as"].as_str(), again) {
             (Some(mark), _) => self.guest(mark, cx)?,
             (None, Some(id)) => id,
-            (None, None) => {
-                let mut book = self.book.borrow_mut();
-                let id = book.members.len() + 1;
-                let mut marks = std::iter::repeat_with(|| fresh(wanted));
-                let free = |mark: &String| book.members.iter().all(|other| other.mark != *mark);
-                let mark = marks.find(free).unwrap_or_default();
-                book.members.push(Member {
-                    guest: Guest {
-                        id,
-                        name: String::new(),
-                    },
-                    mark,
-                    wanted: String::new(),
-                    door: None,
-                    waits: 0,
-                    heard: Instant::now(),
-                });
-                id
-            }
+            (None, None) => self.book.borrow_mut().invite(wanted),
         };
         self.seat(id, Some(wanted), cx)?;
         let mut book = self.book.borrow_mut();
@@ -539,7 +564,11 @@ impl Door {
         if !away && wanted.is_none() {
             return Ok(());
         }
-        let name = book.free(id, wanted.unwrap_or(&before));
+        let own = book.member(id).is_some_and(|member| member.own());
+        let name = match own {
+            true => before.clone(),
+            false => book.free(id, wanted.unwrap_or(&before)),
+        };
         let member = book.member(id).ok_or(CLOSING)?;
         member.guest.name.clone_from(&name);
         let guest = member.guest.clone();

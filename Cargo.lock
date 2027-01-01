@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "gemma"
-version = "0.0.31"
+version = "0.0.32"
 dependencies = [
  "ash",
  "ashpd 0.14.3",
@@ -2169,6 +2169,18 @@ dependencies = [
  "x11rb 0.14.0",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "gemma-feel"
+version = "0.0.0"
+dependencies = [
+ "image",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "x11rb 0.14.0",
 ]
 
 [[package]]

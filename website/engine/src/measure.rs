@@ -1,6 +1,8 @@
 use std::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
 pub struct Pixels(f32);
 
 pub const fn px(value: f32) -> Pixels {
@@ -101,7 +103,7 @@ impl Div for Pixels {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Point<T> {
     pub x: T,
     pub y: T,
@@ -182,7 +184,7 @@ impl From<lyon_geom::Point<f32>> for Point<Pixels> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Size<T> {
     pub width: T,
     pub height: T,
@@ -198,7 +200,7 @@ impl<T> Size<T> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Bounds<T> {
     pub origin: Point<T>,
     pub size: Size<T>,

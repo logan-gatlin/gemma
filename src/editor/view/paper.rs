@@ -206,17 +206,8 @@ fn blank(pan: Pos, scale: f32, bounds: Bounds<Pixels>, window: &mut Window) {
     }
 }
 
-pub(super) fn paint(
-    pan: Pos,
-    scale: f32,
-    inside: bool,
-    bounds: Bounds<Pixels>,
-    window: &mut Window,
-) {
+pub(super) fn paint(pan: Pos, scale: f32, bounds: Bounds<Pixels>, window: &mut Window) {
     blank(pan, scale, bounds, window);
-    if inside {
-        window.paint_quad(fill(bounds, rgba(SHADOW)));
-    }
     window.paint_layer(|window| rule(pan, scale, bounds, window));
 }
 
@@ -225,14 +216,19 @@ fn painted(paint: impl FnOnce(Bounds<Pixels>, &mut Window) + 'static) -> Div {
     div().absolute().size_full().child(paper.size_full())
 }
 
-pub(super) fn sheet(pan: Pos, scale: f32, inside: bool) -> Div {
-    painted(move |bounds, window| paint(pan, scale, inside, bounds, window))
+pub(super) fn sheet(pan: Pos, scale: f32) -> Div {
+    painted(move |bounds, window| paint(pan, scale, bounds, window))
 }
 
 pub(super) fn scrap() -> Div {
-    div().absolute().size_full().overflow_hidden().child(sheet(
-        pos(GRID * 0.5, GRID * 0.5),
-        0.75,
-        true,
-    ))
+    div()
+        .absolute()
+        .size_full()
+        .overflow_hidden()
+        .child(painted(|bounds, window| {
+            let (pan, scale) = (pos(GRID * 0.5, GRID * 0.5), 0.75);
+            blank(pan, scale, bounds, window);
+            window.paint_quad(fill(bounds, rgba(SHADOW)));
+            window.paint_layer(|window| rule(pan, scale, bounds, window));
+        }))
 }

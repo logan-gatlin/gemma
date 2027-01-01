@@ -3,19 +3,24 @@ use crate::editor::{
     view::{
         bar::Flap,
         ear::{self, EDGE, Ear},
-        look::Face,
+        files::{
+            front::{Board, Print, panel},
+            gallery::{CORNER, Folder},
+        },
         palette::blend,
-        pictures::Picture,
     },
     ways::Stood,
 };
 use gpui::{AnyElement, BoxShadow, FrozenPaint};
+use std::cell::{Cell, RefCell};
 
 pub(in crate::editor) struct Fold {
     at: usize,
-    tile: Option<(PathBuf, Bounds<Pixels>, Face)>,
+    tile: Option<Folder>,
+    newer: RefCell<Option<Print>>,
     dock: Option<Flap>,
     page: Rc<FrozenPaint>,
+    woken: Cell<bool>,
     pub ground: Rc<FrozenPaint>,
 }
 
@@ -26,7 +31,6 @@ struct Turn {
     sheet: Bounds<Pixels>,
     ear: Option<Ear>,
     close: f32,
-    board: f32,
     depth: f32,
     lift: f32,
     stack: Stack,
@@ -36,7 +40,13 @@ fn interval(t: f32, a: f32, b: f32) -> f32 {
     motion::ease((t - a) / (b - a))
 }
 
-fn shadow(bounds: Bounds<Pixels>, blur: f32, drop: f32, alpha: f32, window: &mut Window) {
+pub(in crate::editor::view::files) fn shadow(
+    bounds: Bounds<Pixels>,
+    blur: f32,
+    drop: f32,
+    alpha: f32,
+    window: &mut Window,
+) {
     let ink = gpui::Hsla::from(rgb(INK)).opacity(alpha);
     let shade = BoxShadow::new(px(0.), px(drop), ink).blur_radius(px(blur));
     window.paint_drop_shadows(bounds, px(3.).into(), &[shade]);
@@ -49,20 +59,27 @@ impl Fold {
         Self {
             at,
             tile: None,
+            newer: RefCell::default(),
             dock: None,
             page: Rc::default(),
+            woken: Cell::default(),
             ground: Rc::default(),
         }
     }
 
-    pub fn picture(path: &Path, bounds: Bounds<Pixels>, mut face: Face) -> Self {
-        if let Face::Picture(picture) = &mut face {
-            picture.less.clear();
-        }
+    pub fn folder(folder: Folder) -> Self {
         Self {
-            tile: Some((path.into(), bounds, face)),
+            tile: Some(folder),
             ..Self::stack(0)
         }
+    }
+
+    pub(in crate::editor::view::files) fn renew(&self, print: Print) {
+        self.newer.replace(Some(print));
+    }
+
+    pub(in crate::editor::view::files) fn taken(&self) -> Option<&Path> {
+        self.tile.as_ref().map(|own| own.path.as_path())
     }
 
     pub fn docked(self, dock: Option<Flap>) -> Self {
@@ -82,11 +99,23 @@ impl Fold {
     }
 
     pub fn takes(&self, path: &Path) -> bool {
-        self.tile.as_ref().is_some_and(|(own, ..)| own == path)
+        self.tile.as_ref().is_some_and(|own| own.path == path)
     }
 
     pub fn needs_page(&self, t: f32, ready: bool) -> bool {
-        !self.page.ready() && (t >= OPEN || ready && t >= 0.22)
+        self.woken.get() || !self.page.ready() && (t >= OPEN || ready && t >= 0.22)
+    }
+
+    pub fn wake(&self) {
+        self.woken.set(true);
+    }
+
+    pub fn falls(&self, t: f32) -> bool {
+        t >= OPEN
+    }
+
+    pub fn has_page(&self) -> bool {
+        self.page.ready()
     }
 
     pub fn covers(&self, plan: &Plan, stack: Stack, t: f32, at: Pos) -> bool {
@@ -99,7 +128,10 @@ impl Fold {
         let head = self.head();
         let area = plan.view - size(px(0.), px(head));
         let lift = interval(t, 0., 0.48);
-        let (back, close, scale) = if let Some((_, picture, _)) = &self.tile {
+        let (back, close, scale) = if let Some(Folder {
+            bounds: picture, ..
+        }) = &self.tile
+        {
             let to = (area.width / picture.size.width).max(area.height / picture.size.height);
             let close = interval(t, 0.09, 0.48);
             let scale = 1. + (to - 1.) * close;
@@ -123,7 +155,7 @@ impl Fold {
         };
         let ear = self.dock.as_ref().map(|dock| {
             let own = match &self.tile {
-                Some((_, picture, _)) => gallery::ear(*picture).moved(-picture.origin),
+                Some(Folder { bounds, .. }) => gallery::ear(*bounds).moved(-bounds.origin),
                 None => plan.ear(self.at).moved(pos(0., EDGE - BAR)),
             };
             let docked = dock.ear.moved(pos(0., -BAR));
@@ -137,10 +169,6 @@ impl Fold {
         let angle = interval(t, OPEN, 1.) * limit;
         let depth = angle.sin() / lens;
         let width = back.size.width / (1. - depth);
-        let board = self.tile.as_ref().map_or(0., |(_, picture, _)| {
-            let grown = back.size.width / picture.size.width;
-            gallery::board(picture.size.height.into()) * grown
-        });
         let y = back.top()
             + back.size.height * ((1. - angle.cos() + 0.35 * reach * depth) / (1. - depth));
         let left = back.center().x - width * 0.5;
@@ -151,7 +179,6 @@ impl Fold {
             sheet,
             ear,
             close,
-            board,
             depth,
             lift,
             stack,
@@ -164,6 +191,7 @@ impl Fold {
         stack: Stack,
         t: f32,
         paper: Option<AnyElement>,
+        lines: Option<AnyElement>,
         layers: &mut Vec<AnyElement>,
     ) {
         let view = folders.plan.view;
@@ -184,7 +212,7 @@ impl Fold {
             let head = pos(0., self.head() * scale);
             let page = Stood {
                 child: paper.unwrap_or_else(|| div().absolute().inset_0().into_any_element()),
-                frozen: Some(self.page.clone()),
+                frozen: (!self.woken.get()).then(|| self.page.clone()),
                 scale,
                 by: clip.origin - head,
                 clip: Some(if t >= OPEN { clip } else { Bounds::default() }),
@@ -192,6 +220,7 @@ impl Fold {
             };
             layers.push(page.into_any_element());
         }
+        layers.extend(lines.filter(|_| t >= OPEN));
         let fold = self.clone();
         let paint = move |_, (), window: &mut Window, cx: &mut App| {
             fold.front(turn, window, cx);
@@ -227,7 +256,7 @@ impl Fold {
         };
         let Tint { face, rim } = dock.tint;
         let (colors, corner) = match self.tile {
-            Some(_) => ([face, rim], 3. * (1. - close)),
+            Some(_) => ([face, rim], CORNER * (1. - close)),
             None => (
                 [self.face(close), blend(SLEEVES[self.at].rim, rim, close)],
                 0.,
@@ -286,21 +315,26 @@ impl Fold {
                 shadow(front, 3. + depth * 44., -depth * 8., 0.28, window);
             });
         }
-        let shade = depth * depth * 1.6;
-        let printed = self.tile.as_ref().map(|(_, _, face)| face);
-        let printed = printed.filter(|face| !matches!(face, Face::Blank | Face::Coming));
-        let print = turn.inside();
-        if let Some(face) = printed.filter(|_| depth == 0.) {
-            return face.paint(print.front, window, cx);
-        }
         let plain = match (&self.tile, &self.dock) {
-            (Some(_), Some(dock)) => dock.tint.face,
-            _ => self.face(close),
+            (Some(folder), _) => folder.tint,
+            (None, Some(dock)) => dock.tint,
+            _ => SLEEVES[self.at],
         };
-        let tone = |amount| match printed {
-            None => gpui::Hsla::from(rgb(blend(plain, INK, amount))),
-            Some(_) => gpui::Hsla::from(rgb(INK)).opacity(amount),
+        let board = |folder: &Folder| Board {
+            bounds: front,
+            depth,
+            size: folder.front.size,
         };
+        if let Some(folder) = self.tile.as_ref().filter(|_| depth == 0.) {
+            panel(front, CORNER * (1. - close), plain, window);
+            let newer = self.newer.borrow();
+            let print = newer.as_ref().unwrap_or(&folder.print);
+            return folder
+                .front
+                .paint(&board(folder), print, plain, true, window, cx);
+        }
+        let shade = depth * depth * 1.6;
+        let tone = |amount| gpui::Hsla::from(rgb(INK)).opacity(amount);
         let color = gpui::linear_gradient(
             180.,
             gpui::linear_color_stop(tone(shade * 0.69), 0.),
@@ -313,64 +347,17 @@ impl Fold {
         edge.line_to(back.bottom_left());
         edge.close();
         if let Ok(path) = edge.build() {
-            if let Some(face) = printed {
-                window.paint_path(path.clone(), rgb(plain));
-                match face {
-                    Face::Picture(image) => print.print(image, window),
-                    _ => face.paint(print.front, window, cx),
-                }
+            window.paint_path(path.clone(), rgb(plain.face));
+            if let Some(folder) = &self.tile {
+                let newer = self.newer.borrow();
+                let print = newer.as_ref().unwrap_or(&folder.print);
+                folder
+                    .front
+                    .paint(&board(folder), print, plain, true, window, cx);
             }
             window.paint_path(path, color);
             let rim = Bounds::new(front.origin, size(front.size.width, px(1.5)));
             window.paint_quad(fill(rim, gpui::Hsla::from(rgb(MILK)).opacity(depth)));
-        }
-    }
-}
-
-impl Turn {
-    fn inside(self) -> Self {
-        let inset = |bounds: Bounds<Pixels>| {
-            let by = self.board.min(f32::from(bounds.size.height) / 2.);
-            bounds.inset(px(by))
-        };
-        Self {
-            back: inset(self.back),
-            front: inset(self.front),
-            ..self
-        }
-    }
-
-    fn print(&self, image: &Picture, window: &mut Window) {
-        let [w, h] = [self.front.size.width, self.front.size.height].map(f32::from);
-        let [iw, ih] = [image.extent.0, image.extent.1].map(|v| v as f32);
-        let ratio =
-            (f32::from(self.back.size.width) / iw).max(f32::from(self.back.size.height) / ih);
-        let (cw, ch) = (
-            iw * ratio / f32::from(self.back.size.width),
-            ih * ratio / f32::from(self.back.size.height),
-        );
-        let step = 2. / window.scale_factor();
-        let visible = f32::from(window.viewport_size().height - self.front.top());
-        let count = (h.min(visible) / step).ceil() as usize;
-        let image = image.near(w * window.scale_factor());
-        let d = self.depth;
-        for i in 0..count {
-            let a = i as f32 * step;
-            let b = (a + step).min(h);
-            let y = 0.5 * (a + b);
-            let v = y / h;
-            let scale = 1. - d * v;
-            let u = v * (1. - d) / scale;
-            let high = h * scale * scale / (1. - d);
-            let wide = w * scale;
-            let x = self.back.center().x;
-            let top = self.front.top() + px(a);
-            let bounds = Bounds::new(point(x - px(wide * 0.5), top), size(px(wide), px(b - a)));
-            let center = point(x, self.front.top() + px(y + (0.5 - u) * high));
-            let tile = Bounds::centered_at(center, size(px(wide * cw), px(high * ch)));
-            window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                let _ = window.paint_image(tile, tile, Default::default(), image.clone(), 0, false);
-            });
         }
     }
 }

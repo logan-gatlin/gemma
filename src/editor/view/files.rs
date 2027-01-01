@@ -2,10 +2,11 @@ mod browser;
 mod cover;
 mod field;
 mod flow;
+mod front;
 mod gallery;
 mod names;
-mod poster;
 mod seam;
+mod shelf;
 mod takes;
 
 use super::palette::{CREASE, INK, YELLOW};
@@ -29,7 +30,7 @@ pub(in crate::editor) use gallery::{Gallery, Scene, Sought};
 use gallery::{GalleryEvent, Stage};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
-pub(in crate::editor) use poster::margin;
+pub(in crate::editor) use shelf::margin;
 use std::path::{Path, PathBuf};
 pub(in crate::editor) use takes::{Laid, SAVE};
 

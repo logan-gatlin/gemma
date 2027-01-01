@@ -22,13 +22,13 @@
     "coasting": { "inputs": { "sound": "tape.sound" }, "after": 1.6 },
     "held": { "inputs": { "sound": "tape.sound" }, "after": 2.2 }
   },
-  "notes": {
+  "midi-notes": {
     "learning": {},
     "keyboard": { "values": { "keyboard": "Notes on Blue Keys" } },
     "two": { "values": { "count": 2 } },
     "many": { "values": { "count": 32 } }
   },
-  "notes-out": {
+  "midi-notes-out": {
     "quiet": { "values": { "device": "midi:Loft Synth" } },
     "chord": {
       "inputs": { "pitch": "list.value", "pressed": "pressed.on" },

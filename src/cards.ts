@@ -31,7 +31,7 @@ interface Offered {
 }
 interface Motion {
   readonly density?: number; readonly pixels?: number;
-  deadline?: number;
+  deadline?: number; orders?: number;
   painting?: boolean; area?: number; readonly touch?: number;
   readonly now: number; readonly still: boolean; moving: boolean; tracks?: unknown; views?: unknown[]; lines?: Motion; until?: number; late?: boolean;
 }
@@ -213,7 +213,7 @@ export default (api: Surroundings) => {
     }
     watch(id: string) { super.add(id); }
   }
-  let audience: readonly string[] = [], following: Following | undefined;
+  let audience: readonly string[] = [], sight = new Set<string>(), following: Following | undefined;
 
   function drawPictures(visible: readonly string[], whole: boolean | undefined) {
     const { samples, previews = samples, observed = previews } = graph.live.state;
@@ -243,6 +243,7 @@ export default (api: Surroundings) => {
     const { state, plan } = graph.live, source = state.observed ?? state.previews, samples = source ?? state.samples;
     for (const key of released) offered.delete(key);
     if (visible) audience = visible;
+    if (visible && !layout) sight = new Set(visible);
     if (!layout && (visible || viewport?.held && viewport.held !== view.held)) hideOutside(new Set(audience), view.held);
     if (fresh) lastFlow = null;
     api.readWarnings();
@@ -270,7 +271,7 @@ export default (api: Surroundings) => {
       now = skipped.size ? audience.filter(id => !skipped.has(id)) : audience;
       drawPictures(now, whole);
     }
-    const delivered: string[] | undefined = following && [];
+    const sent: string[] = [], delivered = following && sent;
     let flow = !following && !layout;
     for (const step of steps) {
       const { id } = step, sample = samples.get(id), value = sample?.value;
@@ -297,7 +298,7 @@ export default (api: Surroundings) => {
     const flowing: string[] = [];
     if (flow) for (const [id, ports] of active) for (const port of ports) flowing.push(id, port);
     const prior = lastFlow, steady = !flow || prior?.length === flowing.length && flowing.every((name, i) => name === prior[i]);
-    const painted = drawLive(now.filter(id => !api.groups.away(plan.get(id)?.entry.owner ?? "")), view, !!fresh, !!whole, !!layout, delivered);
+    const painted = drawLive(now.filter(id => !api.groups.away(plan.get(id)?.entry.owner ?? "")), view, !!fresh, !!whole, !!layout, sent);
     if (!view.rate) for (const id of queue.keys()) pending.watch(id);
     const failuresOf = (id: string) => {
       const step = shown.displays.get(id)?.step;
@@ -315,7 +316,7 @@ export default (api: Surroundings) => {
     if (!steady) lastFlow = flowing;
     following = !whole && !layout && !checks && state.changed === pending ? { near, active, faults, blaming, pending, source } : undefined;
     if (!following) state.changed = undefined;
-    const report = JSON.stringify({ selected: delivered, errors,
+    const report = JSON.stringify({ selected: delivered, more: delivered ? [] : sent.filter(id => !near.has(id)), errors,
       sample: inspect ? carried(inspect, samples) : undefined,
       channels: Object.fromEntries(channels.map(name => {
         const value = api.radio.sample(name);
@@ -330,6 +331,7 @@ export default (api: Surroundings) => {
   const progress = () => ({
     touch: viewport?.touch ?? 0,
     behind: Object.fromEntries([...new Set([...queue.keys(), ...jobs.keys()])].map(id => [id, shown.displays.get(id)?.touch ?? 0])),
+    left: [...hurried.keys()],
   });
 
   function landed(released: readonly number[]) {
@@ -340,11 +342,12 @@ export default (api: Surroundings) => {
       queue.delete(id);
       drawOne(id);
     });
+    catchUp();
     const selected: string[] = [], painted = paintSnapshot(viewport ?? { motion: false }, false, false, selected);
     completed.clear();
     startNext(ids);
     for (const id of selected) following?.pending.watch(id);
-    const json = JSON.stringify({ selected, errors: {}, channels: {}, late: queue.size > 0, ...progress() }).slice(0, -1) + ',"cards":' + (typeof painted === "string" ? painted : painted.json) + "}";
+    const json = JSON.stringify({ selected, more: [], errors: {}, channels: {}, late: queue.size > 0, ...progress() }).slice(0, -1) + ',"cards":' + (typeof painted === "string" ? painted : painted.json) + "}";
     return typeof painted === "string" ? json : { json, blocks: painted.blocks };
   }
 
@@ -382,7 +385,7 @@ export default (api: Surroundings) => {
     const { plan } = graph.live, stays = (id: string) => next.has(id) && next.get(id)?.kind === plan.get(id)?.kind;
     for (const [key, { step }] of offered) if (!stays(step.id)) offered.delete(key);
     for (const held of [grabbed, pulls]) for (const [key, { id }] of held) if (!stays(id)) held.delete(key);
-    for (const id of pictures.rows.keys()) if (!stays(id)) pictures.leave(id);
+    for (const known of [pictures.rows, shown.displays]) for (const id of known.keys()) if (!stays(id)) pictures.leave(id);
     pictures.sweep();
     for (const id of pressed.keys()) if (!stays(id)) pressed.delete(id);
     for (const [id, { used }] of shown.displays) {
@@ -578,7 +581,7 @@ export default (api: Surroundings) => {
     return updates;
   }
 
-  const AIMS = 200;
+  const TRIES = 4000;
   function rehearsed<T>(step: Step, run: () => T): T {
     const node = step.def.local?.node, held = node && { ...node };
     try {
@@ -592,8 +595,8 @@ export default (api: Surroundings) => {
   }
 
   function aim(step: Step, key: string, { to, handles, zoom, beyond }: Aim, screen: Screen | null) {
-    const { kind } = step.slots[key] ?? fail("action", "unknown setting " + key), held = savedValue(step, key), began = clocks.wall(), late = () => clocks.wall() - began > (gains ? AIMS : 5 * AIMS);
-    let goal: unknown, gains = false;
+    const { kind } = step.slots[key] ?? fail("action", "unknown setting " + key), held = savedValue(step, key), late = () => tries > (gains ? TRIES : 5 * TRIES);
+    let goal: unknown, gains = false, tries = 0;
     try {
       goal = to === null && (kind.optional || startsEmpty(step, key)) ? null : api.checkedValue(kind.optional ?? kind, to, key, "input");
       if (goal !== null && gap(limited(kind, goal), goal)) return { refused: "That value is outside the control's limits." };
@@ -619,6 +622,7 @@ export default (api: Surroundings) => {
       const others = typeof held !== "number" ? [] : toolkit.controlsOf(sets).filter(own => own !== key && Object.hasOwn(step.slots, own) && !step.wired.has(own) && typeof savedValue(step, own) === "number");
       const measured = (value: unknown) => gap(value, goal) && gap(tinted(value), wish);
       const attempt = ({ press, way, fine }: Drag) => {
+        tries++;
         const slow = fine.some(Boolean), by = slow ? 0.1 : 1, [dx, dy] = way.map((way, side) => way + by * fine[side]), [x, y] = press.map((from, side) => from + way[side] + fine[side]);
         const slid = () => {
           const share = (x: number) => Math.min(1, Math.max(0, x / size[0]));
@@ -765,10 +769,10 @@ export default (api: Surroundings) => {
   }
 
   type DrawingJob = ReturnType<typeof startDrawing>;
-  type Complete = DrawingJob & { result: Described };
+  type Complete = DrawingJob & { result: Described; old: boolean };
   const queue = new Map<string, number>(), costs = new Map<string, number>();
-  const jobs = new Map<string, DrawingJob>(), completed = new Map<string, Complete>();
-  let viewport: Viewport | undefined, full = false;
+  const jobs = new Map<string, DrawingJob>(), completed = new Map<string, Complete>(), hurried = new Map<string, number>(), PIECE = 8;
+  let viewport: Viewport | undefined, full = false, round = 0, last = { start: 0, room: 0 };
 
   const densityOf = (view: Viewport, id: string) => (view.density ?? 2) * (view.faces?.[id]?.scale ?? 1);
 
@@ -787,7 +791,7 @@ export default (api: Surroundings) => {
     const { windows } = view, { pulled, opened, asked } = wantedOf(view, id), step = { ...live };
     const frame: Motion = { density: densityOf(view, id), pixels: view.pixels, touch: view.touch, now: clocks.wall(), moving: false, still: !view.motion, tracks: old?.tracks, views: old?.views && [...old.views], lines: old?.lines };
     const draw = () => drawing(step, cache, clock, frame, windows, pulled, opened, asked, (view.peer || 2 ** 40) + ++serial, old?.looks);
-    return { live, step, root, revision: live.def.local?.revision, cache, clock, frame, windows, pulled, opened, asked, draw, iterator: draw(), running: false };
+    return { live, step, root, revision: live.def.local?.revision, cache, clock, frame, windows, pulled, opened, asked, draw, iterator: draw(), running: false, round, since: pictures.begin(id) };
   }
 
   function changed(job: DrawingJob) {
@@ -796,12 +800,14 @@ export default (api: Surroundings) => {
       job.revision !== job.live.def.local?.revision;
   }
 
+  const isNew = (id: string, job: Complete) => job.round >= (hurried.get(id) ?? 0) || !job.old && !changed(job);
+
   const keeps = ({ pulled, live }: DrawingJob, { id, def, structure }: Step) =>
     pulled === (viewport!.held === id) && live.def.local === def.local && live.structure === structure;
 
   function drawOne(id: string, deadline?: number) {
     const live = graph.live.plan.get(id);
-    if (!live || !viewport) return;
+    if (!live || !viewport) return void hurried.delete(id);
     let job = jobs.get(id);
     if (!job || job.running || job.frame.density !== densityOf(viewport, id) || !sameValue(wantedOf(viewport, id), { pulled: job.pulled, opened: job.opened, asked: job.asked }) || !(job.frame.painting && keeps(job, live)) && (job.live !== live || !viewport.rate && changed(job))) {
       if (job?.live === live) live.displayTimeout = job.step.displayTimeout;
@@ -811,10 +817,10 @@ export default (api: Surroundings) => {
     pictures.asked.clear();
     pictures.largest();
     job.running = true;
-    pictures.slice(deadline);
+    pictures.slice(deadline, job.frame);
     const at = clocks.wall(), next = job.iterator.next();
     probe.ran("display", id, clocks.wall() - at);
-    pictures.slice(null);
+    pictures.slice();
     job.frame.area = Math.max(job.frame.area ?? 0, pictures.largest());
     job.running = false;
     if (!next.done) {
@@ -836,13 +842,14 @@ export default (api: Surroundings) => {
     }
     jobs.delete(id);
     live.layout = job.live !== live || pictures.failures.has(job.step) ? undefined : job.step.layout;
-    completed.set(id, { ...job, live, result: next.value });
+    completed.set(id, { ...job, live, result: next.value, old: job.live !== live });
+    pictures.finish(id, job.since);
     if (job.live !== live || changed(job)) queue.set(id, clocks.wall());
   }
 
+  const areaOf = (id: string) => shown.displays.get(id)?.area ?? 0;
   function drawAll(ids: readonly string[]) {
-    const area = (id: string) => shown.displays.get(id)?.area ?? 0;
-    const sorted = ids.toSorted((a, b) => area(b) - area(a));
+    const sorted = ids.toSorted((a, b) => areaOf(b) - areaOf(a));
     each(sorted.splice(0, 1), id => drawOne(id));
     if (jobs.size) pictures.send();
     each(sorted, id => drawOne(id));
@@ -855,17 +862,37 @@ export default (api: Surroundings) => {
     for (const id of next) completed.delete(id);
   }
 
-  function spare(start: number, target: number) {
-    if (!viewport?.rate || !queue.size) return;
-    const { state, hz } = graph.live;
-    const next = start + Math.min(1000 / hz, (clocks.position(state.clock, 1) - target) * 1000) / viewport.rate;
-    const end = next - .5;
+  const hurries = (id: string) => hurried.has(id) && !jobs.get(id)?.frame.painting;
+
+  function drawFirst(ids: readonly string[], held?: string) {
+    const rank = (id: string) => id === held ? 2 : sight.has(id) ? 1 : 0;
+    const time = clocks.wall(), end = time + PIECE;
     let started = false;
-    for (const [id, asked] of [...queue]) {
-      const began = clocks.wall(), left = end - began;
+    each(ids.toSorted((a, b) => rank(b) - rank(a) || areaOf(b) - areaOf(a)), id => {
+      if (id !== held && clocks.wall() + (costs.get(id) ?? 0) >= end && started) {
+        if (!queue.has(id)) queue.set(id, time);
+        return;
+      }
+      started = true;
+      queue.delete(id);
+      drawOne(id, id === held ? undefined : end);
+    });
+    pictures.flush();
+  }
+
+  function spare(start?: number, target = 0) {
+    const { state, hz } = graph.live, ticked = start !== undefined;
+    if (ticked) last = { start, room: Math.min(1000 / hz, (clocks.position(state.clock, 1) - target) * 1000) };
+    if (!viewport?.rate) return;
+    const due = last.start + last.room / viewport.rate - .5, waiting = [...queue], ahead = waiting.filter(([id]) => hurries(id));
+    if (!ticked && !ahead.length) return;
+    const late = ticked ? Math.max(due, clocks.wall() + PIECE) : due;
+    let started = false;
+    for (const [id, asked] of [...ahead, ...waiting.filter(([id]) => !hurries(id))]) {
+      const hurry = hurries(id), end = hurry ? late : due, began = clocks.wall(), left = end - began;
       if (left < .25) break;
       const estimate = jobs.has(id) ? .25 : (costs.get(id) ?? .5);
-      if (estimate > left && (started || began - asked < Math.max(150, estimate * 25))) continue;
+      if (estimate > left && (started || !hurry && began - asked < Math.max(150, estimate * 25))) continue;
       started = true;
       queue.delete(id);
       each([id], () => drawOne(id, end));
@@ -873,9 +900,20 @@ export default (api: Surroundings) => {
       costs.set(id, elapsed);
     }
     if (started) pictures.flush();
+    if (!ticked && completed.size) pictures.tell();
   }
 
-  function drawLive(now: readonly string[], view: Viewport, fresh: boolean, whole: boolean, layout: boolean, delivered?: string[]) {
+  function catchUp() {
+    const { plan } = graph.live;
+    for (const [id, job] of completed) if (job.live !== plan.get(id)) completed.delete(id);
+    for (const id of hurried.keys()) {
+      const live = plan.get(id);
+      if (!live || api.groups.away(live.entry.owner)) hurried.delete(id);
+      else if (!queue.has(id) && !jobs.has(id) && !completed.has(id)) queue.set(id, clocks.wall());
+    }
+  }
+
+  function drawLive(now: readonly string[], view: Viewport, fresh: boolean, whole: boolean, layout: boolean, delivered: string[]) {
     pictures.heard();
     fresh ||= !viewport || full !== whole || view.peer !== viewport.peer;
     if (fresh) {
@@ -895,20 +933,24 @@ export default (api: Surroundings) => {
         old.pulled !== (view.held === id) || old.opened !== (view.popup?.node === id ? view.popup.key : null) ||
         !sameValue(old.asked, view.faces?.[id]) || !sameValue(view.windows, old.windows);
     });
+    if (layout) {
+      round++;
+      for (const id of now) hurried.set(id, round);
+    }
     if (view.rate) {
       if (!layout) {
-        const visible = new Set(audience);
-        for (const entries of [queue, jobs, completed]) for (const id of entries.keys()) if (!visible.has(id)) entries.delete(id);
-      }
-      const time = clocks.wall();
-      for (const id of now) if (!queue.has(id)) queue.set(id, time);
+        for (const entries of [queue, jobs, completed]) for (const id of entries.keys()) if (!sight.has(id) && !hurried.has(id)) entries.delete(id);
+        const time = clocks.wall();
+        for (const id of now) if (!queue.has(id)) queue.set(id, time);
+      } else drawFirst(now, view.held);
     } else {
+      if (hurried.size) now = [...new Set([...now, ...hurried.keys()])];
       for (const id of jobs.keys()) if (!now.includes(id)) jobs.delete(id);
       completed.clear();
       queue.clear();
       drawAll(now);
     }
-    for (const [id, job] of completed) if (job.live !== graph.live.plan.get(id)) completed.delete(id);
+    catchUp();
     const result = paintSnapshot(view, fresh, whole, delivered);
     completed.clear();
     if (!view.rate) startNext(now);
@@ -921,6 +963,10 @@ export default (api: Surroundings) => {
       shown.dropped = [];
     }
     const visible = [...completed.keys()];
+    for (const [id, job] of completed) {
+      if (isNew(id, job)) hurried.delete(id);
+      else if (!jobs.has(id)) queue.set(id, clocks.wall());
+    }
     const staged = new Map<unknown, { readonly number: number; readonly used: readonly number[] }>(), painted: (readonly [id: string, face: Shown])[] = [];
     const again: string[] = [];
     let animate = false, transitioning = false, settling = false, waits = false;

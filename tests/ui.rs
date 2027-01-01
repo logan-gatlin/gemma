@@ -1702,8 +1702,8 @@ async fn changed_scrolls_both_edges_even_when_no_frame_saw_the_pulse() {
 }
 
 #[tokio::test]
-async fn rising_edge_scrolls_both_edges_even_when_no_frame_saw_the_pulse() {
-    scrolls_both_edges("rising-edge", "trigger", 0.041).await;
+async fn turns_on_scrolls_both_edges_even_when_no_frame_saw_the_pulse() {
+    scrolls_both_edges("turns-on", "trigger", 0.041).await;
 }
 
 async fn scrolls_both_edges(detector: &str, input: &str, step: f64) {
@@ -1745,7 +1745,7 @@ async fn scrolls_both_edges(detector: &str, input: &str, step: f64) {
         }
         let [start, end] = [1000, 1750].map(|at| 198. - (ms - at) as f64 * step);
         assert_eq!(edges, [vec![start], vec![start, end]]);
-        let marked = detector == "rising-edge";
+        let marked = detector == "turns-on";
         assert_eq!(arrows, if marked { vec![start] } else { vec![] });
     }
 }

@@ -401,7 +401,7 @@ impl Sketch {
         };
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             let pan = corner - self.frame.origin * scale - bounds.origin;
-            paper::paint(pan, scale, false, bounds, window);
+            paper::paint(pan, scale, bounds, window);
             for (card, at) in &self.cards {
                 card.paint(corner + *at * scale, pose, window, cx);
             }

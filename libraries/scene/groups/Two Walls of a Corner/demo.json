@@ -166,7 +166,7 @@
           "values": { "rotation": [0, -90, 0] }
         },
         "left-window": {
-          "kind": "window",
+          "kind": "window-camera",
           "inputs": {
             "screen": "left-screen.transform",
             "eye": "in.Eye",
@@ -175,7 +175,7 @@
           "values": { "eye": [-800, 0, 800] }
         },
         "right-window": {
-          "kind": "window",
+          "kind": "window-camera",
           "inputs": {
             "screen": "right-screen.transform",
             "eye": "in.Eye",

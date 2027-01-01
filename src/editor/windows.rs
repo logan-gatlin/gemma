@@ -337,14 +337,28 @@ impl Windows {
         state.told();
     }
 
-    pub fn close(&self) {
+    pub fn close(&self) -> BTreeMap<String, String> {
         let mut state = self.state();
         let State { open, lit, .. } = &mut *state;
-        if open
-            .extract_if(.., |node, _| !lit.contains_key(node))
-            .count()
-            > 0
-        {
+        let closed = open.extract_if(.., |node, _| !lit.contains_key(node));
+        let closed: BTreeMap<_, _> = closed.map(|(node, own)| (node, own.monitor)).collect();
+        if !closed.is_empty() {
+            state.send();
+        }
+        closed
+    }
+
+    pub fn open_again(&self, closed: BTreeMap<String, String>) {
+        let mut state = self.state();
+        let State { open, monitors, .. } = &mut *state;
+        let before = open.len();
+        for (node, monitor) in closed {
+            let there = monitors.iter().any(|own| own.id == monitor && !own.gone);
+            if there && open.values().all(|own| own.monitor != monitor) {
+                open.entry(node).or_insert_with(|| Open::on(monitor));
+            }
+        }
+        if open.len() != before {
             state.send();
         }
     }
@@ -664,6 +678,10 @@ fn a_node_has_one_window_and_a_monitor_one_node() {
     assert_eq!(windows.shown()["monitors"].as_array().unwrap().len(), 1);
 
     windows.press("a", "left");
+    let closed = windows.close();
+    assert_eq!(open(), json!({}));
+    windows.open_again(closed);
+    assert_eq!(open(), json!({"a": "left"}));
     windows.tend(&BTreeMap::from([("b", "")]));
     windows.tend(&BTreeMap::from([("a", ""), ("b", "")]));
     assert_eq!(open(), json!({}));

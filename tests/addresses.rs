@@ -634,9 +634,9 @@ fn serial_keeps_whole_lines_and_the_unfinished_tail() {
 }
 
 #[test]
-fn notes_keeps_a_tap_between_two_pictures() {
+fn midi_notes_keeps_a_tap_between_two_pictures() {
     check_bursts(
-        "notes",
+        "midi-notes",
         json!({"keyboard":"Notes on Desk","count":1}),
         "midi:Desk",
         vec![

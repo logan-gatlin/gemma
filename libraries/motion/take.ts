@@ -36,7 +36,7 @@ function packed(part: unknown) {
 function parted(value: unknown) {
   const numbers: number[] = [];
   const frame = JSON.stringify(value, function (key, part) {
-    if (discrete(this[key])) throw "Tape cannot record maps, sets, dates or typed arrays";
+    if (discrete(this[key])) throw "Value Recorder cannot record maps, sets, dates or typed arrays";
     return Number.isFinite(part) ? numbers.push(short(part)) && 0 : packed(part);
   });
   return { frame, numbers };
@@ -98,11 +98,11 @@ function read(file: string, path: string): Take {
   try {
     take = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
-    throw error instanceof SyntaxError ? `This is no take of a Tape: ${path}` : fileFault(error, path);
+    throw error instanceof SyntaxError ? `This is no recording from Value Recorder: ${path}` : fileFault(error, path);
   }
   const { seconds, steps } = take ?? {};
   if (!(seconds > 0) || !Array.isArray(steps) || steps[0]?.[1]?.value === undefined || steps[0][0] !== 0 ||
-    steps.some((pair, i) => !Array.isArray(pair) || !Number.isFinite(pair[0]) || pair[0] > seconds || i && pair[0] <= steps[i - 1][0])) throw `This is no take of a Tape: ${path}`;
+    steps.some((pair, i) => !Array.isArray(pair) || !Number.isFinite(pair[0]) || pair[0] > seconds || i && pair[0] <= steps[i - 1][0])) throw `This is no recording from Value Recorder: ${path}`;
   const frames = framesOf(steps), at = (i: number) => whole(frames[i].frame, frames[i].numbers);
   const switches = [...new Set(frames.map(({ frame }) => frame))].some(frame => JSON.stringify(frame).includes("true"));
   return { seconds, times: steps.map(([time]) => time), count: frames.length, at, strip: drawn(blank, frames.values().map((_, i) => at(i))), switches };

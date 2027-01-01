@@ -12,11 +12,11 @@
       "nodes": {
         "server": { "kind": "web-server", "at": [0, 0], "values": { "page": "files/pad.html" } },
         "qr": { "kind": "@gemma/graphics#qr-code", "at": [540, 440], "inputs": { "text": "server.link" } },
-        "pick": {
-          "kind": "@gemma/data#pick", "at": [530, 0], "inputs": { "data": "server.visitors" },
+        "get-from-record": {
+          "kind": "@gemma/data#get-from-record", "at": [530, 0], "inputs": { "data": "server.visitors" },
           "values": { "picks": [{ "port": "value", "path": [true, "value"], "type": "any", "lists": 0 }] }
         },
-        "held": { "kind": "@gemma/basics#filter", "at": [1000, 180], "inputs": { "list": "pick.value0" } }
+        "held": { "kind": "@gemma/basics#filter", "at": [1000, 180], "inputs": { "list": "get-from-record.value0" } }
       },
       "at": [0, 0]
     }

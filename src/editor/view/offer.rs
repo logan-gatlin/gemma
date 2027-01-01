@@ -1,6 +1,6 @@
 use super::{
     super::Tabs,
-    palette::{CREAM, GREEN, INK, ORANGE, YELLOW},
+    palette::{CREAM, FADED, GREEN, INK, ORANGE, YELLOW},
     strip::word,
     *,
 };
@@ -15,7 +15,8 @@ const ALONE: &str = if cfg!(target_os = "linux") {
 } else {
     "This copy does not update itself. gemma.logan.md has the newest one."
 };
-const WARNING: &str = "Projects from before may not open in it.";
+const AFTER: &str =
+    "What is open now comes back, but a new version cannot always read older projects.";
 
 pub(in crate::editor) struct Restart;
 
@@ -28,14 +29,23 @@ enum Page {
     Note(usize),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Whole,
+    Number,
+    Dot,
+}
+
 pub(in crate::editor) struct Offer {
     orders: Option<Sender<bool>>,
     news: Option<News>,
     ready: Option<Version>,
+    next: Option<Version>,
     notes: Vec<Note>,
     open: Option<(Page, Pos)>,
     alone: bool,
-    home: bool,
+    form: Form,
+    seat: Gap,
 }
 
 impl Offer {
@@ -56,10 +66,12 @@ impl Offer {
             orders,
             news: None,
             ready: None,
+            next: None,
             notes: vec![],
             open: None,
             alone: false,
-            home: false,
+            form: Form::Whole,
+            seat: Gap::default(),
         }
     }
 
@@ -74,8 +86,51 @@ impl Offer {
         .detach();
     }
 
-    pub fn stand(&mut self, alone: bool, home: bool) {
-        (self.alone, self.home) = (alone, home);
+    fn stand(&mut self, alone: bool, room: f32, window: &Window) {
+        self.alone = alone;
+        let forms = [Form::Whole, Form::Number];
+        let fits = |form: &Form| self.reach(*form, window) <= room;
+        self.form = forms.into_iter().find(fits).unwrap_or(Form::Dot);
+        if !self.updates() {
+            self.seat.take();
+        }
+    }
+
+    pub fn wide(&self) -> f32 {
+        self.seat.get().size.width.into()
+    }
+
+    fn reach(&self, form: Form, window: &Window) -> f32 {
+        let (color, text) = self.sign_for(form).unwrap_or_default();
+        let mut font = gpui::font(fonts::TITLE);
+        font.weight = FontWeight::MEDIUM;
+        let run = gpui::TextRun {
+            len: text.len(),
+            font,
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let system = window.text_system();
+        let line = system.layout_line(text, px(bar::TEXT), &[run], None);
+        f32::from(line.width) + color.map_or(18., |_| 35.) + SPACE
+    }
+
+    fn sign_for(&self, form: Form) -> Option<(Option<u32>, String)> {
+        let version = self.ready.as_ref().or(self.next.as_ref())?;
+        let ready = self.ready.is_some();
+        let loading = matches!(self.news, Some(News::Loading(..)));
+        let waits = matches!(self.news, Some(News::Later(_)));
+        let color = if ready { GREEN } else { FADED };
+        Some(match form {
+            Form::Whole if ready => (Some(color), format!("Restart for {version}")),
+            Form::Whole if loading => (None, format!("{version} is loading")),
+            Form::Whole if waits => (None, format!("{version} is installed")),
+            Form::Whole => (None, format!("{version} is out")),
+            Form::Number => (ready.then_some(color), version.to_string()),
+            Form::Dot => (Some(color), String::new()),
+        })
     }
 
     pub fn newer(&self) -> bool {
@@ -83,7 +138,7 @@ impl Offer {
     }
 
     fn updates(&self) -> bool {
-        self.ready.is_some() && self.home && !self.alone
+        self.ready.is_some() || self.next.is_some()
     }
 
     pub fn says(&self) -> bool {
@@ -106,17 +161,21 @@ impl Offer {
 
     fn hear(&mut self, news: News, cx: &mut Context<Self>) {
         let known = matches!(self.news, Some(News::Ready(_) | News::Later(_)));
-        if known && news == News::Looking {
+        let goes_on = matches!(news, News::Looking | News::There(_) | News::Loading(..));
+        if known && goes_on {
             return;
         }
-        let before = self.ready.clone();
+        let before = self.sign_for(Form::Whole);
         match &news {
-            News::Ready(next) => self.ready = Some(next.clone()),
-            News::Looking | News::Loading(..) => {}
-            News::Newest | News::Later(_) | News::Trouble(_) => self.ready = None,
+            News::Looking => {}
+            News::There(next) | News::Loading(next, _) => self.next = Some(next.clone()),
+            News::Ready(next) => (self.ready, self.next) = (Some(next.clone()), None),
+            News::Later(next) => (self.ready, self.next) = (None, Some(next.clone())),
+            News::Newest => (self.ready, self.next) = (None, None),
+            News::Trouble(_) => self.ready = None,
         }
         self.news = Some(news);
-        if self.open.is_some() || before != self.ready {
+        if self.open.is_some() || before != self.sign_for(Form::Whole) {
             cx.notify();
         }
     }
@@ -134,18 +193,21 @@ impl Offer {
 
     fn sign(
         &self,
-        color: u32,
+        color: Option<u32>,
         text: String,
         open: bool,
         cx: &Context<Self>,
         press: impl Fn(&mut Self, Pos, &mut Context<Self>) + 'static,
     ) -> Div {
-        word(Some(color), text)
+        word(color, text)
             .cursor_pointer()
             .font_weight(FontWeight::MEDIUM)
-            .when(self.alone, |s| s.bg(rgb(CREAM)).text_color(rgb(INK)))
+            .when(self.alone, |s| s.bg(rgb(CREAM)))
+            .text_color(rgb(if color.is_some() { INK } else { FADED }))
             .when(open, |s| s.bg(rgb(INK)).text_color(rgb(CREAM)))
-            .when(!open, |s| s.hover(|s| s.bg(rgb(bar::PATCH))))
+            .when(!open, |s| {
+                s.hover(|s| s.bg(rgb(bar::PATCH)).text_color(rgb(INK)))
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -156,37 +218,38 @@ impl Offer {
             )
     }
 
-    fn signs(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn signs(&self, cx: &Context<Self>) -> Div {
         let current = self.open.map(|(page, _)| page);
         let notes = self.notes.iter().enumerate().map(|(at, note)| {
             let page = Page::Note(at);
             let open = current == Some(page);
-            self.sign(ORANGE, note.word.clone(), open, cx, move |this, at, _| {
-                this.open = (!open).then_some((page, at));
-            })
-        });
-        let ready = self.updates().then(|| {
-            let open = current == Some(Page::Version);
             self.sign(
-                GREEN,
-                "New version".into(),
+                Some(ORANGE),
+                note.word.clone(),
                 open,
                 cx,
-                move |this, at, cx| {
-                    if open {
-                        this.open = None;
-                    } else {
-                        this.show_version(at, cx);
-                    }
+                move |this, at, _| {
+                    this.open = (!open).then_some((page, at));
                 },
             )
+        });
+        let update = self.sign_for(self.form).map(|(color, text)| {
+            let open = current == Some(Page::Version);
+            let sign = self.sign(color, text, open, cx, move |this, at, cx| {
+                if open {
+                    this.open = None;
+                } else {
+                    this.show_version(at, cx);
+                }
+            });
+            sign.relative().child(bar::measured(self.seat.clone()))
         });
         row()
             .h(px(if self.alone { 28. } else { BAR }))
             .gap(px(TIGHT))
             .when(self.says(), |s| s.pr(px(SPACE)))
             .children(notes)
-            .children(ready)
+            .children(update)
     }
 
     fn page(&self, page: Page, cx: &Context<Self>) -> Option<Div> {
@@ -249,8 +312,9 @@ impl Offer {
             _ if self.orders.is_none() => (ALONE.into(), None),
             None | Some(News::Looking) => ("Looking for a newer one.".into(), None),
             Some(News::Newest) => ("This is the newest one.".into(), None),
+            Some(News::There(next)) => (format!("{} {next} is out.", called(next)), None),
             Some(News::Loading(next, share)) => (
-                format!("{} is loading, {:.0} %.", called(next), 100. * share),
+                format!("{} {next} is loading, {:.0} %.", called(next), 100. * share),
                 None,
             ),
             Some(News::Ready(next)) => {
@@ -259,7 +323,7 @@ impl Offer {
                 });
                 (
                     format!(
-                        "{} {next} is ready and opens at the next start. {WARNING}",
+                        "{} {next} is ready and opens at the next start. {AFTER}",
                         called(next)
                     ),
                     Some(restart),
@@ -267,7 +331,7 @@ impl Offer {
             }
             Some(News::Later(next)) => (
                 format!(
-                    "{} {next} is ready and opens at the next start. {WARNING}",
+                    "{} {next} is ready and opens at the next start. {AFTER}",
                     called(next)
                 ),
                 None,
@@ -276,7 +340,11 @@ impl Offer {
                 let again = button("Look again", YELLOW, cx, |this: &mut Self, _, cx| {
                     this.look(true, cx);
                 });
-                (said.clone(), Some(again))
+                let out = self
+                    .next
+                    .as_ref()
+                    .map(|next| format!("{} {next} is out, but not installed. ", called(next)));
+                (out.unwrap_or_default() + said, Some(again))
             }
         };
         notice(release::full(), said, close).when_some(act, |s, act| s.child(buttons().child(act)))
@@ -303,9 +371,15 @@ impl Render for Offer {
 }
 
 impl Tabs {
-    pub(in crate::editor) fn offer(&self, alone: bool, cx: &mut Context<Self>) -> Entity<Offer> {
-        let home = self.at_home();
-        self.offer.update(cx, |offer, _| offer.stand(alone, home));
+    pub(in crate::editor) fn offer(
+        &self,
+        alone: bool,
+        room: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Offer> {
+        self.offer
+            .update(cx, |offer, _| offer.stand(alone, room, window));
         self.offer.clone()
     }
 

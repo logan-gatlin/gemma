@@ -1,11 +1,16 @@
 mod journal;
+mod own;
 
 use super::{Answer, Content, Seat, Tabs, said};
-use crate::editor::projects::{self, home};
-use gpui::{Context, Window};
+use crate::{
+    editor::projects::{self, home},
+    mcp::{Talk, Why},
+};
+use gpui::{Context, Task, Window};
 pub(in crate::editor) use journal::finish;
 pub(crate) use journal::picture;
 use journal::{Line, Past, Place};
+pub(in crate::editor) use own::Own;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -27,6 +32,10 @@ pub(in crate::editor) struct Conversation {
     pub messages: Vec<Message>,
     pub last: String,
     pub unread: bool,
+    pub refused: Option<Why>,
+    talk: Option<Talk>,
+    visited: Option<Instant>,
+    waits: Option<Task<()>>,
     place: Option<Place>,
     reading: bool,
     lost: bool,
@@ -152,6 +161,13 @@ impl Conversation {
         }
     }
 
+    fn remember_talk(&mut self, id: Option<String>) {
+        if let Some(place) = &self.place {
+            self.note(&Line::Talk(id.clone(), place.path()));
+        }
+        self.talk = id.map(|id| Talk { id, copied: false });
+    }
+
     pub fn folder(&self) -> Option<PathBuf> {
         Some(self.place.as_ref()?.path())
     }
@@ -169,6 +185,9 @@ impl Conversation {
         self.reading = false;
         self.lost = past.lost;
         self.unread |= past.unread;
+        if self.talk.is_none() {
+            self.talk = past.talk;
+        }
         if self.last.is_empty() {
             self.last = past.last;
         }
@@ -234,6 +253,7 @@ impl Tabs {
         name: String,
         text: String,
         attachments: Vec<Attachment>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if text.trim().is_empty() && attachments.is_empty() {
@@ -249,6 +269,7 @@ impl Tabs {
             pending: true,
             ..Default::default()
         });
+        self.answer_chat(self.here(), window, cx);
         self.hand.queue.wake();
         cx.notify();
     }
@@ -281,7 +302,9 @@ impl Tabs {
                 seat.pointer.home = true;
                 seat.pointer.on = None;
             }
+            self.stop_own(guest, window, cx);
         }
+        self.chat().waits = None;
         self.hand.panel.write();
         self.hand.queue.wake();
         self.resume(window, cx);
@@ -361,21 +384,33 @@ impl Tabs {
         named.is_none_or(|named| named.away && seat.listens)
     }
 
-    fn inbox(&self, guest: usize) -> bool {
+    fn room_of(&self, guest: usize) -> usize {
+        let own = self.hand.own.contains_key(&guest);
+        let room = self.hand.seat(guest).and_then(|seat| seat.room);
+        room.filter(|_| own).unwrap_or_else(|| self.here())
+    }
+
+    fn inbox(&self, guest: usize) -> Vec<Option<Instant>> {
         let Some(seat) = self.hand.seat(guest) else {
-            return false;
+            return vec![];
         };
-        let chat = self.hand.chats.get(&self.here());
-        chat.is_some_and(|chat| {
-            let mut waiting = chat.messages.iter().filter(|m| m.pending);
-            waiting.any(|m| m.sending.is_none() && self.hears(seat, &m.name))
-        })
+        if self.hand.own.get(&guest).is_some_and(Own::stops) || self.visits(guest) {
+            return vec![];
+        }
+        let chat = self.hand.chats.get(&self.room_of(guest));
+        let messages = chat
+            .map(|chat| &chat.messages[..])
+            .unwrap_or_default()
+            .iter();
+        let waiting = messages.filter(|m| m.pending && m.sending.is_none());
+        let heard = waiting.filter(|m| self.hears(seat, &m.name));
+        heard.map(|m| m.sent).collect()
     }
 
     pub(crate) fn messages_ready(&self, guest: usize) -> bool {
         let seat = self.hand.seat(guest);
         let halted = seat.and_then(|seat| seat.halt.as_ref());
-        self.inbox(guest) || halted.is_some_and(Halt::untold)
+        !self.inbox(guest).is_empty() || halted.is_some_and(Halt::untold)
     }
 
     pub(crate) fn messages(
@@ -385,20 +420,24 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) -> Vec<Content> {
         let mut parts = vec![];
+        let room = self.room_of(guest);
         let Some(seat) = self.hand.seat(guest) else {
             return parts;
         };
-        let room = self.here();
+        if self.hand.own.get(&guest).is_some_and(Own::stops) {
+            return parts;
+        }
+        let visits = self.visits(guest);
         let mut halt = seat.halt.as_ref().map(|halt| (halt.at, halt.untold()));
         let mut over = false;
         let mut request = None;
         let heard: Vec<_> = match self.hand.chats.get(&room) {
-            Some(chat) => {
+            Some(chat) if !visits => {
                 let waiting = chat.messages.iter().filter(|m| m.pending);
                 let waiting = waiting.filter(|m| m.sending.is_none() && self.hears(seat, &m.name));
                 waiting.map(|m| m.id).collect()
             }
-            None => vec![],
+            _ => vec![],
         };
         if !heard.is_empty() {
             let _ = self.know(cx);
@@ -481,6 +520,12 @@ impl Tabs {
     }
 
     fn answered(&mut self, guest: usize, cx: &mut Context<Self>) {
+        if let Some(seat) = self.hand.seat_mut(guest) {
+            seat.called = Instant::now();
+        }
+        if self.hand.own.contains_key(&guest) {
+            return;
+        }
         let room = self.hand.seat(guest).and_then(|seat| seat.room);
         let room = room.unwrap_or_else(|| self.here());
         let asked = self.hand.chats.get(&room).is_some_and(|chat| {
@@ -751,7 +796,8 @@ impl Tabs {
         let home = self.home.as_ref().map(gpui::Entity::entity_id);
         let moved = home == Some(owner.desk) && here != 0 && self.move_home_chat(here);
         for seat in &mut self.hand.seats {
-            if seat.id == owner.guest || moved && seat.room == Some(0) {
+            let own = self.hand.own.contains_key(&seat.id);
+            if seat.id == owner.guest || moved && !own && seat.room == Some(0) {
                 seat.room = Some(here);
                 seat.left = None;
             }
@@ -780,6 +826,7 @@ impl Tabs {
         chat.mark(chat.unread || start.unread);
         start.unread = false;
         self.hand.chats.insert(0, start);
+        self.words_moved(0, here);
         for (room, _) in self.hand.running.values_mut() {
             if *room == 0 {
                 *room = here;

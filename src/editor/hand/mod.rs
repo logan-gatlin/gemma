@@ -8,6 +8,7 @@ mod project;
 mod proof;
 mod queue;
 mod scene;
+mod seek;
 mod slots;
 mod step;
 mod wrist;
@@ -67,6 +68,7 @@ pub(super) struct Seat {
     pub listens: bool,
     pub away: bool,
     quiet: Option<Task<()>>,
+    called: Instant,
     pub state: String,
     pub room: Option<usize>,
     left: Option<PathBuf>,
@@ -95,6 +97,8 @@ impl Seat {
 
 #[derive(Default)]
 pub(super) struct Hand {
+    pub own: HashMap<usize, chat::Own>,
+    pub doors: crate::mcp::Doors,
     pub chats: HashMap<usize, chat::Conversation>,
     pub panel: view::Chat,
     recording: Option<(usize, chat::Id)>,
@@ -161,6 +165,7 @@ impl Hand {
             .changing_project()
             .and_then(|step| self.queue.seat(step));
         let own = own.map(|(batch, _)| self.queue.batches[batch].owner.guest);
+        self.left_own(room, own);
         for seat in &mut self.seats {
             if seat.room == Some(room) {
                 seat.room = None;
@@ -383,7 +388,7 @@ impl Tabs {
     }
 
     pub(super) fn show_controls(&self, cx: &mut Context<Self>) {
-        let listening = !self.hand.seats.is_empty();
+        let listening = self.hand.seats.iter().any(|seat| self.present(seat));
         if self.front.read(cx).aimed.listening != listening {
             self.front.update(cx, |editor, cx| {
                 editor.aimed.listening = listening;
@@ -740,6 +745,7 @@ impl Tabs {
 
     pub(super) fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update_work();
+        self.ask_own(cx);
         self.hand.waking = None;
         if self.hand.holder.is_some()
             || self.hand.pressing
@@ -1084,6 +1090,10 @@ impl Tabs {
                 }
             });
         }
+        let front = self.front.downgrade();
+        window.defer(cx, move |window, cx| {
+            let _ = front.update(cx, |editor, cx| editor.pointer_back(window, cx));
+        });
         cx.notify();
     }
 
@@ -1374,6 +1384,7 @@ impl Table for Tabs {
             listens: false,
             away: false,
             quiet: None,
+            called: Instant::now(),
             state: String::new(),
             room: None,
             left: None,
@@ -1392,7 +1403,9 @@ impl Table for Tabs {
             |batch| batch.owner.guest == guest,
             "Your connection closed, so Gemma dropped the waiting steps.",
         );
-        self.forget_guest(guest, cx);
+        if !self.hand.own.contains_key(&guest) {
+            self.forget_guest(guest, cx);
+        }
         self.resume(window, cx);
     }
 
@@ -1551,9 +1564,13 @@ impl Table for Tabs {
     }
 
     fn listens(&mut self, guest: usize, listens: bool, cx: &mut Context<Self>) {
+        if self.hand.own.contains_key(&guest) {
+            return;
+        }
         let idle = self.hand.queue.all(guest).next().is_none();
         if let Some(seat) = self.hand.seat_mut(guest) {
             seat.listens = listens;
+            seat.called = Instant::now();
             if listens && idle {
                 seat.room = None;
                 seat.left = None;

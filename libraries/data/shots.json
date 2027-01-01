@@ -80,7 +80,7 @@
       "nodes": { "text-3": { "kind": "@gemma/basics#text", "values": { "text": "nothing.txt" } } }
     }
   },
-  "looks": {
+  "presets": {
     "stored": {
       "inputs": {"record": "record.record"},
       "values": {
@@ -186,7 +186,7 @@
       "nodes": { "text": { "kind": "@gemma/basics#text", "values": { "text": "[]" } } }
     }
   },
-  "pick": {
+  "get-from-record": {
     "places": {
       "inputs": { "data": "paint.places" },
       "nodes": {

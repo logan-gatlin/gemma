@@ -1,5 +1,6 @@
 import { contents, isCollection, type Branch } from "./native.ts";
 import { light } from "../libraries/core/internal.ts";
+import { shrink, spans } from "./shrink.ts";
 import type { Format, Kind, Mesh, Picture, Samples, Size, Table, Vector2 } from "../libraries/core/index.ts";
 import type { Slot } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
@@ -11,7 +12,7 @@ type Order = "tick" | "preview" | "calm" | "held" | "still" | "export";
 type Sim = Pick<Simulation, "plan" | "state">;
 type Purpose = "measure" | "draw" | "card";
 type Shrunk = Omit<Sight, "handle" | "room">;
-interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number; rings?: boolean }
+interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number; rings?: boolean; readonly seen?: Map<string, number> }
 interface Spot { handle: Picture; room: string; local: boolean; shown?: View; asked?: Asked }
 interface Asked { readonly handle: Picture; readonly room: Vector2; readonly local: boolean }
 interface Surroundings {
@@ -21,12 +22,13 @@ interface Surroundings {
   readonly drawn: { last: unknown }; wall(): number; goOn(quietly?: boolean): boolean;
 }
 
-type Reduce = (strip: Omit<import("./thumbnail.ts").Strip, "from" | "to">, height: number) => Generator<void>;
+type Reduce = (work: import("./thumbnail.ts").Work, height: number, most?: number) => Generator<void>;
+interface Bell { cells?: Int32Array }
 
 export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
   "use strict";
   const { lists, buffers, about, sheet, watch, wall, isLate, isUnmade, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
-  const LEAST = 128, ROOM: Vector2 = [512, 300], SLACK = 64 * 1024 * 1024, SLICE = 3;
+  const LEAST = 128, ALONE = 2 ** 18, ROOM: Vector2 = [512, 300], SLACK = 64 * 1024 * 1024, SLICE = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
     full: "There is no memory left. Use smaller pictures, shorter lists or a shorter delay.",
@@ -46,12 +48,12 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
   const part = (n: number) => n > 0 ? n < 1 ? n : 1 : 0;
   const patiences = { tick: 1500, calm: 90_000, held: 90_000, still: 90_000, export: 90_000 }, SOON = 100, TRIFLE = 10, LOOK = 500, GRACE = 2;
   const missing: (number | undefined)[] = [], asked = new Map<object, boolean>(), wishes = new Map<string | object, () => unknown>();
-  const held = new WeakMap<object, number>(), full = new Set<string>(), shared = memory / 2;
+  const held = new WeakMap<object, number>(), full = new Set<string>(), shared = memory / 2, drawnSince = new Map<string, number>();
   let stuck = false, taken = 0, fresh = 0, grown = 0, round = 0, patience: Order = "tick", shades: Uint8Array | undefined;
 
   function* palette() {
     if (shades) return;
-    const bytes = new Uint8Array(steps + 1);
+    const bytes = new Uint8Array(new SharedArrayBuffer(steps + 1));
     for (let n = 0; n <= steps; n++) {
       bytes[n] = 255 * light.display(n / steps) + 0.5;
       if ((n & 1023) === 1023) yield;
@@ -127,7 +129,19 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
     }
   }
 
+  const rung = new WeakSet<Int32Array>(), ORDERS = 8;
+  function stands(cells: Int32Array) {
+    if (!drawing || patience !== "preview" || !watch.landed || Atomics.load(cells, 0)) return true;
+    if (rung.has(cells)) return false;
+    drawing.orders = (drawing.orders ?? 0) + 1;
+    if (drawing.orders > ORDERS) return true;
+    rung.add(cells);
+    listen(cells);
+    return false;
+  }
+
   function answer({ cells, note }: Slot, builds?: () => boolean) {
+    if (!stands(cells)) throw trouble("late");
     const status = wait(cells, 0, 0, builds);
     if (status === DONE) return true;
     if (status === LOST) return false;
@@ -476,20 +490,13 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
     return samplesOf(format, slot.data);
   }
 
-  function spans(length: number, count: number) {
-    return Array.from({ length: count }, (_, i) => {
-      const from = i * length, to = from + length, first = Math.floor(from / count), last = Math.ceil(to / count) - 1;
-      return { first, last, left: (first + 1) * count - from, right: to - last * count };
-    });
-  }
-
   const bases = new WeakMap<Pixels, { width: number; height: number; data: Float32Array; left: Int32Array; start: number; work: Generator<void> }>();
   function baseOf(data: Uint8Array, width: number, height: number, side: number) {
     let base = bases.get(data);
     if (!base || base.width * side !== width || base.height * side !== height) {
       const source = new Uint32Array(data.buffer, data.byteOffset, width * height);
       const out = new Float32Array(new SharedArrayBuffer(16 * width * height / (side * side)));
-      const left = new Int32Array(new SharedArrayBuffer(4));
+      const left = new Int32Array(new SharedArrayBuffer(8));
       const work = reduce!({ source, out, left, width, side, light: light.bytes }, height / side);
       base = { width: width / side, height: height / side, data: out, left, start: wall(), work };
       bases.set(data, base);
@@ -516,7 +523,21 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
     return holdsLight(format) ? yield* shrinking(shape, data, columns, rows) : { ...shape, data };
   }
 
-  function* thumbnail(shape: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number, carded: boolean) {
+  function* helped({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number, bell: Bell): Generator<void | Int32Array, Shrunk | undefined> {
+    const { buffer, byteOffset: at } = data, { channels, Type } = formats[format];
+    if (!reduce || width * height < ALONE || channels < 4 || !(data instanceof Type) || columns === width && rows === height || !(buffer instanceof SharedArrayBuffer)) return;
+    yield* palette();
+    const left = bell.cells = new Int32Array(new SharedArrayBuffer(8)), out = new Uint8ClampedArray(new SharedArrayBuffer(4 * columns * rows)), start = wall();
+    yield* reduce({ width, height, columns, rows, linear: holdsLight(format), light: light.bytes, shades: shades!, buffer, at, out, left }, rows, 4);
+    yield* landing(left, start);
+    return Atomics.load(left, 0) ? undefined : { width: columns, height: rows, format: "rgba8", data: new Uint8Array(out.buffer) };
+  }
+
+  function* landing(left: Int32Array, start: number): Generator<Int32Array, void> {
+    while (Atomics.load(left, 0) > 0 && wall() - start < 1000) yield left;
+  }
+
+  function* thumbnail(shape: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number, carded: boolean, bell: Bell) {
     const { width, height, format } = shape;
     if (width * height >= 2 ** 21) yield;
     let side = Math.floor(Math.max(width, height) / 384);
@@ -525,15 +546,16 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
       width * height >= 2 ** 21 && Math.max(columns, rows) <= 320 && side >= 2 &&
       Math.max(width, height) <= 1024 * side && columns * side <= width && rows * side <= height) {
       const base = baseOf(data as Uint8Array, width, height, side);
+      bell.cells = base.left.subarray(1);
       yield;
       while (!base.work.next().done) yield;
-      while (Atomics.load(base.left, 0) > 0 && wall() - base.start < 1000) yield base.left;
+      yield* landing(base.left, base.start);
       if (!Atomics.load(base.left, 0)) {
         shape = { width: base.width, height: base.height, format: "rgba16f" };
         data = base.data;
       }
     }
-    const view = yield* shrinking(shape, data, columns, rows);
+    const view = (yield* helped(shape, data, columns, rows, bell)) ?? (yield* shrinking(shape, data, columns, rows));
     if (!carded) return view;
     return { ...view, format: "bgra8" as const, data: yield* coloring(view) };
   }
@@ -606,41 +628,8 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
       }
       return { ...size, format: "rgba8", data: new Uint8Array(out.buffer) };
     }
-    const across = spans(width, columns), down = spans(height, rows), area = width * height;
-    let left = 4096;
-    const { most } = formats[format];
-    const out = new Uint8ClampedArray(4 * columns * rows), bytes = light.bytes, linear = holdsLight(format);
-    for (let row = 0, i = 0; row < rows; row++, yield) {
-      const ys = down[row];
-      for (const xs of across) {
-        let r = 0, g = 0, b = 0, a = 0;
-        for (let y = ys.first; y <= ys.last; y++) {
-          if ((left -= xs.last - xs.first + 1) <= 0) { yield; left = 4096; }
-          const h = y === ys.first ? ys.left : y === ys.last ? ys.right : rows;
-          for (let x = xs.first; x <= xs.last; x++) {
-            const at = 4 * (y * width + x), weight = h * (x === xs.first ? xs.left : x === xs.last ? xs.right : columns);
-            const alpha = weight * data[at + 3];
-            if (linear) {
-              r += data[at] * weight;
-              g += data[at + 1] * weight;
-              b += data[at + 2] * weight;
-            } else {
-              r += bytes[data[at]] * alpha;
-              g += bytes[data[at + 1]] * alpha;
-              b += bytes[data[at + 2]] * alpha;
-            }
-            a += alpha;
-          }
-        }
-        if (a > 0) {
-          out[i] = shade(r / a);
-          out[i + 1] = shade(g / a);
-          out[i + 2] = shade(b / a);
-          out[i + 3] = a / area * 255 / most;
-        }
-        i += 4;
-      }
-    }
+    const out = new Uint8ClampedArray(4 * columns * rows);
+    yield* shrink({ width, height, columns, rows, linear: holdsLight(format), light: light.bytes, shades: shades!, data, out });
     return { ...size, format: "rgba8", data: new Uint8Array(out.buffer) };
   }
 
@@ -653,9 +642,10 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
     view.print = undefined;
   }
   const painting = new WeakMap<Sight, Generator<void, Uint8Array>>();
-  let end: number | undefined;
-  function slice(until?: number | null) {
-    end = until === null ? undefined : Math.min(until ?? Infinity, wall() + SLICE * 0.75);
+  let end: number | undefined, drawing: { orders?: number } | undefined;
+  function slice(until?: number, card?: { orders?: number }) {
+    drawing = card;
+    end = card && Math.min(until ?? Infinity, wall() + SLICE * 0.75);
   }
   const deadline = () => end ?? wall() + SLICE;
 
@@ -713,13 +703,14 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
     const handle = real(given), data = buffers.get(handle), shape = shapeOf(handle);
     const carded = purpose === "card", measure = purpose === "measure";
     const preview = wait && watch.node?.display && watch.node.step.def.background && !cards.has(given);
+    const bell: Bell = {};
     let work: Generator<void | Int32Array, Shrunk>;
     if (!preview && isLate(data) && !data.samples && data.remote) {
       const to = { format: "bgra8" as const, place: (size: number) => sheet.take(size) };
       const ticket = data.glance(...size, wait, carded ? to : undefined, measure ? "measure" : "draw");
       return ticket && { ticket, place: ticket.place };
-    } else work = measure ? sampled(shape, ownOf(handle), ...size) : thumbnail(shape, ownOf(handle), ...size, carded);
-    const ticket = { place: undefined, done: () => true, take(wait: boolean) {
+    } else work = measure ? sampled(shape, ownOf(handle), ...size) : thumbnail(shape, ownOf(handle), ...size, carded, bell);
+    const ticket = { place: undefined, get cells() { return bell.cells; }, done: () => true, take(wait: boolean) {
       return worked(work, wait ? Infinity : deadline());
     } };
     return { ticket: ticket as Ticket };
@@ -735,6 +726,10 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
     const { cells } = item.ticket!;
     if (item.rings || !cells || !watch.landed) return;
     item.rings = true;
+    listen(cells);
+  }
+
+  function listen(cells: Int32Array) {
     const landing = Atomics.waitAsync(cells, 0, 0);
     if (landing.async) void landing.value.then(tell);
     else tell();
@@ -751,14 +746,18 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
     let item = known.get(key);
     const failed = item?.view?.error && item.view;
     if (item?.view && (item.round === round || !stale(item.view))) {
-      item.round = round;
+      saw(item);
       return item.view;
     }
+    const seen = item?.seen ?? new Map<string, number>();
     if (item?.view) item = undefined;
     try {
-      item ??= ask(handle, size, wait, purpose);
+      if (!item) {
+        const asked = ask(handle, size, wait, purpose);
+        item = asked && { ...asked, seen };
+      }
       if (item) {
-        item.round = round;
+        saw(item);
         known.set(key, item);
       }
       if (item?.place) places.set(item.place, { known, key, item });
@@ -766,21 +765,34 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
         const view = item.ticket.take(wait);
         if (view === null) known.delete(key);
         else if (!view && !wait) ring(item);
-        item = view ? { view: { ...view, handle, room: key } as Sight, place: item.place } : undefined;
+        item = view ? { view: { ...view, handle, room: key } as Sight, place: item.place, seen } : undefined;
       }
     } catch (error) {
       const { passing, by } = troubleOf(error);
       if (passing === "late") return undefined;
       const flaw: Flaw = { error: trace(error), passing: !!passing, by, handle, room: key };
-      item = { view: failed && failed.error === flaw.error && failed.by === by ? failed : flaw };
+      item = { view: failed && failed.error === flaw.error && failed.by === by ? failed : flaw, seen };
     }
     if (!item) return wait && !known.has(key) ? look(handle, room, wait, purpose, stretch) : undefined;
     if (purpose !== "card") for (const [other, prior] of known)
-      if (prior.round !== round && (prior.view || prior.ticket?.done())) known.delete(other);
+      if (!wanted(prior) && (prior.view || prior.ticket?.done())) known.delete(other);
     known.set(key, item);
-    item.round = round;
+    saw(item);
     return item.view ?? undefined;
   }
+
+  function begin(id: string) {
+    if (!drawnSince.has(id)) drawnSince.set(id, round);
+    return round;
+  }
+
+  function saw(item: Item) {
+    item.round = round;
+    const { node } = watch;
+    if (node?.display) item.seen!.set(node.id, round);
+  }
+
+  const wanted = ({ round: at, seen }: Item) => at === round || !!seen?.entries().some(([id, at]) => at >= (drawnSince.get(id) ?? Infinity));
 
   function stale({ error, passing, handle }: View) {
     const own = known(handle);
@@ -971,8 +983,10 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
       const before = patience;
       patience = kind;
       return before;
-    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, retain: (node: object) => fields(node, keep), share, land, tidy, flush, send, heard: () => void (told = false), largest() { const area = largest; largest = 0; return area; }, rest, sweep, follow, fit, shrinking, slice, print, printed, unprint, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, comes, faultOf, pose, portrait, failedIn,
+    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, retain: (node: object) => fields(node, keep), share, land, tidy, flush, send, tell, heard: () => void (told = false), largest() { const area = largest; largest = 0; return area; }, rest, sweep, follow, fit, shrinking, slice, print, printed, unprint, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, comes, faultOf, pose, portrait, failedIn,
+    begin, finish: (id: string, since: number) => void drawnSince.set(id, since),
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
+      drawnSince.delete(id);
       if (rows.delete(id)) sweepDue = true;
       wishes.delete(id);
     }, rows,

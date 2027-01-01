@@ -1,5 +1,10 @@
 use super::store::Store;
-use crate::editor::{display::Display, parts::Displays, sources::program};
+use crate::editor::{
+    display::Display,
+    layout::{Kept, Survey},
+    parts::Displays,
+    sources::program,
+};
 use gemma::{Graph, Interfaces, Metadata, PreviewFrame};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -16,7 +21,10 @@ pub struct Cards {
     pub kinds: Named,
     pub interfaces: Interfaces,
     pub displays: BTreeMap<String, Arc<Display>>,
+    pub surveys: Surveys,
 }
+
+pub type Surveys = HashMap<String, Arc<Survey>>;
 
 #[derive(Serialize, Deserialize)]
 struct Page {
@@ -27,6 +35,7 @@ struct Page {
     displays: BTreeMap<String, Arc<RawValue>>,
     parts: HashMap<u64, Arc<RawValue>>,
     prints: Vec<(u64, usize)>,
+    surveys: HashMap<String, Kept>,
 }
 
 fn digest(graph: &Graph) -> Option<[u8; 32]> {
@@ -43,8 +52,16 @@ pub fn pack(
     written: &Graph,
     kinds: Named,
     interfaces: &Interfaces,
+    surveys: &Surveys,
     frame: &PreviewFrame,
 ) -> Option<Vec<u8>> {
+    let (parts, prints) = (frame.parts.clone(), frame.prints.clone());
+    let displays = Displays::default().decode(frame.displays.clone(), parts, prints);
+    let fits = |(id, survey): &(&String, &Arc<Survey>)| {
+        let card = displays.get(*id).and_then(|own| own.card.as_ref());
+        card.is_some_and(|card| survey.reads(card))
+    };
+    let surveys = surveys.iter().filter(fits);
     let page = Page {
         program: program().into(),
         written: digest(written)?,
@@ -53,6 +70,7 @@ pub fn pack(
         displays: frame.displays.clone(),
         parts: frame.parts.iter().map(|(n, p)| (*n, p.clone())).collect(),
         prints: frame.prints.iter().map(|(n, p)| (*n, p.len())).collect(),
+        surveys: surveys.map(|(id, own)| (id.clone(), own.kept())).collect(),
     };
     let page = serde_json::to_vec(&page).ok()?;
     let mut bytes = (page.len() as u64).to_le_bytes().to_vec();
@@ -86,9 +104,14 @@ pub fn unpack(bytes: &[u8], written: &Graph) -> Option<Cards> {
         rest = others;
     }
     let displays = Displays::default().decode(page.displays, page.parts.into(), prints.into());
+    let surveys = page.surveys.into_iter().filter_map(|(id, kept)| {
+        let card = displays.get(&id)?.card.clone()?;
+        Some((id, Arc::new(Survey::of(card, kept))))
+    });
     let cards = Cards {
         kinds: page.kinds,
         interfaces: page.cards,
+        surveys: surveys.collect(),
         displays,
     };
     let known = |id| cards.interfaces.contains_key(id) && cards.displays.contains_key(id);

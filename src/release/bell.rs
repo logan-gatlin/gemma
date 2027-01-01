@@ -5,7 +5,10 @@ use std::{
     io::{self, PipeWriter, Read as _, Write as _},
     sync::{Mutex, OnceLock},
     thread::spawn,
+    time::{Duration, Instant},
 };
+
+const ECHO: Duration = Duration::from_secs(1);
 
 const SIGNS: &[i32] = &[
     SIGTERM,
@@ -45,7 +48,8 @@ pub fn hang() -> io::Result<()> {
         answer(ring as extern "C" fn(i32) as usize);
         crash::end();
         if tell.send(()).is_ok() {
-            let _ = bell.read_exact(&mut [0]);
+            let first = Instant::now();
+            while bell.read_exact(&mut [0]).is_ok() && first.elapsed() < ECHO {}
         }
         gemma::force();
     });

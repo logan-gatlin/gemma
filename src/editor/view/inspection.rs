@@ -139,8 +139,8 @@ impl Editor {
         let mut area = clear_area(view);
         area.size.height = (area.size.height - px(reserve)).max(px(1.));
         let goal = frame(self, card, area);
-        let from = self.camera;
         self.settle_view();
+        let from = self.camera;
         self.dive(Some(from), goal);
     }
 
@@ -155,6 +155,7 @@ impl Editor {
         if let Some(view) = old.viewport.size() {
             self.open_canvas(old.levels.groups().next_back(), view);
         }
+        self.settle_view();
         let from = self.camera;
         self.levels = old.levels;
         self.viewport = old.viewport;

@@ -10,6 +10,7 @@ const SHARES: &str = "Another project in its folder is open.";
 pub(in crate::editor) struct Landing {
     trip: Trip,
     changes: Changes,
+    passed: HashSet<String>,
     left: Vec<Option<String>>,
 }
 
@@ -159,11 +160,17 @@ impl Editor {
                 }
                 continue;
             }
-            let found = goal.is_some();
-            self.worker.send_to(goal);
-            if found {
-                return;
+            let Some(mut goal) = goal else {
+                self.worker.send_to(None);
+                continue;
+            };
+            while let Some(way) = self.worker.departs_next()
+                && let Some(further) = self.history.goes_on(way)
+            {
+                self.worker.joins_next();
+                goal = further;
             }
+            return self.worker.send_to(Some(goal));
         }
     }
 
@@ -184,7 +191,9 @@ impl Editor {
         let routes = &self.worker.snapshot.routes;
         let left = changes.gone.iter();
         let left = left.map(|id| routes.home(id).map(str::to_owned)).collect();
+        let passed = trip.hops().skip(1).flat_map(|trip| trip.changes().cards);
         Some(Landing {
+            passed: passed.collect(),
             trip,
             changes,
             left,
@@ -200,13 +209,16 @@ impl Editor {
             film: &mut self.lasting,
         };
         landing.trip.place(known, cards);
-        let given = self
-            .positions
-            .keys()
-            .map(|id| (id.clone(), Placement::Given));
-        self.crowd = given.collect();
-        let changes = &landing.changes;
-        let changed = |id: &String| changes.cards.contains(id) || !known.contains_key(id);
+        let positions = &self.positions;
+        self.crowd
+            .retain(|id, seat| seat.read() && positions.contains_key(id));
+        for id in positions.keys() {
+            let seat = self.crowd.entry(id.clone());
+            seat.or_insert(Placement::Given);
+        }
+        let (last, passed) = (&landing.changes.cards, &landing.passed);
+        let changed =
+            |id: &String| last.contains(id) || passed.contains(id) || !known.contains_key(id);
         let held = match &self.drag {
             Some(Drag::Control(drag)) => changed(&drag.gesture.target().node),
             Some(Drag::Move(carry)) => carry.cards().any(changed),
@@ -222,7 +234,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn show_trip(&mut self, landing: Landing, cx: &mut Context<Self>) {
-        if landing.trip.from.film != landing.trip.to.film {
+        if landing.trip.start().from.film != landing.trip.to.film {
             self.say(
                 None,
                 format!(
@@ -278,7 +290,7 @@ impl Editor {
             ids.into_iter().filter(|id| self.here(id)).collect()
         };
         let (cards, ends) = (here(cards), here(ends));
-        match landing.trip.aside.camera {
+        match landing.trip.camera() {
             Some([from, to]) if from == self.destination() => self.move_view(to),
             _ => self.look_at(if cards.is_empty() { &ends } else { &cards }),
         }

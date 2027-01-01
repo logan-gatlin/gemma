@@ -33,7 +33,7 @@
           }
         },
         "op": {
-          "kind": "@gemma/data#pick",
+          "kind": "@gemma/data#get-from-record",
           "values": {
             "picks": [
               {

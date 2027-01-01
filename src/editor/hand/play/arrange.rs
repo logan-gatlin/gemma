@@ -121,27 +121,22 @@ impl Editor {
             .map(|(i, id)| (id.as_str(), i + start))
             .collect();
         let socket = |spot: &Spot, input| {
-            if let Some(end) = spot.end() {
-                let host = self
-                    .worker
-                    .snapshot
-                    .ancestors(&end.node)
-                    .last()
-                    .unwrap_or(&end.node);
+            let (i, y) = if let Some(id) = &spot.card.id {
+                let host = self.worker.snapshot.ancestors(id).last().unwrap_or(id);
                 let i = *fixed.get(host)?;
-                let y = self.socket_point(&end, input)?.y
-                    - self.seen_at(host)?.y
-                    - self.layouts[host].footprint().top();
-                Some((i, f32::from(y)))
+                let top = self.seen_at(host)?.y + self.layouts[host].footprint().top();
+                let y = match spot.end() {
+                    Some(end) => Some(self.socket_point(&end, input)?.y - top),
+                    None => None,
+                };
+                (i, y)
             } else {
                 let &(i, layout, spec) = future.get(&spot.card.name)?;
-                let seat =
-                    row_of(spec, spot.key(), input).and_then(|row| layout.ports.seat(input, row));
-                let y = seat.map_or(diagram.cards[i].h * 0.5, |seat| {
-                    f32::from(seat.at.y - layout.footprint().top())
-                });
-                Some((i, y))
-            }
+                let row = spot.port().and_then(|port| row_of(spec, port, input));
+                let seat = row.and_then(|row| layout.ports.seat(input, row));
+                (i, seat.map(|seat| seat.at.y - layout.footprint().top()))
+            };
+            Some((i, y.map_or(diagram.cards[i].h * 0.5, f32::from)))
         };
         for (a, b) in connections {
             if let (Some((from, out)), Some((to, input))) = (socket(a, false), socket(b, true))

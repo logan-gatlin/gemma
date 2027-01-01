@@ -36,6 +36,7 @@ const MOST: f32 = 204.;
 const FRONT: f32 = 150.;
 const LEAST: f32 = 44.;
 const APART: f32 = 2. * LEAN - 2.;
+const SPREAD: f32 = 18.;
 
 pub(super) fn broad(window: &Window) -> bool {
     window.viewport_size().width >= px(BROAD)
@@ -265,7 +266,7 @@ impl Tabs {
         } else {
             wide - Self::side(window, cx)
         };
-        left - 18.
+        left - SPREAD
     }
 
     pub(in crate::editor) fn photo(&self, path: &Path, cx: &App) -> (Face, f32) {
@@ -594,7 +595,7 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let offer = alone.then(|| self.offer(true, cx));
+        let offer = alone.then(|| self.offer(true, f32::MAX, window, cx));
         let open = offer.as_ref().is_some_and(|offer| offer.read(cx).is_open());
         let layer = || div().absolute().inset_0();
         let bare = window.is_bare();
@@ -607,6 +608,26 @@ impl Tabs {
             .children(keys);
         let shade = open.then(|| layer().occlude());
         layer().children(shade).child(bar).into_any_element()
+    }
+
+    fn room_to_offer(&self, window: &Window, cx: &App) -> f32 {
+        let [from, till] = self.strip(window, cx);
+        let taken = self.offer.read(cx).wide();
+        let count = self.open.len() as f32;
+        let tabs = count * FRONT + (count - 1.).max(0.) * APART;
+        let own = if taken > 0. { taken } else { -SPREAD };
+        till - from + own - tabs
+    }
+
+    fn offer_place(&self, room: f32, window: &Window, cx: &mut Context<Self>) -> Div {
+        let offer = self.offer(false, room, window, cx);
+        let says = offer.read(cx).says();
+        let place = div().flex_none().when(!says, |s| s.ml(px(-SPREAD)));
+        if self.ways.stage() == Stage::Sheet {
+            place.child(offer.update(cx, |offer, cx| offer.signs(cx)))
+        } else {
+            place.child(offer)
+        }
     }
 
     pub(in crate::editor) fn bar(
@@ -629,7 +650,7 @@ impl Tabs {
             })
         };
         let line = || {
-            let line = row().absolute().right(px(side)).gap(px(18.));
+            let line = row().absolute().right(px(side)).gap(px(SPREAD));
             line.h(px(2. * MIDDLE))
         };
         let rest = home.then(|| {
@@ -640,8 +661,8 @@ impl Tabs {
             });
             line()
                 .children(self.home.as_ref().map(|editor| state(self, editor, cx)))
-                .child(self.offer(false, cx))
                 .children(seat)
+                .child(self.offer_place(f32::MAX, window, cx))
         });
         let tools = (!home).then(|| {
             let tabs = self.tabs(window, cx);
@@ -649,15 +670,10 @@ impl Tabs {
             let cards = flat.then(|| self.cards(window, cx));
             let opening = self.ways.stage() == Stage::Sheet && !self.at_home();
             let notes = (!opening).then(|| state(self, self.paper(), cx).flex_none());
-            let offer = (self.ways.stage() != Stage::Sheet).then(|| {
-                let offer = self.offer(false, cx);
-                let says = offer.read(cx).says();
-                let place = div().flex_none().when(!says, |s| s.ml(px(-18.)));
-                place.child(offer)
-            });
+            let offer = self.offer_place(self.room_to_offer(window, cx), window, cx);
             let end = line()
                 .children(notes)
-                .children(offer)
+                .child(offer)
                 .child(measured(self.end.clone()));
             div()
                 .absolute()

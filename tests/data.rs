@@ -87,7 +87,7 @@ fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
 }
 
 #[test]
-fn pick_gives_a_list_for_each_list_on_the_way() {
+fn get_from_record_gives_a_list_for_each_list_on_the_way() {
     let pick = |port: &str, path: Value, kind: &str, lists: u8| json!({"port": port, "path": path, "type": kind, "lists": lists});
     let data = json!({"name": 5, "rows": [{"t": 1, "at": [2, 3], "ink": "red"}, {"t": "x", "ink": [1, 0, 0.5]}, {"at": [4], "in": [{"n": 1}, {"n": 2}]}]});
     let whole = data.clone();
@@ -101,11 +101,11 @@ fn pick_gives_a_list_for_each_list_on_the_way() {
         pick("ink", json!(["rows", true, "ink"]), "color", 0),
         pick("everything", json!([]), "any", 0),
     ]);
-    let mut engine = reader("pick");
+    let mut engine = reader("get-from-record");
     engine.fixture("first", library_node("first")).unwrap();
     let graph = crate::common::graph(json!({
         "source":{"kind":"fixed","values":{"value":data}},
-        "node":{"kind":"pick","inputs":{"data":"source.value"},"values":{"picks":picks}},
+        "node":{"kind":"get-from-record","inputs":{"data":"source.value"},"values":{"picks":picks}},
         "last":{"kind":"first","inputs":{"a":"node.value7"}}
     }));
     let mut plan = engine.compile(&graph).unwrap();
@@ -331,10 +331,10 @@ fn a_number_in_a_table_is_dragged_and_a_row_moves() {
 }
 
 #[tokio::test]
-async fn recalling_a_look_never_edits_the_bank() {
+async fn recalling_a_preset_never_edits_the_bank() {
     let mut engine = Engine::new().unwrap();
-    crate::common::with_defaults(&mut engine, "looks", json!({"record":{}, "select":-1}));
-    let graph = crate::common::graph(json!({"bank":{"kind":"looks"}}));
+    crate::common::with_defaults(&mut engine, "presets", json!({"record":{}, "select":-1}));
+    let graph = crate::common::graph(json!({"bank":{"kind":"presets"}}));
     let mut bank = crate::hand::Hand::new(engine, graph);
     let red = json!({"light":[1,0,0,1],"position":[2,3],"on":true,"cue":"red","size":2});
     let blue = json!({"light":[0,0,1,1],"position":[3,5],"on":false,"cue":"blue","size":3});
@@ -345,21 +345,21 @@ async fn recalling_a_look_never_edits_the_bank() {
     assert_eq!(saved["slots"][0]["values"], red);
     bank.live.step().unwrap();
     bank.set(json!({"record":blue}));
-    assert_eq!(bank.output("look"), &blue);
+    assert_eq!(bank.output("preset"), &blue);
     let recall = &bank.grips("press")[0].0;
     assert_eq!(bank.act(recall, press), json!({}));
     bank.live.step().unwrap();
     bank.set(json!({}));
-    assert_eq!(bank.output("look"), &red);
+    assert_eq!(bank.output("preset"), &red);
     bank.set(json!({"record":{"size":null}}));
-    assert!(!bank.live.results()["bank"].contains_key("look"));
+    assert!(!bank.live.results()["bank"].contains_key("preset"));
     bank.set(json!({"record":blue}));
-    assert_eq!(bank.output("look"), &red);
+    assert_eq!(bank.output("preset"), &red);
     bank.live.reset().unwrap();
     bank.set(json!({}));
-    assert_eq!(bank.output("look"), &blue);
+    assert_eq!(bank.output("preset"), &blue);
     bank.set(json!({"select":0}));
-    assert_eq!(bank.output("look"), &red);
+    assert_eq!(bank.output("preset"), &red);
     assert_eq!(*bank.saved("slots"), saved["slots"]);
 }
 

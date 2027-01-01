@@ -64,8 +64,7 @@ impl Home {
     }
 
     fn stands(&self, folder: &Folder) -> bool {
-        let program = self.program(folder).metadata();
-        program.is_ok_and(|program| system::runs(&program))
+        system::runs(&self.program(folder))
     }
 
     fn read(&self) -> Option<Record> {

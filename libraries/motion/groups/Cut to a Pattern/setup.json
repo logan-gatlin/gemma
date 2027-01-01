@@ -28,7 +28,7 @@
       "ends": [[-480, 300], [1360, 120]],
       "nodes": {
         "hits": {
-          "kind": "steps",
+          "kind": "step-sequencer",
           "at": [0, 0],
           "values": {
             "pads": [true, false, false, true, false, false, true, false, false, false, true, false, false, false, false, false]

@@ -22,9 +22,9 @@
   "gemma": {
     "name": "Motion",
     "groups": {
-      "Time": ["accumulate", "alarm", "clock", "frame-rate", "progress", "steps", "tempo", "timeline"],
+      "Time": ["accumulate", "alarm", "clock", "frame-rate", "progress", "step-sequencer", "tempo", "timeline"],
       "Shape": ["curve", "envelope", "oscillator"],
-      "Follow": ["history", "tape", "smooth", "spring"],
+      "Follow": ["history", "value-recorder", "smooth", "spring"],
       "Vary": ["falloff", "noise", "stagger"]
     },
     "nodes": {
@@ -35,7 +35,7 @@
       "curve": "./curve.ts",
       "oscillator": "./oscillator.ts",
       "tempo": "./tempo.ts",
-      "steps": "./steps.ts",
+      "step-sequencer": "./step-sequencer.ts",
       "alarm": "./alarm.ts",
       "stagger": "./stagger.ts",
       "falloff": "./falloff.ts",
@@ -45,7 +45,7 @@
       "accumulate": "./accumulate.ts",
       "noise": "./noise.ts",
       "history": "./history.ts",
-      "tape": "./tape.ts"
+      "value-recorder": "./value-recorder.ts"
     }
   }
 }

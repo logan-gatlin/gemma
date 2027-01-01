@@ -4,7 +4,7 @@ import { clamp, keysOf, nodeError, plugged, toward, typeOf } from "@gemma/core/i
 import { handle } from "@gemma/graphics/board.ts";
 import { scope, shifted, width, type Point } from "@gemma/scene/scope.ts";
 import { field, plate, readout } from "@gemma/ui";
-import { passage, rangePanel } from "./range-panel.ts";
+import { passage, scalePanel } from "./scale-panel.ts";
 import { isSound, mix } from "./sounds.ts";
 
 type End = number | Point | Vector4;
@@ -96,7 +96,7 @@ export default class LinearInterpolate<A extends Value = number, B extends Value
 
   display(row: Partial<Row<A, B>>, output?: Result<A, B>) {
     const { progress } = row, given = local(row), { toLow, toHigh } = given, result = output?.result, error = nodeError();
-    if (!Array.isArray(toLow) && !Array.isArray(toHigh)) return rangePanel(["progress", progress], ["toLow", toLow], ["toHigh", toHigh], ["result", result, error], result === undefined ? undefined : progress);
+    if (!Array.isArray(toLow) && !Array.isArray(toHigh)) return scalePanel(["progress", progress], ["toLow", toLow], ["toHigh", toHigh], ["result", result, error], result === undefined ? undefined : progress);
     const [low, high] = names.map(name =>
       (plugged(name) ? readout(given[name], { color: "cable" }).width(width) : field(name, { step: 1 })).ports({ input: name }));
     const four = size(toLow) === 4 || size(toHigh) === 4;

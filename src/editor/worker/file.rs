@@ -1,4 +1,4 @@
-use super::{Job, Origin, Replies, Reply, State, Worker};
+use super::{Command, Edit, Job, Origin, Replies, Reply, Stamp, State, Worker};
 use crate::editor::{
     catalog::{Checks, Kinds},
     disk,
@@ -12,6 +12,7 @@ use futures::channel::mpsc as asynchronous;
 use gemma::{Graph, Project, project::moved};
 use gemma_shared::Real as _;
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
@@ -148,6 +149,11 @@ impl Loaded {
     }
 }
 
+pub struct Hushed {
+    runs: bool,
+    screens: BTreeMap<String, String>,
+}
+
 pub enum Fate {
     Waiting,
     Written,
@@ -218,6 +224,36 @@ impl Worker {
                 let _ = replies.unbounded_send(reply);
             }
         }
+    }
+
+    pub fn hush(&mut self) -> Hushed {
+        let runs = self.will_run();
+        let screens = self.windows.close();
+        self.devices.play(false);
+        self.pending.retain(|(_, edit)| edit.runs().is_none());
+        if runs {
+            let stamp = Stamp {
+                at: Instant::now(),
+                step: self.step,
+                drag: false,
+                touch: 0,
+            };
+            let pause = Edit::Transport(Command::Pause);
+            self.pending.push_front((stamp, pause));
+            self.dispatch_controls();
+        }
+        Hushed { runs, screens }
+    }
+
+    pub fn go_on(&mut self, Hushed { runs, screens }: Hushed) {
+        self.windows.open_again(screens);
+        if runs {
+            self.queue(Edit::Transport(Command::Play));
+        }
+        if std::mem::take(&mut self.asleep) {
+            let _ = self.jobs.send(Job::Wake);
+        }
+        self.dispatch_controls();
     }
 
     pub fn leave(&mut self, goes: bool) -> impl FnOnce() + Send + use<> {

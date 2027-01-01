@@ -11,8 +11,8 @@
       "nodes": {
         "server": {"kind": "@gemma/data#parse", "inputs": {"text": "sample.text"}},
         "qr": {"kind": "@gemma/graphics#qr-code", "values": {"text": "https://gemma.logan.md"}},
-        "pick": {"kind": "@gemma/data#pick", "inputs": {"data": "server.data"}, "values": { "picks": [{"port": "value", "path": [true, "value"], "type": "any", "lists": 0}] }},
-        "held": {"kind": "@gemma/basics#filter", "inputs": {"list": "pick.value0"}},
+        "get-from-record": {"kind": "@gemma/data#get-from-record", "inputs": {"data": "server.data"}, "values": { "picks": [{"port": "value", "path": [true, "value"], "type": "any", "lists": 0}] }},
+        "held": {"kind": "@gemma/basics#filter", "inputs": {"list": "get-from-record.value0"}},
         "sample": {"kind": "@gemma/basics#text", "values": { "text": "[{\"id\":1,\"value\":{\"position\":[-295,65],\"color\":[0.859,0.4,0.337,1],\"id\":1}},{\"id\":2,\"value\":{\"position\":[-125,-135],\"color\":[0.337,0.169,0.961,1],\"id\":2}},{\"id\":3,\"value\":{\"position\":[85,105],\"color\":[0.965,0.973,0.322,1],\"id\":3}},{\"id\":4,\"value\":{\"position\":[265,-32],\"color\":[0.698,0.722,0.969,1],\"id\":4}},{\"id\":5,\"value\":{\"position\":[420,145],\"color\":[0.659,0.145,0.443,1],\"id\":5}},{\"id\":6,\"value\":{\"position\":[-355,-155],\"color\":[0.933,0.933,0.933,1],\"id\":6}},{\"id\":7,\"value\":{\"position\":[35,-82],\"color\":[0.243,0.627,0.647,1],\"id\":7}}]" }}
       }
     }

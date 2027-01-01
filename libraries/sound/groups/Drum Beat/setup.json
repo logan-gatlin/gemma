@@ -11,21 +11,21 @@
       "ends": [[-400, 240], [1880, 240]],
       "nodes": {
         "kick-steps": {
-          "kind": "@gemma/motion#steps",
+          "kind": "@gemma/motion#step-sequencer",
           "name": "Kick",
           "at": [0, 0],
           "values": { "pads": [true, false, false, false, false, false, false, false, true, false, true, false, false, false, false, false] },
           "inputs": { "position": "in.Position" }
         },
         "snare-steps": {
-          "kind": "@gemma/motion#steps",
+          "kind": "@gemma/motion#step-sequencer",
           "name": "Snare",
           "at": [0, 170],
           "values": { "pads": [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false] },
           "inputs": { "position": "in.Position" }
         },
         "hat-steps": {
-          "kind": "@gemma/motion#steps",
+          "kind": "@gemma/motion#step-sequencer",
           "name": "Hi-Hat",
           "at": [0, 340],
           "values": { "pads": [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false] },

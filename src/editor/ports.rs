@@ -156,7 +156,7 @@ impl PortLayout {
     }
 
     fn is_absent(&self, input: bool, index: usize) -> bool {
-        self.absent.contains(&(input, index))
+        index >= self.placed[usize::from(!input)].len() || self.absent.contains(&(input, index))
     }
 
     pub fn put(&mut self, input: bool, index: usize, rect: Bounds<Pixels>, way: Way) {
@@ -170,7 +170,7 @@ impl PortLayout {
     }
 
     pub fn area(&self, input: bool, index: usize) -> Option<Bounds<Pixels>> {
-        let placed = self.placed[usize::from(!input)][index]?;
+        let placed = self.placed(input, index)?;
         (!self.is_left_out(input, index)).then_some(placed.rect)
     }
 
@@ -199,7 +199,11 @@ impl PortLayout {
     }
 
     pub fn is_placed(&self, input: bool, index: usize) -> bool {
-        self.placed[usize::from(!input)][index].is_some()
+        self.placed(input, index).is_some()
+    }
+
+    fn placed(&self, input: bool, index: usize) -> Option<Placed> {
+        *self.placed[usize::from(!input)].get(index)?
     }
 
     pub(super) fn on_rail(&self, input: bool, index: usize) -> bool {
@@ -365,7 +369,7 @@ impl PortLayout {
                 bare: hub.is_some(),
             })
         };
-        self.placed[usize::from(!input)][index]
+        self.placed(input, index)
             .map(|placed| Berth {
                 at: placed.rect.center(),
                 way: placed.way,

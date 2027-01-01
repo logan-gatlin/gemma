@@ -30,14 +30,14 @@
   "gemma": {
     "name": "Math",
     "groups": {
-      "Calculate": ["math", "range", "clamp", "linear-interpolate", "trig"],
+      "Calculate": ["math", "normalize", "clamp", "linear-interpolate", "trig"],
       "Decide": ["compare", "equals", "logic"]
     },
     "nodes": {
       "math": "./math.ts",
       "trig": "./trig.ts",
       "linear-interpolate": "./linear-interpolate.ts",
-      "range": "./range.ts",
+      "normalize": "./normalize.ts",
       "clamp": "./clamp.ts",
       "compare": "./compare.ts",
       "equals": "./equals.ts",

@@ -19,15 +19,15 @@
     "name": "Data",
     "groups": {
       "Files": ["folder", "load", "request", "parse", "save"],
-      "Records": ["date", "looks", "pick", "record", "table"]
+      "Records": ["date", "get-from-record", "presets", "record", "table"]
     },
     "nodes": {
       "date": "./date.ts",
       "folder": "./folder.ts",
       "load": "./load.ts",
-      "looks": "./looks.ts",
+      "presets": "./presets.ts",
       "parse": "./parse.ts",
-      "pick": "./pick.ts",
+      "get-from-record": "./get-from-record.ts",
       "record": "./record.ts",
       "request": "./request.ts",
       "save": "./save.ts",

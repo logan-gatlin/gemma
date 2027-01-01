@@ -65,7 +65,7 @@ impl Trial {
     fn end(&self, spot: &Spot) -> Option<Endpoint> {
         Some(Endpoint {
             node: self.id(&spot.card)?,
-            port: spot.key().into(),
+            port: spot.port()?.into(),
         })
     }
 

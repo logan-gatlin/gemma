@@ -1,5 +1,5 @@
 {
-  "neutral": {
+  "white-balance": {
     "gray": {
       "inputs": { "image": "lamp.image" },
       "values": { "spot": [0.2, 0.18] },
@@ -32,7 +32,7 @@
       "nodes": { "photo": { "kind": "image", "values": { "file": "libraries/graphics/demos/photo.webp" } } }
     }
   },
-  "loupe": {
+  "pixel-inspector": {
     "compare": {
       "inputs": { "image": "photo.image", "other": "blur.image" },
       "values": { "safe": true, "split": 0.37, "place": [0.61, 0.35] },
@@ -857,11 +857,11 @@
       }
     },
     "silent": {
-      "inputs": { "path": "shape.path", "stroke": "sample.stored" },
+      "inputs": { "path": "shape.path", "stroke": "capture-value.stored" },
       "nodes": {
         "shape": { "kind": "shape", "inputs": { "width": "math.result" } },
         "math": { "kind": "@gemma/math#math" },
-        "sample": { "kind": "@gemma/signals#sample", "inputs": { "value": "value.color" } },
+        "capture-value": { "kind": "@gemma/signals#capture-value", "inputs": { "value": "value.color" } },
         "value": { "kind": "color", "values": { "hue": 0, "saturation": 1, "brightness": 1 } }
       }
     },
@@ -2420,9 +2420,9 @@
       "nodes": { "place": { "kind": "@gemma/basics#number", "values": { "value": 0.6 } } }
     },
     "silent": {
-      "inputs": { "value": "pentagon.image", "color0": "sample.stored" },
+      "inputs": { "value": "pentagon.image", "color0": "capture-value.stored" },
       "nodes": {
-        "sample": { "kind": "@gemma/signals#sample", "inputs": { "value": "value.color" } },
+        "capture-value": { "kind": "@gemma/signals#capture-value", "inputs": { "value": "value.color" } },
         "value": { "kind": "color", "values": { "hue": 0, "saturation": 1, "brightness": 1 } }
       }
     }

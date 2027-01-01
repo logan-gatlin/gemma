@@ -1,5 +1,6 @@
 use super::{
     files::Errand,
+    flower::SEATS,
     frame::{keys_width, on_rim},
     library::stock,
     menu::{Choice, Choices, Item, Page, Whose},
@@ -149,7 +150,7 @@ impl Petal {
         petals
             .iter()
             .filter(|petal| petal.answers(wanted))
-            .min_by_key(|petal| !petal.there)
+            .min_by_key(|petal| (!petal.there, petal.leads))
     }
 }
 
@@ -397,7 +398,7 @@ impl Editor {
         let choices = self.choices()?;
         let nine = self.nine(choices, cx);
         let seat = |wanted: &dyn Fn(&Choice) -> bool| {
-            (0..9).find(|seat| nine[*seat].as_ref().is_some_and(wanted))
+            (0..SEATS).find(|seat| nine[*seat].as_ref().is_some_and(wanted))
         };
         let own = seat(&|own| own.text == word);
         let more = own.is_none();
@@ -437,8 +438,9 @@ impl Editor {
             return Some(match &popup.face {
                 Face::Choices(choices) => {
                     let nine = self.nine(choices, cx);
-                    let petals = (0..9).filter_map(|seat| Some(nine[seat].as_ref()?.text.clone()));
-                    let petals = gemma::words::list(petals, 9).unwrap_or_default();
+                    let petals =
+                        (0..SEATS).filter_map(|seat| Some(nine[seat].as_ref()?.text.clone()));
+                    let petals = gemma::words::list(petals, SEATS).unwrap_or_default();
                     format!("a menu with {petals}")
                 }
                 Face::Naming(_) => "a line for a name".into(),
@@ -541,6 +543,10 @@ impl Editor {
         cx.notify();
     }
 
+    pub(in crate::editor) fn marked(&self) -> Option<&str> {
+        self.aimed.card.as_deref()
+    }
+
     pub(in crate::editor) fn mark_card(&mut self, card: Option<&str>, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.aimed.card, card.map(str::to_owned));
         self.aimed.seats.borrow_mut().clear();
@@ -636,7 +642,9 @@ impl Tabs {
         if self.front.read(cx).visit.is_some() {
             return vec![];
         }
-        if self.hand.seats.is_empty() {
+        let seats = self.hand.seats.iter();
+        let present: Vec<_> = seats.map(|seat| self.present(seat)).collect();
+        if !present.contains(&true) {
             self.hand.marks.set(Bounds::default());
             return vec![];
         }
@@ -666,8 +674,10 @@ impl Tabs {
         }
         let mut view = window.viewport_size();
         view.width -= self.front.read(cx).aimed.chat;
-        let out = self.hand.seats.iter_mut().filter(|seat| !seat.pointer.home);
-        let pointers: Vec<_> = out.map(|seat| Self::hand_pointer(seat, view)).collect();
+        let out = self.hand.seats.iter_mut().zip(&present);
+        let out = out.filter(|(seat, present)| **present && !seat.pointer.home);
+        let pointers = out.map(|(seat, _)| Self::hand_pointer(seat, view));
+        let pointers: Vec<_> = pointers.collect();
         let mut marks = row()
             .absolute()
             .bottom(px(INSET))
@@ -678,7 +688,7 @@ impl Tabs {
             .bg(rgb(CREAM))
             .shadow(rim())
             .child(bar::measured(self.hand.marks.clone()));
-        for seat in &self.hand.seats {
+        for seat in self.hand.seats.iter().filter(|seat| self.present(seat)) {
             let mut mark = row()
                 .text_color(rgb(palette::INK))
                 .size(px(FIELD))

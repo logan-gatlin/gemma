@@ -77,7 +77,7 @@
   "write": "send output store save overwrite file replace remove release clear null conflict rehearsal channel trial run",
   "io.md#json-data": "parse JSON load file decode validate array data schema null malformed",
   "io.md#replacement-and-append": "append record log repeat duplicate every call serial query",
-  "io.md#save-and-tape-triggers": "Save Tape record recording start pending refused retry wait cancel cable true false trigger savedFile final name mp4 wav",
+  "io.md#save-and-value-recorder-triggers": "Save Value Recorder record recording start pending refused retry wait cancel cable true false trigger savedFile final name mp4 wav",
   "io.md#recording-across-files": "clear truncate empty reset append write loop log record values recorder recording encoder film chunks overwrite switch files change filename yield JSON",
   "io.md#channels": "wireless send receive transmitter receiver broadcast share named bus feedback sender lifetime picker key rename metadata description icon category",
   "keep": "cache memoize persist reuse storage shared local eviction export program web page kept stored results",

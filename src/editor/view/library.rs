@@ -1379,6 +1379,13 @@ impl Editor {
         Some((middle, room.scroll.lines_to(goal)))
     }
 
+    pub(in crate::editor) fn tile_waits(&self, kind: &str, at: Pos) -> bool {
+        let clicked = self.showroom.clicked.as_ref();
+        clicked.is_some_and(|(key, spot)| {
+            key == self.kinds().tile(kind) && !placement::dragged(at - *spot)
+        })
+    }
+
     pub(in crate::editor) fn tile_seat(&self, kind: &str) -> Option<Pos> {
         let room = &self.showroom;
         let at = room.plan.find(self.kinds().tile(kind))?;

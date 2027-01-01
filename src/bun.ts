@@ -333,9 +333,9 @@ function helperAt(url: string | URL) {
 }
 
 const painters: Worker[] = [];
-function* reduce(strip: Omit<import("./thumbnail.ts").Strip, "from" | "to">, height: number) {
-  const count = Math.min(12, availableParallelism(), height);
-  Atomics.store(strip.left, 0, count);
+function* reduce(work: import("./thumbnail.ts").Work, height: number, most = 12) {
+  const count = Math.min(most, availableParallelism(), height);
+  Atomics.store(work.left, 0, count);
   for (let i = 0; i < count; i++) {
     if (!painters[i]) {
       const worker = new Worker(join(dirname(setup[1].file), "thumbnail.js"));
@@ -343,7 +343,7 @@ function* reduce(strip: Omit<import("./thumbnail.ts").Strip, "from" | "to">, hei
       painters.push(worker);
       yield;
     }
-    painters[i].postMessage({ ...strip, from: Math.floor(height * i / count), to: Math.floor(height * (i + 1) / count) });
+    painters[i].postMessage({ ...work, from: Math.floor(height * i / count), to: Math.floor(height * (i + 1) / count) });
   }
 }
 
@@ -536,9 +536,9 @@ async function serve() {
       write("e" + readable(JSON.stringify(explain(error))) + "\n");
       continue;
     }
-    if (target !== undefined) {
+    if (target !== undefined || operation === "snapshot" || operation === "landed") {
       try {
-        run(() => dispatch(["spare", start, target]), true);
+        run(() => dispatch(target === undefined ? ["spare"] : ["spare", start, target]), true);
       } catch (error) {
         console.error(explain(error));
       }

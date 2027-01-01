@@ -46,7 +46,7 @@
           "values": { "text": "ROUND·AND·ROUND·", "size": 80, "weight": "Bold" }
         },
         "order": {
-          "kind": "@gemma/data#pick",
+          "kind": "@gemma/data#get-from-record",
           "inputs": { "data": "letters.textPieces" },
           "values": { "picks": [{ "port": "order", "path": [true, "order"], "type": "number", "lists": 0 }] }
         },

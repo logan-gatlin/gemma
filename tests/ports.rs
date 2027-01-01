@@ -467,13 +467,13 @@ fn with_input(kind: &str, input: &str) -> Engine {
 #[test]
 fn a_removed_record_leaves_the_saved_field_open_to_a_different_kind() {
     let mut engine = with_input(
-        "pick",
+        "get-from-record",
         "static test = 'out data:record(Value:boolean)'; execute() { return { data: { Value: true } }; }",
     );
     engine.fixture("first", library_node("first")).unwrap();
     let mut nodes = json!({
         "s":{"kind":"source"},
-        "p":{"kind":"pick","values":{"picks":[{"port":"v","path":["Value"],"type":"number","lists":0}]}},
+        "p":{"kind":"get-from-record","values":{"picks":[{"port":"v","path":["Value"],"type":"number","lists":0}]}},
         "read":{"kind":"first","inputs":{"a":"p.value0"}}
     });
     let empty = graph(nodes.clone());

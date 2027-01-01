@@ -1,11 +1,11 @@
 [workspace]
-members = ["film", "film/length", "live", "release", "shared", "sound", "start", "tests/measure", "tests/pointer", "website/engine"]
+members = ["feel", "film", "film/length", "live", "release", "shared", "sound", "start", "tests/measure", "tests/pointer", "website/engine"]
 default-members = [".", "film", "film/length", "live", "shared", "sound", "start", "tests/measure", "tests/pointer"]
 exclude = ["forks"]
 
 [package]
 name = "gemma"
-version = "0.0.31"
+version = "0.0.32"
 edition = "2024"
 license = "MIT"
 autotests = false

@@ -442,7 +442,7 @@ export type Order =
   | Call<"playPress", [id: string, value: number]>
   | Call<"reset", []>
   | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"uiAction">[2], screen: Taken<"uiAction">[3]]> | Call<"aim", [id: string, key: string, aim: Taken<"aim">[2], screen: Taken<"aim">[3]]>
-  | Call<"spare", [start: number, target: number]>
+  | Call<"spare", [start?: number, target?: number]>
   | Call<"snapshot", Taken<"previewSnapshot">> | Call<"landed", Taken<"landed">>
   | Call<"inspect", [key: number, question: import("./inspect.ts").Question | null]>
   | Call<"disable", [id: string, display: boolean, stops: number]> | Call<"buffer", [id: string, port: string, format?: string | null]> | Call<"filmed" | "pose" | "feeds" | "draws", [id: string, port: string]> | Call<"photo", [pose: number]>

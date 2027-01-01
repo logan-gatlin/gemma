@@ -484,6 +484,7 @@ impl Comparison {
             kinds: BTreeMap::new(),
             interfaces: editor.worker.snapshot.interfaces.clone(),
             displays: editor.worker.previews.displays.clone(),
+            surveys: editor.surveys(),
         };
         if let Some(update) = &before.extras.update {
             if now.graph != update.original.graph || now.layout != update.original.layout {
@@ -1119,7 +1120,7 @@ impl Comparison {
             .inset_0()
             .occlude()
             .overflow_hidden()
-            .child(paper::sheet(camera.pan, scale, home.is_some()))
+            .child(paper::sheet(camera.pan, scale))
             .children(ghosts)
             .children(layers)
             .children(cables)

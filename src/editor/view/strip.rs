@@ -73,7 +73,7 @@ impl Editor {
             (false, speed) => speed,
         };
         let words = self.words(broad, cx);
-        let trail = self.trail(cx);
+        let trail = self.trail(broad, cx);
         let file = self.file_bar.update(cx, |bar, cx| bar.state(INK, cx));
         row()
             .min_w_0()

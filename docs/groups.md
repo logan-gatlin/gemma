@@ -13,11 +13,11 @@ By default the nodes inside and outside a group run in the same tick, in cable o
     "percent": {
       "name": "Percent",
       "inputs": { "Amount": "source.value" },
-      "outputs": { "Share": "range.progress" },
+      "outputs": { "Share": "normalize.progress" },
       "ends": [[0, 0], [900, 0]],
       "nodes": {
-        "range": {
-          "kind": "@gemma/math#range",
+        "normalize": {
+          "kind": "@gemma/math#normalize",
           "inputs": { "value": "in.Amount" }
         }
       }
@@ -39,11 +39,11 @@ The `ends` field gives the positions of the input and output ends inside the gro
 | Connection | Meaning |
 | --- | --- |
 | `"Amount": "source.value"` | The group receives 75 from Number on its Amount input. |
-| `"value": "in.Amount"` | Inside the group, the special id `in` exposes Amount to Range. |
-| `"Share": "range.progress"` | The group exposes the Progress output of Range as Share. |
+| `"value": "in.Amount"` | Inside the group, the special id `in` exposes Amount to Normalize. |
+| `"Share": "normalize.progress"` | The group exposes the Progress output of Normalize as Share. |
 | `"value": "percent.Share"` | Outside the group, Clamp receives Share. |
 
-With Range’s default limits of 0 and 100, an Amount of 75 produces a Share of 0.75.
+With Normalize’s default limits of 0 and 100, an Amount of 75 produces a Share of 0.75.
 A [package](packages.md#ready-made-groups) can make a saved group available in other projects.
 
 ## Independent groups
@@ -74,7 +74,7 @@ At the start of a tick each group reads the latest complete values from the othe
   A receiving tick can take part of a block or combine several blocks.
 
 [Step](time.md#step) uses the same exchange rule.
-With Percent independent and the project at the start, Range has no value from Number on the first step.
+With Percent independent and the project at the start, Normalize has no value from Number on the first step.
 On the second it receives 75 and produces 0.75.
 Clamp receives 0.75 on the third step.
 

@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     cell::Cell,
     collections::VecDeque,
-    sync::{LazyLock, Mutex},
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -301,6 +304,7 @@ fn listen(asks: &mpsc::UnboundedSender<Ask>) {
         for happening in story.happened.drain(..) {
             keep(&mut kept, happening);
         }
+        WAITS.store(story.waits(), Relaxed);
         drop(kept);
         if quiet && story.rests() {
             beats.rest();
@@ -323,8 +327,9 @@ fn listen(asks: &mpsc::UnboundedSender<Ask>) {
 
 struct Second {
     at: Instant,
-    hand: Vec<f32>,
-    picture: Vec<f32>,
+    hand: Vec<(Instant, f32)>,
+    picture: Vec<(Instant, f32)>,
+    whole: Vec<(Instant, f32)>,
     slowest: Option<Slow>,
     stuck: Vec<f32>,
     gaps: Vec<f32>,
@@ -333,6 +338,7 @@ struct Second {
 }
 
 static SECONDS: Mutex<VecDeque<Second>> = Mutex::new(VecDeque::new());
+static WAITS: AtomicUsize = AtomicUsize::new(0);
 
 fn keep(kept: &mut VecDeque<Second>, happening: Happening) {
     let at = happening.slow().at;
@@ -347,6 +353,7 @@ fn keep(kept: &mut VecDeque<Second>, happening: Happening) {
             at,
             hand: vec![],
             picture: vec![],
+            whole: vec![],
             slowest: None,
             stuck: vec![],
             gaps: vec![],
@@ -357,8 +364,12 @@ fn keep(kept: &mut VecDeque<Second>, happening: Happening) {
     let second = kept.back_mut().unwrap();
     match happening {
         Happening::Touch(slow) => {
-            second.hand.extend(slow.hand.map(|ms| ms as f32));
-            second.picture.extend(slow.picture.map(|ms| ms as f32));
+            if slow.finished {
+                let own = |ms| (slow.start, ms as f32);
+                second.hand.extend(slow.hand.map(own));
+                second.picture.extend(slow.picture.map(own));
+                second.whole.push(own(slow.longest()));
+            }
             let longest = second.slowest.as_ref().map_or(0., Slow::longest);
             if slow.longest() > longest {
                 second.slowest = Some(slow);
@@ -413,16 +424,60 @@ pub fn numbers(since: Instant) -> Numbers {
     let kept = SECONDS.lock().unwrap_or_else(|e| e.into_inner());
     let seconds = || kept.iter().filter(|second| second.at >= since);
     let spread = |part: fn(&Second) -> &Vec<f32>| Spread::of(seconds().flat_map(part).copied());
+    let touches = |part: fn(&Second) -> &Vec<(Instant, f32)>| {
+        Spread::of(seconds().flat_map(part).map(|(_, ms)| *ms))
+    };
     let worst = seconds().filter_map(|second| second.slowest.as_ref());
     Numbers {
-        hand: spread(|second| &second.hand),
-        picture: spread(|second| &second.picture),
+        hand: touches(|second| &second.hand),
+        picture: touches(|second| &second.picture),
         worst: worst
             .max_by(|a, b| a.longest().total_cmp(&b.longest()))
             .cloned(),
         stuck: spread(|second| &second.stuck),
         gaps: spread(|second| &second.gaps),
         late_ticks: spread(|second| &second.ticks),
+        lost: seconds().map(|second| second.lost).sum(),
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Times {
+    pub hand: Vec<f32>,
+    pub touches: Vec<[f32; 2]>,
+    pub picture: Vec<f32>,
+    pub stuck: Vec<f32>,
+    pub gaps: Vec<f32>,
+    pub worst: Option<Slow>,
+    pub waits: usize,
+    pub lost: usize,
+}
+
+pub fn times(since: Instant) -> Times {
+    thread::sleep(LOOK);
+    let kept = SECONDS.lock().unwrap_or_else(|e| e.into_inner());
+    let seconds = || kept.iter().filter(|second| second.at >= since);
+    let all = |part: fn(&Second) -> &Vec<f32>| seconds().flat_map(part).copied().collect();
+    let touches = |part: fn(&Second) -> &Vec<(Instant, f32)>| {
+        let own = kept.iter().flat_map(part);
+        own.filter(|(start, _)| *start >= since).copied()
+    };
+    let whole = |(start, ms): (Instant, f32)| {
+        let start = (start - since).as_secs_f32() * 1000.;
+        [start, start + ms]
+    };
+    let worst = kept.iter().filter_map(|second| second.slowest.as_ref());
+    let worst = worst.filter(|slow| slow.start >= since);
+    Times {
+        hand: touches(|second| &second.hand).map(|own| own.1).collect(),
+        touches: touches(|second| &second.whole).map(whole).collect(),
+        picture: touches(|second| &second.picture).map(|own| own.1).collect(),
+        stuck: all(|second| &second.stuck),
+        gaps: all(|second| &second.gaps),
+        worst: worst
+            .max_by(|a, b| a.longest().total_cmp(&b.longest()))
+            .cloned(),
+        waits: WAITS.load(Relaxed),
         lost: seconds().map(|second| second.lost).sum(),
     }
 }

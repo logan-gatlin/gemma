@@ -337,8 +337,8 @@ async fn remap_scales_a_unit_input_and_preserves_overshoot() {
 }
 
 #[tokio::test]
-async fn range_places_a_value_between_two_ends() {
-    let mut engine = engine("range").await;
+async fn normalize_places_a_value_between_two_ends() {
+    let mut engine = engine("normalize").await;
     for (value, low, high, expected) in [
         (-90., -90., 90., Some(0.)),
         (0.7, 0.1, 0.7, Some(1.)),
@@ -349,7 +349,7 @@ async fn range_places_a_value_between_two_ends() {
     ] {
         let config = Values::from([("low".into(), json!(low)), ("high".into(), json!(high))]);
         let inputs = Values::from([("value".into(), json!(value))]);
-        let output = engine.execute("range", &config, &inputs).unwrap();
+        let output = engine.execute("normalize", &config, &inputs).unwrap();
         assert_eq!(output["progress"].as_f64(), expected);
     }
 }

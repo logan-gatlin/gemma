@@ -177,5 +177,5 @@ Speaker and `write("sound:?append", audio)` provide playback in the editor, an e
 “Save film” and “Save sound” start upstream nodes with a Start input, such as Envelope, unless a cable controls the start.
 Save waits for frames that rounding places in the next block and pads only the end of the file.
 
-The [`save` input](io.md#save-and-tape-triggers) triggers recording during playback.
+The [`save` input](io.md#save-and-value-recorder-triggers) triggers recording during playback.
 The “Save film” command on the card starts an [exact run](time.md#exact-runs).

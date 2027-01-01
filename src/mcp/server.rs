@@ -1,5 +1,5 @@
 use super::{
-    docs, picture,
+    docs, picture, started,
     table::{Does, Table as _},
     wire,
 };
@@ -22,6 +22,7 @@ const META: &str = "io.modelcontextprotocol";
 const FRESH: u64 = 3_600_000;
 const LONGEST: usize = 24;
 const LEAST: u64 = 50;
+const SEATS: u64 = 100;
 
 const BAD_MESSAGE: i32 = -32600;
 const NO_METHOD: i32 = -32601;
@@ -36,6 +37,13 @@ User messages come first in any reply. Use `look` to see the project. Questions 
 Search by purpose with `find` and connect small existing nodes so the user can change each part. Only write a node for a step no combination can do, and explain why.
 Check the result with `picture` or `film`. Answer in `say`, then return to `wait`.";
 
+const SEATED: &str = "You are the AI in the chat of Gemma, a node editor that is open on the user’s screen. Their messages come from that chat, and everything you write appears there word by word. Write short and plain, without paths or the names of tools. Use **bold**, lists, backticks, web links, or [[Card]] to refer to a card.
+User messages come first in any reply. Use `look` to see the project. Questions need no edits. Work only when asked.
+`do` starts automatically and pauses for the user. If a message arrives mid-batch, the steps continue. Revise with `queue`, `wait` for the result, or end your turn: the result comes to you as soon as the steps are done. Never resend a batch.
+Search by purpose with `find` and connect small existing nodes so the user can change each part. Only write a node for a step no combination can do, and explain why.
+Check the result with `picture` or `film`. Use `say` only to offer choices or to tell your state, and end your turn after a question or when you are done.";
+
+const RESULT: &str = "Wait for the result of a batch. Ends also when the user writes or stops you, and after a while.";
 const WAIT: &str = "Listen for the user’s message, answer, Stop or a batch result. A quiet timeout means you can listen again.";
 const CALL_ME: &str = "Take a seat: your name on your pointer as the user should read it, e.g. \"Claude\". Answers with your mark, the `as` of every other call. Once at the start of a conversation; with `as`, a new name for the pointer you have.";
 const MARK: &str = "Your mark, from `call_me`.";
@@ -100,7 +108,16 @@ fn said(text: &str, failed: bool) -> Value {
     json!({"content": [{"type": "text", "text": text}], "isError": failed})
 }
 
+fn told() -> &'static str {
+    if seat().is_some() { SEATED } else { FIRST }
+}
+
+fn seat() -> Option<String> {
+    std::env::var(started::SEAT).ok()
+}
+
 fn tools() -> Vec<Value> {
+    let own = seat().is_some();
     let tool = |name: &str, told: &str, schema: Value, does: Does| {
         let changes = matches!(does, Does::Changes | Does::Queues);
         json!({
@@ -115,6 +132,9 @@ fn tools() -> Vec<Value> {
         })
     };
     let seated = |mut schema: Value, needed: bool| {
+        if own {
+            return schema;
+        }
         schema["properties"]["as"] = json!({"type": "string", "description": MARK});
         if needed {
             let mut required = vec![json!("as")];
@@ -124,6 +144,7 @@ fn tools() -> Vec<Value> {
         schema
     };
     let wait = json!({
+        "required": if own { vec!["batch"] } else { vec![] },
         "type": "object",
         "properties": {
             "batch": {"type": "string", "description": "Ends also when this batch has ended, e.g. \"q3\"."}
@@ -147,7 +168,12 @@ fn tools() -> Vec<Value> {
     });
     let door = [
         tool("call_me", CALL_ME, seated(name, false), Does::Shows),
-        tool("wait", WAIT, seated(wait, true), Does::Reads),
+        tool(
+            "wait",
+            if own { RESULT } else { WAIT },
+            seated(wait, true),
+            Does::Reads,
+        ),
         tool(
             "docs",
             docs::TOLD,
@@ -167,7 +193,9 @@ fn tools() -> Vec<Value> {
             Does::Reads,
         ),
     ];
-    table.chain(door).collect()
+    let all = table.chain(door);
+    all.filter(|tool| !own || tool["name"] != "call_me")
+        .collect()
 }
 
 fn takes(schema: &Value) -> String {
@@ -232,7 +260,9 @@ fn wrong(name: &str, schema: &Value, with: &mut Value) -> Option<String> {
 
 fn patience(client: &Value) -> u64 {
     let name = client["name"].as_str().unwrap_or_default();
-    if name.starts_with("claude-code") {
+    if seat().is_some() {
+        SEATS
+    } else if name.starts_with("claude-code") {
         28800
     } else if name.starts_with("codex") {
         270
@@ -250,7 +280,7 @@ impl Server {
         if let Some(editor) = &self.desk().editor {
             return Ok(editor.clone());
         }
-        let editor = Arc::new(wire::reach()?);
+        let editor = Arc::new(wire::reach(seat().is_none())?);
         self.desk().editor = Some(editor.clone());
         let (server, hears) = (self.clone(), editor.clone());
         thread::spawn(move || {
@@ -297,12 +327,7 @@ impl Server {
             .flatten()
             .map(|part| match part["picture"].as_str() {
                 Some(data) => {
-                    let kind = if data.starts_with("/9j/") {
-                        "jpeg"
-                    } else {
-                        "png"
-                    };
-                    json!({"type": "image", "data": data, "mimeType": format!("image/{kind}")})
+                    json!({"type": "image", "data": data, "mimeType": super::kind(data)})
                 }
                 None => json!({"type": "text", "text": part["text"]}),
             })
@@ -371,6 +396,7 @@ impl Server {
         let own = with
             .as_object_mut()
             .and_then(|with| with.shift_remove("as"));
+        let own = own.or_else(|| seat().map(Value::from));
         let mut desk = self.desk();
         desk.count += 1;
         let at = desk.count;
@@ -396,6 +422,7 @@ pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
     match words.next().as_deref() {
         None => serve(),
         Some(word) if wire::starts(word) => return wire::start(),
+        Some(started::HOLD) => return started::hold(words),
         Some(_) => {
             eprintln!("Usage: gemma mcp");
             return 2;
@@ -461,11 +488,11 @@ fn serve() {
                 server.desk().patience = patience(&words["clientInfo"]);
                 let asked = words["protocolVersion"].as_str().unwrap_or_default();
                 let version = if OLD.contains(&asked) { asked } else { OLD[0] };
-                let hello = json!({"protocolVersion": version, "capabilities": can, "serverInfo": own(), "instructions": FIRST});
+                let hello = json!({"protocolVersion": version, "capabilities": can, "serverInfo": own(), "instructions": told()});
                 answer(id, false, hello);
             }
             "server/discover" if new => {
-                let hello = json!({"supportedVersions": [NEW], "capabilities": can, "instructions": FIRST, "ttlMs": FRESH, "cacheScope": "public"});
+                let hello = json!({"supportedVersions": [NEW], "capabilities": can, "instructions": told(), "ttlMs": FRESH, "cacheScope": "public"});
                 answer(id, true, hello);
             }
             "ping" => {

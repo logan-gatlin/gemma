@@ -15,19 +15,19 @@
       "inputs": { "Trigger": "taps.on", "Wait": "wait.value" },
       "outputs": { "Pulse": "ignore-pass.result" },
       "nodes": {
-        "ignore-edge": { "kind": "@gemma/signals#rising-edge", "values": {"hold": 0}, "inputs": {"trigger": "in.Trigger"} },
+        "ignore-edge": { "kind": "@gemma/signals#turns-on", "values": {"hold": 0}, "inputs": {"trigger": "in.Trigger"} },
         "ignore-clock": { "kind": "@gemma/motion#clock" },
         "ignore-since": { "kind": "@gemma/math#math", "values": { "op": "Subtract" }, "inputs": {"a": "ignore-clock.elapsed", "b": "~ignore-remember.stored"} },
         "ignore-rounded": { "kind": "@gemma/math#math", "values": { "op": "Add", "b": 1e-09 }, "inputs": {"a": "ignore-since.result"} },
         "ignore-ready": { "kind": "@gemma/math#compare", "values": {"op": "≥", "b": 0.5}, "inputs": {"a": "ignore-rounded.result", "b": "in.Wait"} },
         "ignore-first": { "kind": "@gemma/signals#switch", "values": {"case1": true}, "inputs": {"case0": "ignore-ready.result"} },
         "ignore-pass": { "kind": "@gemma/math#logic", "values": { "op": "AND" }, "inputs": {"a": "ignore-edge.pulse", "b": "ignore-first.selected"} },
-        "ignore-remember": { "kind": "@gemma/signals#sample", "inputs": {"value": "ignore-clock.elapsed", "trigger": "ignore-pass.result"} }
+        "ignore-remember": { "kind": "@gemma/signals#capture-value", "inputs": {"value": "ignore-clock.elapsed", "trigger": "ignore-pass.result"} }
       }
     },
-    "taps": { "kind": "@gemma/motion#steps", "values": {"pads": [false, true, false, true, false, true, false, false, false, true, false, true, false, true, false, false]} },
+    "taps": { "kind": "@gemma/motion#step-sequencer", "values": {"pads": [false, true, false, true, false, true, false, false, false, true, false, true, false, true, false, false]} },
     "wait": { "kind": "@gemma/basics#number", "values": {"value": 0.75} },
-    "stretch": { "kind": "@gemma/signals#rising-edge", "values": {"hold": 0.065}, "inputs": {"trigger": "ignore.Pulse"} },
+    "stretch": { "kind": "@gemma/signals#turns-on", "values": {"hold": 0.065}, "inputs": {"trigger": "ignore.Pulse"} },
     "pulse": { "kind": "@gemma/motion#smooth", "values": {"rise": 0, "fall": 0}, "inputs": {"value": "stretch.pulse"} },
     "press": { "kind": "@gemma/motion#smooth", "values": {"rise": 0, "fall": 0}, "inputs": {"value": "taps.on"} },
     "before": { "kind": "@gemma/motion#history", "values": {"back": 1.6, "count": 97}, "inputs": {"value": "press.result"} },

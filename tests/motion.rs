@@ -416,14 +416,14 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
 }
 
 #[tokio::test]
-async fn steps_strike_once_for_each_lit_pad_even_beside_another() {
-    let mut engine = library(&["steps"]).await;
+async fn the_step_sequencer_strikes_once_for_each_lit_pad_even_beside_another() {
+    let mut engine = library(&["step-sequencer"]).await;
     let lit = [0, 6, 7, 15];
     let pads: Vec<_> = (0..16).map(|i| lit.contains(&i)).collect();
     let config = values(json!({"pads":pads}));
     for tick in -64..128_i32 {
         let inputs = values(json!({"position":f64::from(tick) / 16.}));
-        let out = engine.execute("steps", &config, &inputs).unwrap();
+        let out = engine.execute("step-sequencer", &config, &inputs).unwrap();
         let on = lit.contains(&tick.rem_euclid(64).div_euclid(4)) && tick.rem_euclid(4) < 2;
         assert_eq!(out["on"], json!(on), "{tick}");
     }

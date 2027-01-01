@@ -338,13 +338,22 @@ pub struct Kinds {
     pub cards: Option<Arc<Cards>>,
 }
 
+fn gone(stem: &str) -> String {
+    format!("Missing · {stem}")
+}
+
 impl Kinds {
     pub fn meet(&mut self, graph: &gemma::Graph) {
         let kept = self.cards.as_deref().map(|cards| &cards.kinds);
         for node in &graph.nodes {
             let own = || {
                 let known = kept.and_then(|kinds| kinds.get(&node.kind));
-                Arc::new(NodeKind::unread(&node.kind, known))
+                let mut kind = NodeKind::unread(&node.kind, known);
+                let nodes = &self.project.nodes;
+                if known.is_none() && !nodes.is_empty() && !nodes.contains_key(&node.kind) {
+                    kind.metadata.name = gone(&node.kind);
+                }
+                Arc::new(kind)
             };
             self.library.entry(node.kind.clone()).or_insert_with(own);
         }
@@ -543,7 +552,7 @@ impl Catalog {
                 None => (self.next_kind(doc), None),
             };
             let name = original.as_ref().map(|entry| entry.metadata.name.clone());
-            let name = name.unwrap_or_else(|| format!("Missing · {stem}"));
+            let name = name.unwrap_or_else(|| gone(stem));
             let mut entry = NodeKind::inert(&mut doc.live, &key, &name, Arc::new(signature))?;
             let runnable = entry.source.clone();
             entry.stem = stem.clone();

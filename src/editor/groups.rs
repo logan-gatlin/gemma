@@ -27,12 +27,32 @@ struct Dive {
     from: Camera,
     to: Camera,
     share: Glide,
-    fold: bool,
+}
+
+#[derive(Clone)]
+struct Flight {
+    depth: usize,
+    share: Glide,
+    left: Option<Left>,
+    area: Bounds<Pixels>,
+}
+
+#[derive(Clone)]
+struct Left {
+    levels: Vec<Level>,
+    camera: Camera,
+    viewport: Viewport,
+}
+
+pub(super) struct Stepped {
+    camera: Camera,
+    left: Option<usize>,
 }
 
 #[derive(Clone, Default)]
 pub(super) struct Levels {
     open: Vec<Level>,
+    flight: Option<Flight>,
     dive: Option<Dive>,
     glide: Option<Glide>,
     left: Option<Camera>,
@@ -61,6 +81,55 @@ impl Levels {
         match self.open.first_mut() {
             Some(level) => (level.camera, &mut level.viewport),
             None => (camera, viewport),
+        }
+    }
+
+    fn leave(
+        &mut self,
+        depth: usize,
+        camera: &mut Camera,
+        viewport: &mut Viewport,
+    ) -> Option<Left> {
+        if depth >= self.open.len() {
+            return None;
+        }
+        let levels = self.open.split_off(depth);
+        let view = viewport.size();
+        let left = Left {
+            camera: std::mem::replace(camera, levels[0].camera),
+            viewport: std::mem::replace(viewport, levels[0].viewport.clone()),
+            levels,
+        };
+        if let Some(view) = view.filter(|_| viewport.size().is_some()) {
+            viewport.update(camera, view, &[]);
+        }
+        Some(left)
+    }
+
+    fn return_to(&mut self, mut left: Left, camera: &mut Camera, viewport: &mut Viewport) {
+        left.levels[0].camera = std::mem::replace(camera, left.camera);
+        left.levels[0].viewport = std::mem::replace(viewport, left.viewport);
+        self.open.extend(left.levels);
+    }
+
+    fn step_in(&mut self, camera: &mut Camera) -> Stepped {
+        let flight = self.flight.as_ref();
+        let left = flight.and_then(|flight| Some((flight.depth, flight.left.clone()?)));
+        let stepped = Stepped {
+            camera: *camera,
+            left: left.as_ref().map(|(depth, _)| *depth),
+        };
+        if let Some((_, mut left)) = left {
+            left.levels[0].camera = std::mem::replace(camera, left.camera);
+            self.open.extend(left.levels);
+        }
+        stepped
+    }
+
+    fn step_home(&mut self, stepped: &Stepped, camera: &mut Camera) {
+        *camera = stepped.camera;
+        if let Some(depth) = stepped.left {
+            self.open.truncate(depth);
         }
     }
 
@@ -184,15 +253,6 @@ impl Camera {
             pan: outer.project(self.pan),
             log_zoom: self.log_zoom + outer.log_zoom,
         }
-    }
-
-    fn around(self, window: Self) -> Self {
-        let mut outer = Self {
-            pan: Pos::default(),
-            log_zoom: self.log_zoom - window.log_zoom,
-        };
-        outer.pan = self.pan - window.pan * outer.scale();
-        outer
     }
 
     fn towards(self, end: Self, t: f32) -> Self {
@@ -651,40 +711,31 @@ impl Editor {
         self.extent(group.members.iter().map(String::as_str).chain(ends))
     }
 
-    pub(super) fn glimpse(&self, group: &NodeGroup) -> Option<Camera> {
-        let window = self.layouts.get(&group.id)?.window();
-        let area = window.inset(px(GLIMPSE_MARGIN));
-        Some(Camera::framing(self.inside(group)?, area, LARGEST_GLIMPSE))
+    pub(super) fn window_of(&self, group: &NodeGroup) -> Option<Camera> {
+        self.window_onto(group, group)
     }
 
-    pub(super) fn window_of(&self, group: &NodeGroup) -> Option<Camera> {
-        let mut inside = self.glimpse(group)?;
-        inside.pan += *self.positions.get(&group.id)?;
+    fn window_onto(&self, holder: &NodeGroup, shown: &NodeGroup) -> Option<Camera> {
+        let window = self.layouts.get(&holder.id)?.window();
+        let area = window.inset(px(GLIMPSE_MARGIN));
+        let mut inside = Camera::framing(self.inside(shown)?, area, LARGEST_GLIMPSE);
+        inside.pan += *self.positions.get(&holder.id)?;
         Some(inside)
     }
 
     pub(super) fn stop_navigation(&mut self) {
         self.levels.glide = None;
-        self.levels.dive.take_if(|dive| !dive.fold);
+        self.levels.dive = None;
     }
 
     pub(super) fn settle_view(&mut self) {
+        self.levels.flight = None;
+        self.settle_camera();
+    }
+
+    fn settle_camera(&mut self) {
         if let Some(dive) = self.levels.dive.take() {
             self.camera = dive.to;
-            if dive.fold
-                && dive.share.end() == 0.
-                && let Some(level) = self.levels.open.pop()
-            {
-                (self.camera, self.viewport) = (level.camera, level.viewport);
-                self.selected = self
-                    .worker
-                    .snapshot
-                    .graph
-                    .group(&level.group)
-                    .map(|g| g.id.clone())
-                    .into_iter()
-                    .collect();
-            }
         }
         if let Some(glide) = self.levels.glide.take() {
             self.camera.zoom_to(self.pointer, glide.end());
@@ -693,20 +744,15 @@ impl Editor {
 
     pub(super) fn destination(&self) -> Camera {
         let dive = self.levels.dive.as_ref();
-        let mut camera = dive.map_or(self.camera, |dive| {
-            if dive.fold && dive.share.end() == 0. {
-                self.levels
-                    .open
-                    .last()
-                    .map_or(dive.to, |level| level.camera)
-            } else {
-                dive.to
-            }
-        });
+        let mut camera = dive.map_or(self.camera, |dive| dive.to);
         if let Some(glide) = &self.levels.glide {
             camera.zoom_to(self.pointer, glide.end());
         }
         camera
+    }
+
+    pub(super) fn view_rests(&self) -> bool {
+        self.levels.flight.is_none() && self.camera == self.destination()
     }
 
     pub(super) fn scroll(&mut self, scroll: ScrollDelta, held: [bool; 2], least: f32) {
@@ -722,7 +768,7 @@ impl Editor {
             self.camera = goal;
             return;
         }
-        if self.levels.dive.is_some() {
+        if self.levels.dive.is_some() || self.levels.flight.is_some() {
             self.settle_view();
         }
         let now = self.pace.now();
@@ -748,21 +794,23 @@ impl Editor {
             from = from.towards(to, 1. - FARTHEST / zoom);
         }
         self.camera = from;
-        self.levels.dive = Some(Dive {
-            from,
-            to,
-            share,
-            fold: false,
-        });
+        self.levels.dive = Some(Dive { from, to, share });
     }
 
     pub(super) fn advance_view(&mut self, view: gpui::Size<Pixels>) -> bool {
         let now = self.pace.time;
+        let here = self.viewport.has(view);
+        let crowds = !self.shifts.gathers.is_empty();
+        let lasts = |flight: &mut Flight| {
+            here && flight.share.moving(now) && !(crowds && flight.left.is_some())
+        };
+        self.levels.flight.take_if(|flight| !lasts(flight));
+        let flies = self.levels.flight.is_some();
         let Levels { dive, glide, .. } = &self.levels;
         if dive.is_none() && glide.is_none() {
-            return false;
+            return flies;
         }
-        if self.viewport.has(view) {
+        if here {
             if let Some(glide) = glide.as_ref().filter(|glide| glide.moving(now)) {
                 self.camera.zoom_to(self.pointer, glide.at(now));
                 return true;
@@ -772,8 +820,8 @@ impl Editor {
                 return true;
             }
         }
-        self.settle_view();
-        false
+        self.settle_camera();
+        flies
     }
 
     fn put_down(&mut self) {
@@ -789,95 +837,178 @@ impl Editor {
     }
 
     pub(super) fn enter_group(&mut self, id: &str, view: gpui::Size<Pixels>) {
-        let Some(group) = self.worker.snapshot.graph.group(id).cloned() else {
-            return;
-        };
-        self.settle_view();
-        self.put_down();
-        let outer = self.camera;
-        let from = self.window_of(&group).map(|inside| inside.through(outer));
-        let goal = self.sheet_extent(&group).map_or(outer, |bounds| {
-            Camera::framing(bounds, view::clear_area(view), outer.scale().max(1.6))
-        });
-        self.levels.open.push(Level {
-            group: group.id,
-            camera: outer,
-            viewport: std::mem::replace(&mut self.viewport, Viewport::of(view)),
-        });
-        self.turn_envelope(from, goal, true);
+        self.enter_groups(&[id.to_owned()], view);
     }
 
-    fn turn_envelope(&mut self, from: Option<Camera>, to: Camera, opening: bool) {
-        let t = if opening { 0. } else { 1. };
-        let share = Glide::coast(t, 1. - t, motion::TRAVEL, self.pace.now());
-        let from = from.unwrap_or(to);
-        self.camera = if opening { from } else { to };
-        self.levels.dive = Some(Dive {
-            from,
-            to,
+    fn enter_groups(&mut self, path: &[String], view: gpui::Size<Pixels>) {
+        let graph = &self.worker.snapshot.graph;
+        if path.is_empty() || path.iter().any(|id| graph.group(id).is_none()) {
+            return;
+        }
+        let flight = self.levels.flight.as_ref();
+        let left = flight.and_then(|flight| flight.left.as_ref());
+        if left.is_some_and(|left| left.levels.iter().map(|level| &level.group).eq(path)) {
+            self.turn_flight();
+            return;
+        }
+        self.settle_view();
+        self.put_down();
+        let view = self.viewport.size().unwrap_or(view);
+        let depth = self.levels.open.len();
+        for group in path {
+            self.levels.open.push(Level {
+                group: group.clone(),
+                camera: self.camera,
+                viewport: std::mem::replace(&mut self.viewport, Viewport::of(view)),
+            });
+            if let Some(whole) = Camera::over(&self.canvas_bounds(), view, 1.) {
+                self.camera = whole;
+            }
+        }
+        self.fly_from(depth, None, 0.);
+    }
+
+    fn fly_from(&mut self, depth: usize, left: Option<Left>, at: f32) {
+        let now = self.pace.now();
+        let end = if left.is_some() { 0. } else { 1. };
+        let share = Glide::coast(at, end, motion::TRAVEL.mul_f32((at - end).abs()), now);
+        self.levels.flight = share.moving(now).then(|| Flight {
+            depth,
             share,
-            fold: true,
+            left,
+            area: Bounds::default(),
         });
-        if !motion::enabled() || from == to {
-            self.settle_view();
+    }
+
+    fn flight_at(&self, whole: f32) -> f32 {
+        let flight = self.levels.flight.as_ref();
+        flight.map_or(whole, |flight| flight.share.at(self.pace.now()))
+    }
+
+    pub(super) fn turn_flight(&mut self) {
+        let Some(flight) = &mut self.levels.flight else {
+            return;
+        };
+        let depth = flight.depth;
+        let Some(left) = flight.left.take() else {
+            self.leave_to(depth);
+            return;
+        };
+        let at = self.flight_at(0.);
+        self.settle_camera();
+        self.put_down();
+        self.levels
+            .return_to(left, &mut self.camera, &mut self.viewport);
+        self.canvas.step_over();
+        self.fly_from(depth, None, at);
+    }
+
+    pub(super) fn turning_envelope(&self) -> Option<(usize, f32)> {
+        let flight = self.levels.flight.as_ref()?;
+        Some((flight.depth, flight.share.at(self.pace.time)))
+    }
+
+    pub(super) fn turn_over(&mut self, area: Bounds<Pixels>) {
+        if let Some(flight) = &mut self.levels.flight {
+            flight.area = area;
         }
     }
 
-    pub(super) fn turning_envelope(&self) -> Option<(Camera, f32)> {
-        let dive = self.levels.dive.as_ref().filter(|dive| dive.fold)?;
-        Some((
-            self.levels.open.last()?.camera,
-            dive.share.at(self.pace.time),
-        ))
+    pub(super) fn turns_at(&self, at: Pos) -> bool {
+        let flight = self.levels.flight.as_ref();
+        flight.is_some_and(|flight| flight.area.contains(&at))
+    }
+
+    pub(super) fn step_in(&mut self) -> Stepped {
+        let stepped = self.levels.step_in(&mut self.camera);
+        if stepped.left.is_some() {
+            self.canvas.step_over();
+        }
+        let Some((depth, at)) = self.turning_envelope() else {
+            return stepped;
+        };
+        let graph = &self.worker.snapshot.graph;
+        let level = &self.levels.open[depth];
+        let shown = self.open_group().and_then(|id| graph.group(id));
+        let holder = graph.group(&level.group);
+        let from = holder.zip(shown).and_then(|(holder, shown)| {
+            let inside = self.window_onto(holder, shown)?;
+            Some(inside.through(level.camera))
+        });
+        if let Some(from) = from {
+            self.camera = from.towards(self.camera, at);
+        }
+        stepped
+    }
+
+    pub(super) fn step_home(&mut self, stepped: &Stepped) {
+        self.levels.step_home(stepped, &mut self.camera);
+        if stepped.left.is_some() {
+            self.canvas.step_over();
+        }
+    }
+
+    pub(super) fn outer(&self, depth: usize) -> (&str, Camera) {
+        let level = &self.levels.open[depth];
+        (&level.group, level.camera)
+    }
+
+    pub(super) fn outside<T>(&mut self, depth: usize, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let inside = self.levels.open.split_off(depth);
+        let camera = std::mem::replace(&mut self.camera, inside[0].camera);
+        self.canvas.step_over();
+        let drawn = draw(self);
+        self.canvas.step_over();
+        self.camera = camera;
+        self.levels.open.extend(inside);
+        drawn
     }
 
     pub(super) fn leave_to(&mut self, depth: usize) {
-        if depth >= self.levels.open.len() {
-            return;
+        let flight = self.levels.flight.as_ref();
+        let turns = flight.is_some_and(|flight| flight.depth == depth && flight.left.is_none());
+        let at = if turns { self.flight_at(1.) } else { 1. };
+        if let Some(left) = self.step_out(depth) {
+            self.canvas.step_over();
+            self.fly_from(depth, Some(left), at);
         }
-        self.settle_view();
-        if depth >= self.levels.open.len() {
-            return;
-        }
-        self.put_down();
-        let inner = self.camera;
-        let mut left = self.levels.open.drain(depth..);
-        let level = left.next().expect("an open group");
-        let direct = left.next().is_none();
-        drop(left);
-        (self.camera, self.viewport) = (level.camera, level.viewport);
-        let group = self.worker.snapshot.graph.group(&level.group).cloned();
-        let window = group.as_ref().filter(|_| direct);
-        let window = window.and_then(|group| self.window_of(group));
-        let from = window.map(|inside| inner.around(inside));
-        self.selected = group.map(|group| group.id).into_iter().collect();
-        self.dive(from, self.camera);
     }
 
     pub(super) fn leave_group(&mut self) {
-        if let Some(dive) = self.levels.dive.as_mut().filter(|dive| dive.fold) {
-            let now = self.pace.now();
-            let target = 1. - dive.share.end();
-            let travel = motion::TRAVEL.mul_f32((dive.share.at(now) - target).abs());
-            dive.share.coast_to(target, travel, now);
-            return;
+        if let Some(depth) = self.levels.open.len().checked_sub(1) {
+            self.leave_to(depth);
+        }
+    }
+
+    fn step_out(&mut self, depth: usize) -> Option<Left> {
+        if depth >= self.levels.open.len() {
+            return None;
         }
         self.settle_view();
-        let Some(level) = self.levels.open.last() else {
-            return;
-        };
-        let group = self.worker.snapshot.graph.group(&level.group);
-        let from = group
-            .and_then(|g| self.window_of(g))
-            .map(|inside| inside.through(level.camera));
         self.put_down();
-        self.turn_envelope(from, self.camera, false);
+        let Self {
+            levels,
+            camera,
+            viewport,
+            ..
+        } = self;
+        let left = levels.leave(depth, camera, viewport)?;
+        let group = &left.levels[0].group;
+        let stands = self.worker.snapshot.graph.group(group).is_some();
+        self.selected.extend(stands.then(|| group.clone()));
+        Some(left)
     }
 
     pub(super) fn check_levels(&mut self) {
         let snapshot = &self.worker.snapshot;
         let standing = self.levels.standing(&snapshot.routes, &snapshot.graph);
-        self.leave_to(standing);
+        self.step_out(standing);
+        let graph = &self.worker.snapshot.graph;
+        self.levels.flight.take_if(|flight| {
+            let left = flight.left.iter().flat_map(|left| &left.levels);
+            let mut groups = left.map(|level| &level.group);
+            groups.any(|group| graph.group(group).is_none())
+        });
     }
 
     pub(super) fn go_to(&mut self, id: &str, view: gpui::Size<Pixels>) {
@@ -895,9 +1026,11 @@ impl Editor {
         path.reverse();
         let open = self.levels.groups().zip(&path);
         let open = open.take_while(|(open, group)| open == group).count();
-        self.leave_to(open);
-        for group in &path[open..] {
-            self.enter_group(group, view);
+        if open == path.len() {
+            self.leave_to(open);
+        } else {
+            self.step_out(open);
+            self.enter_groups(&path[open..], view);
         }
     }
 
@@ -1002,7 +1135,7 @@ impl Editor {
 
     pub(super) fn move_view(&mut self, goal: Camera) {
         let camera = self.destination();
-        self.settle_view();
+        self.settle_camera();
         self.dive(Some(camera), goal);
     }
 
@@ -1409,16 +1542,13 @@ mod tests {
     }
 
     #[test]
-    fn the_way_in_starts_in_the_window_of_the_card_and_the_way_out_ends_there() {
+    fn the_way_in_starts_in_the_window_of_the_card() {
         let window = view(418., 66., -2.);
         for outer in [view(0., 0., 0.), view(-310., 95., -0.8), view(12., 7., 1.6)] {
             let inside = window.through(outer);
             for point in [pos(0., 0.), pos(880., -44.)] {
                 close(inside.project(point), outer.project(window.project(point)));
             }
-            let back = inside.around(window);
-            assert!((back.log_zoom - outer.log_zoom).abs() < 1e-5);
-            close(back.pan, outer.pan);
         }
     }
 
@@ -1701,6 +1831,51 @@ mod tests {
         let views = levels.views(&mut camera, &mut shown);
         let views: Vec<_> = views.map(|(camera, _)| *camera).collect();
         assert_eq!(views, [outer, inner]);
+    }
+
+    #[test]
+    fn while_a_group_closes_every_command_means_the_canvas_one_goes_to() {
+        let window = size(px(800.), px(600.));
+        let views = [view(7., 3., -1.), view(90., 60., 0.), view(-40., 5., 0.5)];
+        let level = |group: &str, camera| Level {
+            group: group.into(),
+            camera,
+            viewport: Viewport::of(window),
+        };
+        let whole = || Levels {
+            open: vec![level("g", views[0]), level("h", views[1])],
+            ..Levels::default()
+        };
+        let place = |levels: &Levels, camera: Camera| {
+            let groups = levels.groups().map(str::to_owned);
+            (groups.collect::<Vec<_>>(), camera)
+        };
+        for depth in [0, 1] {
+            let (mut levels, mut camera) = (whole(), views[2]);
+            let mut viewport = Viewport::of(window);
+            let inside = place(&levels, camera);
+            let left = levels.leave(depth, &mut camera, &mut viewport);
+            let goal = (inside.0[..depth].to_vec(), views[depth]);
+            assert!(place(&levels, camera) == goal);
+            levels.flight = Some(Flight {
+                depth,
+                share: Glide::rest(0.5),
+                left,
+                area: Bounds::default(),
+            });
+            camera.pan.x += px(12.);
+            let moved = place(&levels, camera);
+            let stepped = levels.step_in(&mut camera);
+            assert!(place(&levels, camera) == inside);
+            assert_eq!(levels.open[depth].camera, moved.1);
+            levels.step_home(&stepped, &mut camera);
+            assert!(place(&levels, camera) == moved);
+            let left = levels.flight.take().and_then(|flight| flight.left);
+            levels.return_to(left.unwrap(), &mut camera, &mut viewport);
+            assert!(place(&levels, camera) == inside);
+            let again = levels.leave(depth, &mut camera, &mut viewport);
+            assert!(again.is_some() && place(&levels, camera) == moved);
+        }
     }
 
     #[test]

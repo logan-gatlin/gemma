@@ -10,6 +10,7 @@ use crate::editor::{
     view::ear::{Ear, MIDDLE},
 };
 pub(in crate::editor) use fold::Fold;
+pub(super) use fold::shadow;
 use gpui::{App, ContentMask, CutPath, PathBuilder, Transform};
 use resvg::{
     tiny_skia::{self, PathSegment},
