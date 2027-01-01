@@ -4,9 +4,9 @@
     "composite": {
       "kind": "composite",
       "inputs": {
-        "layer0": "cel.image",
-        "layer1": "cel-2.image",
-        "layer2": "cel-3.image",
+        "layer0": "rasterize.image",
+        "layer1": "rasterize-2.image",
+        "layer2": "rasterize-3.image",
         "background": "plain.image"
       },
       "values": { "modes": { "layer0": "Multiply", "layer1": "Multiply", "layer2": "Multiply" } }
@@ -23,8 +23,8 @@
       "kind": "color",
       "values": { "hue": 36, "saturation": 0.050000000000000044, "brightness": 1 }
     },
-    "cel": {
-      "kind": "cel",
+    "rasterize": {
+      "kind": "rasterize",
       "inputs": { "drawing0": "paint.drawing" },
       "values": { "size": [1020, 680] }
     },
@@ -37,8 +37,8 @@
       "kind": "shape",
       "values": { "shape": "Ellipse", "width": 410, "height": 410, "position": [0, 110] }
     },
-    "cel-2": {
-      "kind": "cel",
+    "rasterize-2": {
+      "kind": "rasterize",
       "inputs": { "drawing0": "paint-2.drawing" },
       "values": { "size": [1020, 680] }
     },
@@ -51,8 +51,8 @@
       "kind": "shape",
       "values": { "shape": "Ellipse", "width": 410, "height": 410, "position": [-135, -110] }
     },
-    "cel-3": {
-      "kind": "cel",
+    "rasterize-3": {
+      "kind": "rasterize",
       "inputs": { "drawing0": "paint-3.drawing" },
       "values": { "size": [1020, 680] }
     },

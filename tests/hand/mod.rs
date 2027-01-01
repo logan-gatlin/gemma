@@ -124,4 +124,55 @@ impl Hand {
         }
         changed.into()
     }
+
+    pub fn bring(&mut self, key: &str, to: &Value) {
+        for _ in 0..40 {
+            if self.saved(key) == to {
+                return;
+            }
+            let mut handles = vec![];
+            for way in ["drag", "press", "rightPress"] {
+                let face = self.face();
+                let areas = controls(&face, way);
+                let areas = areas.iter().map(|(_, hand)| hand["area"].clone());
+                let areas: Vec<_> = areas.collect();
+                for ((name, at), area) in self.grips(way).into_iter().zip(areas) {
+                    let Ok([wide, high]) = serde_json::from_value::<[f64; 2]>(area["size"].clone())
+                    else {
+                        continue;
+                    };
+                    let grid = (0..81).map(|i| {
+                        [wide, high]
+                            .map(|n: f64| n / 18.)
+                            .into_iter()
+                            .zip([i % 9, i / 9])
+                            .map(|(half, n)| half * f64::from(2 * n + 1))
+                            .collect()
+                    });
+                    let spots: Vec<Vec<f64>> = match area["d"].is_string() {
+                        true => vec![at.to_vec()],
+                        false => grid.collect(),
+                    };
+                    let handle = json!({"name": name, "spots": spots, "drags": way == "drag",
+                        "low": [-36, -36], "high": [wide + 36., high + 36.], "size": [wide, high]});
+                    handles.push((way, name, handle));
+                }
+            }
+            let told: Vec<_> = handles.iter().map(|(.., handle)| handle).collect();
+            let aim = json!({"to": to, "handles": told, "zoom": 1, "beyond": 36});
+            let name = handles[0].1.clone();
+            let aimed = self.live.aim(&self.id, key, &aim, Some(&name)).unwrap();
+            let best = aimed.best.expect("a control that helps");
+            assert!(best.off < aimed.was, "{} is stuck", self.saved(key));
+            let (way, name, _) = &handles[best.at];
+            let ([x, y], [dx, dy]) = (best.press, best.way);
+            match *way {
+                "drag" => drop(self.drag(name, [x, y], &[[dx, dy]])),
+                way => {
+                    self.act(name, json!({"gesture":way,"begin":true,"x":x,"y":y}));
+                }
+            }
+        }
+        panic!("{key} ended at {}", self.saved(key));
+    }
 }

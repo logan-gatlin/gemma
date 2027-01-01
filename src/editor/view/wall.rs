@@ -140,6 +140,10 @@ impl Scroll {
             .coast_to(offset.clamp(0., most), MOVE, Instant::now());
     }
 
+    pub fn lines_to(&self, goal: f32) -> f32 {
+        (self.end() - goal) / LINE
+    }
+
     pub fn wheel(&mut self, e: &ScrollEvent, most: f32) {
         let goal = self.end() - f32::from(e.delta.pixel_delta(px(LINE)).y);
         if e.delta.precise() {

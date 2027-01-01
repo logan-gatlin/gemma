@@ -22,11 +22,11 @@ type Result = {
   image: Picture;
 };
 
-export default class Cel {
+export default class Rasterize {
   static meta = {
-    name: "Cel",
-    description: "Lay drawings on a transparent sheet to get an image",
-    tags: ["picture", "image", "transparent", "alpha", "texture", "rgba", "render", "rasterize", "frame", "layers", "pixels", "canvas", "resolution"],
+    name: "Rasterize",
+    description: "Turn drawings into an image made of pixels, with a transparent background",
+    tags: ["picture", "image", "transparent", "alpha", "texture", "rgba", "render", "frame", "layers", "pixels", "vector", "canvas", "resolution"],
     accent,
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.5" stroke-linejoin="round">
       <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>

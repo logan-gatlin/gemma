@@ -1,5 +1,5 @@
 import { rgba, type Handler, type Picture, type Color, type Percent } from "@gemma/core";
-import { controlDrag, shades } from "@gemma/core/internal.ts";
+import { controlling, shades } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, screen } from "@gemma/ui";
 import { foreseePass, pass } from "./shading.ts";
 
@@ -83,15 +83,15 @@ export default class ColorWheels {
         return { [key]: shades.join({ hue: Math.atan2(v, u) / tau, saturation, value: brightness || 1 }, tint?.[3]) };
       };
       const wheel = canvas(side, side, p => {
-        p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: controlDrag(key, turn(false)) });
-        if (tint) p.circle(half + x, half - y, 9.5, { fill: "handle", color: rgba(tint[0], tint[1], tint[2]), lift: 1.5, cursor: "grab", onDrag: controlDrag(key, turn(true)) });
+        p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: controlling(key, turn(false)) });
+        if (tint) p.circle(half + x, half - y, 9.5, { fill: "handle", color: rgba(tint[0], tint[1], tint[2]), lift: 1.5, cursor: "grab", onDrag: controlling(key, turn(true)) });
       });
       const slide = canvas(rail, 28, p => {
         const at = mid + run * (value ?? 0), limits = { min: -1, max: 1, stops: [0] };
         p.rect(mid - run - 2, 5, 2 * run + 4, 18, "hole");
         p.rect(mid - run, 7, 2 * run, 14, ["#000000", "#ffffff", 90]);
-        p.rect(0, 0, rail, 28, { cursor: "ew-resize", onDrag: controlDrag(level, ({ from, dx }) => ({ [level]: moved(0, from.x - mid + dx, 1 / run, limits) })) });
-        if (value !== undefined) p.rect(at - 11, 0, 22, 28, { fill: "handle", cursor: "ew-resize", onDrag: controlDrag(level, ({ dx }) => ({ [level]: moved(value, dx, 1 / run, limits) })) },
+        p.rect(0, 0, rail, 28, { cursor: "ew-resize", onDrag: controlling(level, ({ from, dx }) => ({ [level]: moved(0, from.x - mid + dx, 1 / run, limits) })) });
+        if (value !== undefined) p.rect(at - 11, 0, 22, 28, { fill: "handle", cursor: "ew-resize", onDrag: controlling(level, ({ dx }) => ({ [level]: moved(value, dx, 1 / run, limits) })) },
           () => p.path([[at, 5], [at, 23]], { stroke: "bright", width: 3 }));
       });
       return row(wheel, column(field(key).size(rail, 34), slide, field(level).width(rail)));

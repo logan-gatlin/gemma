@@ -15,7 +15,7 @@ use std::{
 
 const EVERY: Duration = Duration::from_millis(160);
 const CHECKS: usize = 64;
-const LIMIT: usize = 2 << 20;
+const LIMIT: usize = RemoteCards::LIMIT;
 const CHUNK: usize = 16 << 10;
 const RANGE: u64 = 1 << 32;
 
@@ -327,7 +327,7 @@ pub async fn send(line: &Connection, tell: impl Fn(Order)) -> Option<()> {
             next_draw = Instant::now() + EVERY / pages.min(8) as u32;
             if let Ok(Some(mut next)) = answer.recv().await {
                 next.complete(&before, &checked);
-                next.fit(&before, &mut turn, 96 << 10, LIMIT);
+                next.fit(&before, &mut turn, RemoteCards::BUDGET, LIMIT);
                 if let Some(data) = next.changes(&before).filter(|data| data.len() <= LIMIT) {
                     serial += 1;
                     let raw = data.len();

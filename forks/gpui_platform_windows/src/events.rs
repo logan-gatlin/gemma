@@ -415,7 +415,10 @@ impl WindowsWindowInner {
 
     fn handle_syskeyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
         let input = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
-            PlatformInput::KeyUp(KeyUpEvent { keystroke })
+            PlatformInput::KeyUp(KeyUpEvent {
+                keystroke,
+                code: key_code(lparam),
+            })
         })?;
         let mut func = self.state.callbacks.input.take()?;
 
@@ -436,6 +439,7 @@ impl WindowsWindowInner {
             |keystroke, prefer_character_input| {
                 PlatformInput::KeyDown(KeyDownEvent {
                     keystroke,
+                    code: key_code(lparam),
                     is_held: lparam.0 & (0x1 << 30) > 0,
                     prefer_character_input,
                 })
@@ -457,7 +461,10 @@ impl WindowsWindowInner {
 
     fn handle_keyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
-            PlatformInput::KeyUp(KeyUpEvent { keystroke })
+            PlatformInput::KeyUp(KeyUpEvent {
+                keystroke,
+                code: key_code(lparam),
+            })
         }) else {
             return Some(1);
         };
@@ -1572,6 +1579,10 @@ impl Drop for ImeContext {
             ImmReleaseContext(self.hwnd, self.himc).ok().log_err();
         }
     }
+}
+
+fn key_code(lparam: LPARAM) -> Option<u32> {
+    Some((lparam.0 >> 16) as u32 & 0x1ff)
 }
 
 fn handle_key_event<F>(

@@ -41,6 +41,13 @@ struct Desk {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+pub(super) enum Fit {
+    Same,
+    Moved,
+    Resized,
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Stage {
     Home,
     Sheet,
@@ -224,11 +231,17 @@ impl Ways {
         }
     }
 
-    pub fn fit(&mut self, view: Size<Pixels>, plan: Option<Plan>) -> bool {
-        let fits = self.view == view && (plan.is_none() || self.plan == plan);
+    pub fn fit(&mut self, view: Size<Pixels>, plan: Option<Plan>) -> Fit {
+        let fit = if self.view != view {
+            Fit::Resized
+        } else if plan.is_some() && self.plan != plan {
+            Fit::Moved
+        } else {
+            Fit::Same
+        };
         self.view = view;
         self.plan = plan.or(self.plan);
-        !fits
+        fit
     }
 
     pub fn start(&mut self, tab: usize, editor: &Entity<Editor>, fold: Fold) {

@@ -197,7 +197,7 @@ fn run(args: Vec<String>) -> Result<bool, String> {
     let room = room.map_err(|e| format!("Cannot make a folder: {e}"))?;
     let folder = if whole { room.path() } else { &out };
     let scenes = showcase.scenes(&options, folder)?;
-    let driver = UNSEEN.then(software).transpose()?;
+    let driver = if UNSEEN { software()? } else { None };
     let _turn = (scenes.len() > LARGE).then(turn);
     let cores = thread::available_parallelism().map_or(1, usize::from);
     let most = if UNSEEN { (cores / 2).clamp(1, 12) } else { 1 };
@@ -338,7 +338,7 @@ fn display() -> Result<(Running, String), String> {
     Ok((server, format!(":{}", number.trim())))
 }
 
-fn software() -> Result<PathBuf, String> {
+fn software() -> Result<Option<PathBuf>, String> {
     let version = Command::new("Xvfb").arg("-version").output();
     version.map_err(|e| {
         format!("Cannot start Xvfb: {e}. Install xvfb (xorg-server-xvfb on Arch Linux).")
@@ -351,10 +351,7 @@ fn software() -> Result<PathBuf, String> {
             path.file_name()
                 .is_some_and(|name| name.to_string_lossy().starts_with("lvp_icd"))
         });
-    driver.ok_or_else(|| {
-        "No software Vulkan driver. Install mesa-vulkan-drivers (vulkan-swrast on Arch Linux)."
-            .into()
-    })
+    Ok(driver)
 }
 
 fn shoot(scene: &mut Option<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result<(), String> {
@@ -362,17 +359,20 @@ fn shoot(scene: &mut Option<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result<()
     let log = tempfile::tempfile().map_err(|e| e.to_string())?;
     let mut editor = Command::new(program);
     let mut _server = None;
-    if let Some(driver) = &set.driver {
+    if UNSEEN {
         let (server, display) = display()?;
         _server = Some(server);
         editor
             .env("DISPLAY", display)
             .env_remove("WAYLAND_DISPLAY")
             .env("GPUI_X11_SCALE_FACTOR", "1")
-            .env("VK_DRIVER_FILES", driver)
-            .env("VK_ICD_FILENAMES", driver)
             .env("LP_NUM_THREADS", set.threads.to_string())
             .env("ALSA_CONFIG_PATH", "/dev/null");
+        if let Some(driver) = &set.driver {
+            editor
+                .env("VK_DRIVER_FILES", driver)
+                .env("VK_ICD_FILENAMES", driver);
+        }
     }
     let mut editor = editor
         .args(["shot", FILM])

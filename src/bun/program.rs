@@ -42,8 +42,16 @@ fn build(folder: &Path, files: &[(PathBuf, String)]) -> io::Result<()> {
         .args(["build", "--bytecode", "--target=bun", "--format=cjs"])
         .args(["--sourcemap=external", "--outdir=out"])
         .args(
-            ["bun", "office", "porch", "finder", "imports", "fetch"]
-                .map(|name| format!("src/{name}.ts")),
+            [
+                "bun",
+                "office",
+                "porch",
+                "finder",
+                "imports",
+                "fetch",
+                "thumbnail",
+            ]
+            .map(|name| format!("src/{name}.ts")),
         )
         .output()?;
     if built.status.success() {

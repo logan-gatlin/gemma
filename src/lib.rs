@@ -16,6 +16,8 @@ pub mod network;
 #[path = "../tests/patience.rs"]
 mod patience;
 pub use gemma_shared::profiler;
+#[cfg(not(target_family = "wasm"))]
+pub use gemma_shared::touch;
 pub mod project;
 pub use project::{Project, SHIPPED, libraries};
 mod rate;
@@ -47,9 +49,9 @@ pub use graph::{
 };
 pub use runtime::{
     Aimed, AudioBlock, Borders, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error,
-    Feeds, InputRead, InputSource, Inventory, Kept, LiveGraph, Load, MediaBuffer, Metadata,
-    Picture, Prepared, Progress, Pull, Rehearsal, TraceCapture, TracedInput, TracedOutput,
-    TracedRun, swatch, ui_metrics,
+    Feeds, InputRead, InputSource, Inspection, Inspector, Inventory, Kept, LiveGraph, Load,
+    MediaBuffer, Metadata, Picture, Prepared, Progress, Pull, Rehearsal, TraceCapture, TracedInput,
+    TracedOutput, TracedRun, swatch, ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

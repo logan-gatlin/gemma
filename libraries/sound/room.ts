@@ -2,7 +2,7 @@ import { type Sound, type Range, type Unit, type Seconds } from "@gemma/core";
 import { glide, next, ramp, stereo, type Ramp } from "@gemma/core/blocks.ts";
 import { incoming, settle, type Source } from "./samples.ts";
 import { canvas, field, moved, plate, row, steady, type Look } from "@gemma/ui";
-import { controlDrag, period, soundSpan, clamp, plugged } from "@gemma/core/internal.ts";
+import { controlling, period, soundSpan, clamp, plugged } from "@gemma/core/internal.ts";
 import { rough, seconds, viewOf } from "./timeline.ts";
 
 const height = 118, plan = { width: 124, middle: height / 2, least: 22, most: 98 }, fade = { width: 164, rim: 13, top: 13, foot: height - 24 };
@@ -31,7 +31,7 @@ function rays(size: number, decay: number, side: number, left: number, top: numb
 function hall(size: number | undefined, decay: number | undefined, sounding: boolean) {
   const color = sounding ? "cable" : "quiet", range = plan.most - plan.least;
   return canvas(plan.width, height, p => {
-    const from = part(size ?? smallest), grip = { cursor: "ew-resize", onDrag: controlDrag("size", ({ dx }) => ({ size: dx ? Number(sizeAt(moved(from, dx, 2 / range)).toPrecision(4)) : size })) } satisfies Look;
+    const from = part(size ?? smallest), grip = { cursor: "ew-resize", onDrag: controlling("size", ({ dx }) => ({ size: dx ? Number(sizeAt(moved(from, dx, 2 / range)).toPrecision(4)) : size })) } satisfies Look;
     p.rect(0, 0, plan.width, height, { fill: "glass", ...grip });
     if (size === undefined) return void p.show(null, 0, 0, plan.width, height);
     const side = plan.least + range * from, x = (plan.width - side) / 2, y = plan.middle - side / 2;
@@ -46,7 +46,7 @@ function hall(size: number | undefined, decay: number | undefined, sounding: boo
 
 function tail(decay: number | undefined, sounding: boolean) {
   const { width, rim, top, foot } = fade, view = steady(viewOf(decay ?? 0, 4));
-  const grip = { cursor: "ew-resize", onDrag: controlDrag("decay", ({ dx }) => ({ decay: decay === undefined ? undefined : moved(decay, dx, view / span, { min: briefest, max: min(longest, view) }) })) } satisfies Look;
+  const grip = { cursor: "ew-resize", onDrag: controlling("decay", ({ dx }) => ({ decay: decay === undefined ? undefined : moved(decay, dx, view / span, { min: briefest, max: min(longest, view) }) })) } satisfies Look;
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, { fill: "glass", ...grip });
     seconds(p, rim, foot, span, view);

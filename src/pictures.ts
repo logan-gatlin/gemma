@@ -9,8 +9,9 @@ type Handle = Picture | Mesh | Far;
 type Visit = (handle: Handle) => void;
 type Order = "tick" | "preview" | "calm" | "held" | "still" | "export";
 type Sim = Pick<Simulation, "plan" | "state">;
+type Purpose = "measure" | "draw" | "card";
 type Shrunk = Omit<Sight, "handle" | "room">;
-interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number }
+interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number; rings?: boolean }
 interface Spot { handle: Picture; room: string; local: boolean; shown?: View; asked?: Asked }
 interface Asked { readonly handle: Picture; readonly room: Vector2; readonly local: boolean }
 interface Surroundings {
@@ -20,10 +21,12 @@ interface Surroundings {
   readonly drawn: { last: unknown }; wall(): number; goOn(quietly?: boolean): boolean;
 }
 
-export default (memory: number) => (api: Surroundings) => {
+type Reduce = (strip: Omit<import("./thumbnail.ts").Strip, "from" | "to">, height: number) => Generator<void>;
+
+export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
   "use strict";
   const { lists, buffers, about, sheet, watch, wall, isLate, isUnmade, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
-  const LEAST = 128, ROOM: Vector2 = [512, 300], SLACK = 64 * 1024 * 1024, TAPS = 3, SLICE = 3;
+  const LEAST = 128, ROOM: Vector2 = [512, 300], SLACK = 64 * 1024 * 1024, SLICE = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
     full: "There is no memory left. Use smaller pictures, shorter lists or a shorter delay.",
@@ -39,7 +42,6 @@ export default (memory: number) => (api: Surroundings) => {
     r8: { channels: 1, Type: Uint8Array, most: 255 }, r32f: { channels: 1, Type: Float32Array, most: 1 },
     rg32f: { channels: 2, Type: Float32Array, most: 1 },
   };
-  const holdsNumbers = (format: Format) => Object.is(formats[format].Type, Float32Array);
   const steps = 65535;
   const part = (n: number) => n > 0 ? n < 1 ? n : 1 : 0;
   const patiences = { tick: 1500, calm: 90_000, held: 90_000, still: 90_000, export: 90_000 }, SOON = 100, TRIFLE = 10, LOOK = 500, GRACE = 2;
@@ -47,9 +49,19 @@ export default (memory: number) => (api: Surroundings) => {
   const held = new WeakMap<object, number>(), full = new Set<string>(), shared = memory / 2;
   let stuck = false, taken = 0, fresh = 0, grown = 0, round = 0, patience: Order = "tick", shades: Uint8Array | undefined;
 
+  function* palette() {
+    if (shades) return;
+    const bytes = new Uint8Array(steps + 1);
+    for (let n = 0; n <= steps; n++) {
+      bytes[n] = 255 * light.display(n / steps) + 0.5;
+      if ((n & 1023) === 1023) yield;
+    }
+    shades ??= bytes;
+  }
+
   function shade(n: number) {
-    shades ??= Uint8Array.from({ length: steps + 1 }, (_, n) => 255 * light.display(n / steps) + 0.5);
-    return shades[part(n) * steps + 0.5 | 0];
+    if (!shades) worked(palette());
+    return shades![part(n) * steps + 0.5 | 0];
   }
 
   const trouble = (passing: Exclude<Passes, true>) => ({ message: troubles[passing], passing });
@@ -98,6 +110,7 @@ export default (memory: number) => (api: Surroundings) => {
     } finally {
       watch.rest?.(awaited());
       watch.rested += awaited();
+      api.probe.rest(awaited());
       watch.awaited = null;
       if (waits) watch.waits?.(false);
     }
@@ -143,11 +156,11 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   class Seen {
-    readonly view: () => Sight | null;
+    readonly view: (room?: Vector2, stretch?: boolean, pixels?: boolean) => Sight | null;
     readonly error: string | null;
     readonly failed: boolean;
     readonly unread: boolean;
-    constructor(view: () => Sight | null, error: string | null, failed: boolean, unread: boolean) {
+    constructor(view: (room?: Vector2, stretch?: boolean, pixels?: boolean) => Sight | null, error: string | null, failed: boolean, unread: boolean) {
       this.view = view;
       this.error = error;
       this.failed = failed;
@@ -298,7 +311,7 @@ export default (memory: number) => (api: Surroundings) => {
     let known = scans.get(sample);
     if (!known) {
       const found: Handle[] = [];
-      for (const part of ["raw", "inputs", "value", "previous"] as const) weigh(sample[part] ?? null, handle => found.push(handle));
+      for (const part of ["raw", "inputs", "value", "previous", "diagram"] as const) weigh(sample[part] ?? null, handle => found.push(handle));
       scans.set(sample, known = found);
     }
     return known;
@@ -367,6 +380,10 @@ export default (memory: number) => (api: Surroundings) => {
   function flush() {
     round++;
     join();
+    send();
+  }
+
+  function send() {
     desks.forEach(desk => desk.flush());
   }
 
@@ -459,108 +476,296 @@ export default (memory: number) => (api: Surroundings) => {
     return samplesOf(format, slot.data);
   }
 
-  function* shrinking({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number, card = false): Generator<void, Shrunk> {
-    let video = card && (format === "rgba8" || format === "rgba16f");
-    if (video) for (let row = 0, i = 0; row < height && video; row++, yield) {
-      const end = i + width * 4;
-      if (format === "rgba8") {
-        for (; i < end; i += 4) if (data[i + 3] !== 255) { video = false; break; }
-      } else for (; i < end; i += 4) {
-        if (data[i + 3] !== 1 || !(data[i] >= 0 && data[i] <= 1 && data[i + 1] >= 0 && data[i + 1] <= 1 && data[i + 2] >= 0 && data[i + 2] <= 1)) {
-          video = false;
-          break;
+  function spans(length: number, count: number) {
+    return Array.from({ length: count }, (_, i) => {
+      const from = i * length, to = from + length, first = Math.floor(from / count), last = Math.ceil(to / count) - 1;
+      return { first, last, left: (first + 1) * count - from, right: to - last * count };
+    });
+  }
+
+  const bases = new WeakMap<Pixels, { width: number; height: number; data: Float32Array; left: Int32Array; start: number; work: Generator<void> }>();
+  function baseOf(data: Uint8Array, width: number, height: number, side: number) {
+    let base = bases.get(data);
+    if (!base || base.width * side !== width || base.height * side !== height) {
+      const source = new Uint32Array(data.buffer, data.byteOffset, width * height);
+      const out = new Float32Array(new SharedArrayBuffer(16 * width * height / (side * side)));
+      const left = new Int32Array(new SharedArrayBuffer(4));
+      const work = reduce!({ source, out, left, width, side, light: light.bytes }, height / side);
+      base = { width: width / side, height: height / side, data: out, left, start: wall(), work };
+      bases.set(data, base);
+    }
+    return base;
+  }
+
+  function* sampled({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number): Generator<void, Shrunk> {
+    if (columns !== width || rows !== height) {
+      const { channels, Type } = formats[format];
+      const out = new Type(columns * rows * channels);
+      const centers = format === "r32f" || format === "rg32f";
+      for (let y = 0, i = 0; y < rows; y++, yield) {
+        for (let x = 0; x < columns; x++) {
+          const dx = centers ? 128 : (x * 149 + y * 53) & 255, dy = centers ? 128 : (x * 97 + y * 181) & 255;
+          const u = Math.floor((x + dx / 256) * width / columns), v = Math.floor((y + dy / 256) * height / rows);
+          const at = (v * width + u) * channels;
+          for (let k = 0; k < channels; k++) out[i++] = data[at + k];
         }
       }
+      data = out;
     }
-    const size = { width: columns, height: rows, ...video && { video } };
-    if (columns === width && rows === height && !holdsLight(format)) return { ...size, format, data };
-    const spots = (count: number, size: number, taps: number) => Int32Array.from({ length: count * taps }, (_, i) => Math.floor((i + 0.5) * size / (count * taps)));
-    if (holdsNumbers(format)) {
-      const { channels } = formats[format], across = spots(columns, width, 1), down = spots(rows, height, 1);
-      const out = new Float32Array(channels * columns * rows);
-      for (let y = 0, i = 0; y < rows; y++, yield) for (const x of across)
-        for (let k = 0; k < channels; k++) out[i++] = data[channels * (down[y] * width + x) + k];
-      return { ...size, format, data: out };
-    }
-    const tapsX = Math.min(TAPS, Math.ceil(width / columns)), tapsY = Math.min(TAPS, Math.ceil(height / rows)), taps = tapsX * tapsY;
-    const across = spots(columns, width, tapsX), down = spots(rows, height, tapsY);
-    if (format === "r8") {
-      const out = new Uint8Array(columns * rows);
-      for (let row = 0, i = 0; row < rows; row++, yield) for (let x = 0; x < across.length; x += tapsX) {
-        let sum = 0;
-        for (let y = row * tapsY; y < (row + 1) * tapsY; y++) for (let k = x; k < x + tapsX; k++) sum += data[down[y] * width + across[k]];
-        out[i++] = sum / taps + 0.5;
+    const shape = { width: columns, height: rows, format };
+    return holdsLight(format) ? yield* shrinking(shape, data, columns, rows) : { ...shape, data };
+  }
+
+  function* thumbnail(shape: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number, carded: boolean) {
+    const { width, height, format } = shape;
+    if (width * height >= 2 ** 21) yield;
+    let side = Math.floor(Math.max(width, height) / 384);
+    while (side > 1 && (width % side || height % side)) side--;
+    if (reduce && format === "rgba8" && data.buffer instanceof SharedArrayBuffer && !(data.byteOffset % 4) &&
+      width * height >= 2 ** 21 && Math.max(columns, rows) <= 320 && side >= 2 &&
+      Math.max(width, height) <= 1024 * side && columns * side <= width && rows * side <= height) {
+      const base = baseOf(data as Uint8Array, width, height, side);
+      yield;
+      while (!base.work.next().done) yield;
+      while (Atomics.load(base.left, 0) > 0 && wall() - base.start < 1000) yield base.left;
+      if (!Atomics.load(base.left, 0)) {
+        shape = { width: base.width, height: base.height, format: "rgba16f" };
+        data = base.data;
       }
-      return { ...size, format, data: out };
     }
-    const out = new Uint8ClampedArray(4 * columns * rows), { most } = formats[format];
-    const enter = entry(format);
-    for (let row = 0, i = 0; row < rows; row++, yield) for (let x = 0; x < across.length; x += tapsX, i += 4) {
-      let r = 0, g = 0, b = 0, a = 0;
-      for (let y = row * tapsY; y < (row + 1) * tapsY; y++) for (let k = x; k < x + tapsX; k++) {
-        const at = 4 * (down[y] * width + across[k]), alpha = data[at + 3], part = holdsLight(format) ? 1 : alpha;
-        r += enter(data[at]) * part;
-        g += enter(data[at + 1]) * part;
-        b += enter(data[at + 2]) * part;
-        a += alpha;
+    const view = yield* shrinking(shape, data, columns, rows);
+    if (!carded) return view;
+    return { ...view, format: "bgra8" as const, data: yield* coloring(view) };
+  }
+
+  function* mapColors(data: Pixels, format: Format, width: number, height: number, columns: number, rows: number): Generator<void, Shrunk> {
+    const vector = format === "rg32f", gray = format === "r8", step = vector ? 2 : 1;
+    const length = (i: number) => vector ? Math.sqrt(data[i] ** 2 + data[i + 1] ** 2) : Math.abs(data[i]);
+    let most = 1;
+    if (!gray) for (let i = 0; i < data.length; i += step) {
+      const n = length(i);
+      if (n > most && n < Infinity) most = n;
+      if ((i & 4095) === 4096 - step) yield;
+    }
+    let unit = 1;
+    while (unit * 10 <= most) unit *= 10;
+    const top = gray ? 255 : unit * (most <= unit ? 1 : most <= unit * 2 ? 2 : most <= unit * 5 ? 5 : 10);
+    const out = new Uint8Array(4 * columns * rows), area = width * height;
+    const across = spans(width, columns), down = spans(height, rows);
+    let left = 4096;
+    for (let row = 0, j = 0; row < rows; row++, yield) {
+      const ys = down[row];
+      for (const xs of across) {
+        let r = 0, g = 0, b = 0;
+        for (let y = ys.first; y <= ys.last; y++) {
+          const h = y === ys.first ? ys.left : y === ys.last ? ys.right : rows;
+          for (let x = xs.first; x <= xs.last; x++) {
+            if (--left === 0) { yield; left = 4096; }
+            const i = step * (y * width + x), n = data[i], size = length(i);
+            if (!(size > 0)) continue;
+            const weight = h * (x === xs.first ? xs.left : x === xs.last ? xs.right : columns);
+            const share = weight * Math.min(1, size / top);
+            if (vector) {
+              if (size === Infinity) continue;
+              const u = n / size, v = data[i + 1] / size;
+              r += share * (0.5 + 0.5 * u) ** 2;
+              g += share * (0.5 + 0.433 * v - 0.25 * u) ** 2;
+              b += share * (0.5 - 0.433 * v - 0.25 * u) ** 2;
+            } else {
+              r += n < 0 ? 0.05 * share : share;
+              g += n < 0 ? 0.25 * share : share;
+              b += share;
+            }
+          }
+        }
+        out[j++] = shade(r / area);
+        out[j++] = shade(g / area);
+        out[j++] = shade(b / area);
+        out[j++] = 255;
       }
-      if (!a) continue;
-      out[i] = shade(r / a);
-      out[i + 1] = shade(g / a);
-      out[i + 2] = shade(b / a);
-      out[i + 3] = a / taps * 255 / most;
+    }
+    return { width: columns, height: rows, format: "rgba8", data: out };
+  }
+
+  function* shrinking({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number): Generator<void, Shrunk> {
+    const size = { width: columns, height: rows };
+    if (columns === width && rows === height && format === "rgba8") return { ...size, format, data };
+    yield* palette();
+    if (formats[format].channels < 4) return yield* mapColors(data, format, width, height, columns, rows);
+    if (columns === width && rows === height) {
+      const out = new Uint8ClampedArray(data.length);
+      for (let i = 0; i < out.length; i += 4) {
+        if ((i & 16383) === 16380) yield;
+        const a = data[i + 3];
+        if (a > 0) {
+          out[i] = shade(data[i] / a);
+          out[i + 1] = shade(data[i + 1] / a);
+          out[i + 2] = shade(data[i + 2] / a);
+          out[i + 3] = a * 255;
+        }
+      }
+      return { ...size, format: "rgba8", data: new Uint8Array(out.buffer) };
+    }
+    const across = spans(width, columns), down = spans(height, rows), area = width * height;
+    let left = 4096;
+    const { most } = formats[format];
+    const out = new Uint8ClampedArray(4 * columns * rows), bytes = light.bytes, linear = holdsLight(format);
+    for (let row = 0, i = 0; row < rows; row++, yield) {
+      const ys = down[row];
+      for (const xs of across) {
+        let r = 0, g = 0, b = 0, a = 0;
+        for (let y = ys.first; y <= ys.last; y++) {
+          if ((left -= xs.last - xs.first + 1) <= 0) { yield; left = 4096; }
+          const h = y === ys.first ? ys.left : y === ys.last ? ys.right : rows;
+          for (let x = xs.first; x <= xs.last; x++) {
+            const at = 4 * (y * width + x), weight = h * (x === xs.first ? xs.left : x === xs.last ? xs.right : columns);
+            const alpha = weight * data[at + 3];
+            if (linear) {
+              r += data[at] * weight;
+              g += data[at + 1] * weight;
+              b += data[at + 2] * weight;
+            } else {
+              r += bytes[data[at]] * alpha;
+              g += bytes[data[at + 1]] * alpha;
+              b += bytes[data[at + 2]] * alpha;
+            }
+            a += alpha;
+          }
+        }
+        if (a > 0) {
+          out[i] = shade(r / a);
+          out[i + 1] = shade(g / a);
+          out[i + 2] = shade(b / a);
+          out[i + 3] = a / area * 255 / most;
+        }
+        i += 4;
+      }
     }
     return { ...size, format: "rgba8", data: new Uint8Array(out.buffer) };
   }
 
-  function worked<T>(work: Generator<void, T>, until = Infinity): T | undefined {
-    for (;;) {
-      const { done, value } = work.next();
-      if (done) return value;
-      if (until < Infinity && wall() >= until) return undefined;
+  const printed = new WeakMap<object, WeakRef<Sight>>();
+  function unprint(print: object) {
+    const view = printed.get(print)?.deref();
+    if (!view) return;
+    const known = views.get(view.handle);
+    if (known?.get(view.room)?.view === view) known.delete(view.room);
+    view.print = undefined;
+  }
+  const painting = new WeakMap<Sight, Generator<void, Uint8Array>>();
+  let end: number | undefined;
+  function slice(until?: number | null) {
+    end = until === null ? undefined : Math.min(until ?? Infinity, wall() + SLICE * 0.75);
+  }
+  const deadline = () => end ?? wall() + SLICE;
+
+  function* coloring(view: Shrunk) {
+    const data = view.data as Uint8Array;
+    if (view.format === "bgra8") return data;
+    const out = new Uint8Array(data.length);
+    for (let i = 0; i < out.length; i += 4) {
+      if ((i & 16383) === 16380) yield;
+      if (!data[i + 3]) continue;
+      out[i] = data[i + 2];
+      out[i + 1] = data[i + 1];
+      out[i + 2] = data[i];
+      out[i + 3] = data[i + 3];
     }
+    return out;
   }
 
-  const shrink = (...given: Parameters<typeof shrinking>) => worked(shrinking(...given)) as Shrunk;
+  function print(view: Sight) {
+    const work = painting.get(view) ?? coloring(view);
+    const bytes = worked(work, waitForView() ? Infinity : deadline());
+    if (!bytes) {
+      painting.set(view, work);
+      throw trouble("late");
+    }
+    painting.delete(view);
+    return bytes;
+  }
+
+  function worked<T>(work: Generator<void | Int32Array, T>, until = Infinity): T | undefined {
+    while (until === Infinity || wall() < until) {
+      const { done, value } = work.next();
+      if (done) return value;
+      if (value) {
+        if (until < Infinity) return undefined;
+        const left = Atomics.load(value, 0);
+        if (left) {
+          const start = wall();
+          Atomics.wait(value, 0, left, 100);
+          api.probe.rest(wall() - start);
+        }
+      }
+    }
+    return undefined;
+  }
 
   function fit({ width, height }: Size, [w, h]: Vector2): Vector2 {
     const scale = Math.min(1, w / width, h / height), side = (n: number) => Math.max(1, Math.round(n * scale));
     return [side(width), side(height)];
   }
 
-  function ask(given: Picture, room: Vector2, wait: boolean, carded: boolean): Item | undefined {
+  function ask(given: Picture, size: Vector2, wait: boolean, purpose: Purpose): Item | undefined {
     const open = unmadeOf(given);
     if (!wait && open?.from && !open.samples && !open.from.desk.free) return undefined;
-    const handle = real(given), data = buffers.get(handle), shape = shapeOf(handle), size = fit(shape, room);
+    const handle = real(given), data = buffers.get(handle), shape = shapeOf(handle);
+    const carded = purpose === "card", measure = purpose === "measure";
     const preview = wait && watch.node?.display && watch.node.step.def.background && !cards.has(given);
+    let work: Generator<void | Int32Array, Shrunk>;
     if (!preview && isLate(data) && !data.samples && data.remote) {
-      const { format } = shape, to = { format: holdsNumbers(format) ? format : "bgra8" as const, place: (size: number) => sheet.take(size) };
-      const ticket = data.glance(...size, wait, carded ? to : undefined);
+      const to = { format: "bgra8" as const, place: (size: number) => sheet.take(size) };
+      const ticket = data.glance(...size, wait, carded ? to : undefined, measure ? "measure" : "draw");
       return ticket && { ticket, place: ticket.place };
-    }
-    const work = shrinking(shape, ownOf(handle), ...size, carded);
+    } else work = measure ? sampled(shape, ownOf(handle), ...size) : thumbnail(shape, ownOf(handle), ...size, carded);
     const ticket = { place: undefined, done: () => true, take(wait: boolean) {
-      const view = worked(work, wait ? Infinity : wall() + SLICE);
-      return view && carded && view.format === "rgba8" ? { ...view, format: "bgra8", data: swapped(view.data as Uint8Array) } : view;
+      return worked(work, wait ? Infinity : deadline());
     } };
     return { ticket: ticket as Ticket };
   }
 
-  function look(handle: Picture, room = ROOM, wait = false, carded = false): View | undefined {
-    const store = carded ? cards : views, key = room.join();
+  let told = false, largest = 0;
+  function tell() {
+    if (!told) watch.landed?.();
+    told = true;
+  }
+
+  function ring(item: Item) {
+    const { cells } = item.ticket!;
+    if (item.rings || !cells || !watch.landed) return;
+    item.rings = true;
+    const landing = Atomics.waitAsync(cells, 0, 0);
+    if (landing.async) void landing.value.then(tell);
+    else tell();
+  }
+
+  function look(handle: Picture, room = ROOM, wait = false, purpose: Purpose = "draw", stretch = false): View | undefined {
+    const side = (n: number, limit: number) => Math.max(1, Math.min(n, Math.round(limit)));
+    largest = Math.max(largest, room[0] * room[1]);
+    const size: Vector2 = stretch ? [side(handle.width, room[0]), side(handle.height, room[1])] : fit(handle, room);
+    const store = purpose === "card" ? cards : views;
+    const key = purpose === "card" ? room.join() : purpose + size.join();
     let known = store.get(handle);
     if (!known) store.set(handle, known = new Map());
     let item = known.get(key);
     const failed = item?.view?.error && item.view;
-    if (item?.view && (item.round === round || !stale(item.view))) return item.view;
+    if (item?.view && (item.round === round || !stale(item.view))) {
+      item.round = round;
+      return item.view;
+    }
     if (item?.view) item = undefined;
     try {
-      item ??= ask(handle, room, wait, carded);
-      if (item) known.set(key, item);
+      item ??= ask(handle, size, wait, purpose);
+      if (item) {
+        item.round = round;
+        known.set(key, item);
+      }
       if (item?.place) places.set(item.place, { known, key, item });
       if (item?.ticket) {
         const view = item.ticket.take(wait);
         if (view === null) known.delete(key);
+        else if (!view && !wait) ring(item);
         item = view ? { view: { ...view, handle, room: key } as Sight, place: item.place } : undefined;
       }
     } catch (error) {
@@ -569,7 +774,9 @@ export default (memory: number) => (api: Surroundings) => {
       const flaw: Flaw = { error: trace(error), passing: !!passing, by, handle, room: key };
       item = { view: failed && failed.error === flaw.error && failed.by === by ? failed : flaw };
     }
-    if (!item) return wait && !known.has(key) ? look(handle, room, wait, carded) : undefined;
+    if (!item) return wait && !known.has(key) ? look(handle, room, wait, purpose, stretch) : undefined;
+    if (purpose !== "card") for (const [other, prior] of known)
+      if (prior.round !== round && (prior.view || prior.ticket?.done())) known.delete(other);
     known.set(key, item);
     item.round = round;
     return item.view ?? undefined;
@@ -582,10 +789,10 @@ export default (memory: number) => (api: Surroundings) => {
 
   const under = ({ handle, room }: Asked) => cards.get(handle)?.has(room.join());
   function cardView({ handle, room, local }: Asked, wait: boolean) {
-    if (local) return api.forFace(() => look(handle, room, wait, true));
-    if (!api.probe.on || api.probe.preview) return look(handle, room, wait, true);
+    if (local) return api.forFace(() => look(handle, room, wait, "card"));
+    if (!api.probe.on || api.probe.preview) return look(handle, room, wait, "card");
     api.probe.preview = true;
-    try { return look(handle, room, wait, true); } finally { api.probe.preview = false; }
+    try { return look(handle, room, wait, "card"); } finally { api.probe.preview = false; }
   }
 
   let sweepDue = false;
@@ -678,14 +885,14 @@ export default (memory: number) => (api: Surroundings) => {
 
   const failures = new WeakMap<Step, Map<string, string>>();
   const waitForView = () => !watch.node?.display || patience !== "preview";
-  function viewOf(handle: Picture, pixels = false, room = ROOM): Sight | null {
+  function viewOf(handle: Picture, pixels = false, room = ROOM, stretch = false): Sight | null {
     if (!isPicture(handle)) fail("glance", "expected a picture");
     const seen = seenOf(handle);
     if (seen?.unread) {
       want(handle, pixels);
       return null;
     }
-    const view = seen ? seen.view() : look(handle, room, waitForView());
+    const view = seen ? seen.view(pixels ? undefined : room, stretch, pixels) : look(handle, room, waitForView(), pixels ? "measure" : "draw", stretch);
     if (view === undefined) throw trouble("late");
     if (watch.node?.display && view?.passing && view.error) {
       const { step, id } = watch.node, by = view.by ?? id;
@@ -716,9 +923,9 @@ export default (memory: number) => (api: Surroundings) => {
     return !!seen && !seen.view() && !seen.error && !seen.unread;
   }
 
-  function faultOf(handle: Picture) {
+  function faultOf(handle: Picture, room?: Vector2) {
     const seen = seenOf(handle);
-    if (!seen) return look(handle, ROOM, waitForView())?.error ?? null;
+    if (!seen) return look(handle, room, waitForView(), "draw", !!room)?.error ?? null;
     if (seen.unread) want(handle);
     if (seen.error && !seen.failed) throw new Retold(seen.error);
     return seen.error ?? null;
@@ -750,9 +957,9 @@ export default (memory: number) => (api: Surroundings) => {
         return undefined;
       }
       sitting.handle = undefined;
-      if (view.data && view.format === "rgba8" && telling(view.data as Pixels)) {
+      if (view.data && (view.format === "rgba8" || view.format === "bgra8") && telling(view.data as Pixels)) {
         sitting = { at: 0 };
-        return view;
+        return { ...view, format: "rgba8", data: turn(view.data as Pixels, view.format, "rgba8") };
       }
     }
     sitting = { at: 0 };
@@ -764,7 +971,7 @@ export default (memory: number) => (api: Surroundings) => {
       const before = patience;
       patience = kind;
       return before;
-    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, retain: (node: object) => fields(node, keep), share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait, failedIn,
+    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, retain: (node: object) => fields(node, keep), share, land, tidy, flush, send, heard: () => void (told = false), largest() { const area = largest; largest = 0; return area; }, rest, sweep, follow, fit, shrinking, slice, print, printed, unprint, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, comes, faultOf, pose, portrait, failedIn,
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
       if (rows.delete(id)) sweepDue = true;
       wishes.delete(id);

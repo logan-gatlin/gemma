@@ -6,7 +6,7 @@ use super::{
     sources::Paths,
     workspace::Workspace,
 };
-use gemma_shared::{Real as _, system};
+use gemma_shared::{Real as _, Stamp, system};
 use serde::{
     Deserialize, Serialize,
     de::{DeserializeOwned, IgnoredAny},
@@ -17,8 +17,8 @@ use std::{
     fs,
     io::{self, Read, Seek as _, Write as _},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant, SystemTime},
 };
 
 pub(super) const USUAL: &str = "workspace.json";
@@ -44,6 +44,76 @@ pub(super) struct Project {
     pub title: String,
     pub origin: Option<String>,
     pub real: PathBuf,
+    pub stamp: Option<Arc<Identity>>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Target {
+    pub path: PathBuf,
+    pub stamp: Option<Arc<Identity>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Identity {
+    stamp: Stamp,
+    created: Option<SystemTime>,
+}
+
+impl Identity {
+    fn of(path: &Path) -> Option<Self> {
+        let path = subject(path);
+        let stamp = Stamp::of(path)?;
+        let created = fs::metadata(path).ok()?.created().ok();
+        Some(Self { stamp, created })
+    }
+
+    pub fn same_file(&self, other: &Self) -> bool {
+        self.stamp.same_file(&other.stamp) && self.created == other.created
+    }
+}
+
+fn subject(path: &Path) -> &Path {
+    if path.file_name().is_some_and(|name| name == USUAL) {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    }
+}
+
+impl Target {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, stamp: None }
+    }
+
+    pub fn read(path: PathBuf) -> Option<Self> {
+        let stamp = Some(Arc::new(Identity::of(&path)?));
+        Some(Self { path, stamp })
+    }
+
+    pub fn same(&self, other: &Self) -> bool {
+        self.path == other.path
+            && match (&self.stamp, &other.stamp) {
+                (Some(own), Some(other)) => own.same_file(other),
+                (_, other) => other.is_none(),
+            }
+    }
+
+    pub fn check(&self) -> io::Result<()> {
+        if let Some(stamp) = &self.stamp
+            && (!Identity::of(&self.path).is_some_and(|now| stamp.same_file(&now))
+                || !self.path.is_file())
+        {
+            return Err(io::Error::other("This project has moved or been replaced."));
+        }
+        Ok(())
+    }
+}
+
+impl std::ops::Deref for Target {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.path
+    }
 }
 
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
@@ -214,7 +284,7 @@ fn skipped(name: &str) -> bool {
 }
 
 struct Search {
-    seen: HashSet<PathBuf>,
+    seen: BTreeMap<PathBuf, Option<Stamp>>,
     found: Vec<PathBuf>,
     folders: usize,
     end: Instant,
@@ -226,7 +296,7 @@ struct Search {
 impl Search {
     fn new() -> Self {
         Self {
-            seen: HashSet::new(),
+            seen: BTreeMap::new(),
             found: vec![],
             folders: 0,
             end: Instant::now() + TIME,
@@ -250,9 +320,10 @@ impl Search {
                 if self.over() {
                     return;
                 }
-                if !self.seen.insert(folder.clone()) {
+                if self.seen.contains_key(&folder) {
                     continue;
                 }
+                self.seen.insert(folder.clone(), Stamp::of(&folder));
                 self.folders += 1;
                 let named = folder == root || folder.join(USUAL).is_file();
                 let Ok(entries) = fs::read_dir(&folder) else {
@@ -273,9 +344,12 @@ impl Search {
                         }
                     } else if (name == USUAL || named && name.ends_with(".json"))
                         && !name.starts_with('.')
-                        && (self.all && name == USUAL || worth_showing(&entry.path()))
                     {
-                        self.found.push(entry.path());
+                        let path = entry.path();
+                        self.seen.insert(path.clone(), Stamp::of(&path));
+                        if self.all && name == USUAL || worth_showing(&path) {
+                            self.found.push(path);
+                        }
                     }
                 }
             }
@@ -292,7 +366,7 @@ fn everybodys(folder: &Path) -> bool {
         || home.is_some_and(|home| home.starts_with(folder))
 }
 
-fn near(file: Option<&Path>, start: &Path) -> Vec<PathBuf> {
+fn near(file: Option<&Path>, start: &Path) -> Search {
     let mut search = Search::new();
     let own = file.and_then(Path::parent);
     let mut roots = vec![];
@@ -318,7 +392,7 @@ fn near(file: Option<&Path>, start: &Path) -> Vec<PathBuf> {
             search.folder(&root, depth);
         }
     }
-    search.found
+    search
 }
 
 fn stored(whole: bool) -> Search {
@@ -330,26 +404,61 @@ fn stored(whole: bool) -> Search {
     search
 }
 
-pub(super) fn find(open: Option<&Path>, start: &Path, whole: bool) -> (Vec<Project>, bool) {
-    let stored = stored(whole);
-    let found = list(recent(), stored.found, near(open, start));
-    (found, stored.cut)
+pub(super) struct Changes(BTreeMap<PathBuf, Option<Stamp>>);
+
+impl Changes {
+    pub fn changed(&self) -> bool {
+        self.0.iter().any(|(path, stamp)| Stamp::of(path) != *stamp)
+    }
 }
 
-fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) -> Vec<Project> {
+pub(super) fn find(
+    open: Option<&Path>,
+    start: &Path,
+    whole: bool,
+) -> (Vec<Project>, bool, Changes) {
+    let stored = stored(whole);
+    let near = near(open, start);
+    let mut seen = stored.seen;
+    seen.extend(near.seen);
+    let mut recent = vec![];
+    if let Some(path) = memory(PROJECTS) {
+        seen.insert(path.clone(), Stamp::of(&path));
+        recent = remembered(&path);
+    }
+    let found = list(recent, stored.found, near.found, &mut seen);
+    (found, stored.cut, Changes(seen))
+}
+
+fn list(
+    recent: Vec<PathBuf>,
+    mut stored: Vec<PathBuf>,
+    mut near: Vec<PathBuf>,
+    watched: &mut BTreeMap<PathBuf, Option<Stamp>>,
+) -> Vec<Project> {
     stored.sort_by_cached_key(|path| stem(path).to_lowercase());
     near.sort_by_cached_key(|path| stem(path).to_lowercase());
     let mut seen = HashSet::new();
     let mut resolve = |paths: Vec<PathBuf>, limit| {
         let real = each(paths.clone(), PATIENCE, |path| {
-            path.real().ok().filter(|real| real.is_file())
+            let real = path.real().ok().filter(|real| real.is_file())?;
+            let file = Stamp::of(path)?;
+            let stamp = Arc::new(Identity::of(path)?);
+            Some((real, file, stamp))
         });
+        for (path, item) in paths.iter().zip(&real) {
+            let stamp = item
+                .as_ref()
+                .and_then(Option::as_ref)
+                .map(|(_, file, _)| file.clone());
+            watched.entry(path.clone()).or_insert(stamp);
+        }
         paths
             .into_iter()
             .zip(real)
             .filter_map(|(path, real)| {
-                let real = real??;
-                seen.insert(real.clone()).then_some((path, real))
+                let (real, _, stamp) = real??;
+                seen.insert(real.clone()).then_some((path, (real, stamp)))
             })
             .take(limit)
             .collect::<Vec<_>>()
@@ -375,7 +484,8 @@ fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) 
     let named = paths.into_iter().zip(titles).zip(names);
     named
         .zip(reals)
-        .map(|(((path, title), origin), real)| Project {
+        .map(|(((path, title), origin), (real, stamp))| Project {
+            stamp: Some(stamp),
             path,
             title,
             origin,
@@ -464,10 +574,6 @@ pub fn memory(file: &str) -> Option<PathBuf> {
 
 pub fn remembered<T: DeserializeOwned + Default>(list: &Path) -> T {
     gemma_shared::record(list).unwrap_or_default()
-}
-
-fn recent() -> Vec<PathBuf> {
-    memory(PROJECTS).map_or(vec![], |list| remembered(&list))
 }
 
 pub(super) fn folders(kind: &str) -> Vec<PathBuf> {
@@ -636,10 +742,25 @@ mod tests {
             put(&root, file, text);
         }
         for start in [&own, &deep] {
-            let mut found = near(Some(start), &root);
+            let mut found = near(Some(start), &root).found;
             found.sort();
             assert_eq!(found, [copy.clone(), deep.clone(), own.clone()]);
         }
+    }
+
+    #[test]
+    fn the_start_page_notices_a_project_in_an_empty_folder_and_its_removal() {
+        let (_folder, root) = folder();
+        let empty = root.join("new");
+        fs::create_dir(&empty).unwrap();
+        let changes = || Changes(near(None, &root).seen);
+        let before = changes();
+        assert!(!before.changed());
+        let file = put(&root, "new/workspace.json", WORKSPACE);
+        assert!(before.changed());
+        let before = changes();
+        fs::remove_file(file).unwrap();
+        assert!(before.changed());
     }
 
     #[cfg(unix)]
@@ -648,7 +769,28 @@ mod tests {
         let (_folder, root) = folder();
         let own = put(&root, "songs/one/workspace.json", WORKSPACE);
         std::os::unix::fs::symlink(&root, root.join("songs/again")).unwrap();
-        assert_eq!(near(Some(&own), &root), std::slice::from_ref(&own));
+        assert_eq!(near(Some(&own), &root).found, std::slice::from_ref(&own));
+    }
+
+    #[test]
+    fn a_missing_recent_project_is_watched_and_its_replacement_is_not_the_original() {
+        let (_folder, root) = folder();
+        let file = root.join("one/workspace.json");
+        let mut watched = BTreeMap::new();
+        assert!(list(vec![file.clone()], vec![], vec![], &mut watched).is_empty());
+        let changes = Changes(watched);
+        assert!(!changes.changed());
+        put(&root, "one/workspace.json", WORKSPACE);
+        assert!(changes.changed());
+        let old = list(vec![file.clone()], vec![], vec![], &mut BTreeMap::new()).remove(0);
+        let target = Target {
+            path: file,
+            stamp: old.stamp,
+        };
+        target.check().unwrap();
+        fs::rename(root.join("one"), root.join("elsewhere")).unwrap();
+        put(&root, "one/workspace.json", WORKSPACE);
+        assert!(target.check().is_err());
     }
 
     #[test]
@@ -670,6 +812,7 @@ mod tests {
             ],
             vec![wheel.clone()],
             vec![wheel.clone(), sweep.clone(), old.clone(), own.clone()],
+            &mut BTreeMap::new(),
         );
         let paths: Vec<_> = all.into_iter().map(|project| project.path).collect();
         assert_eq!(paths, [own, old, wheel, sweep]);
@@ -685,7 +828,7 @@ mod tests {
             file("july/wheel.json"),
             file("july/other.json"),
         ];
-        let all = list(recent, vec![], vec![]);
+        let all = list(recent, vec![], vec![], &mut BTreeMap::new());
         let origins: Vec<_> = all.iter().map(|p| p.origin.as_deref()).collect();
         assert_eq!(origins, [Some("may"), Some("june"), Some("july"), None]);
         assert!(matches(&all[0], None, "MAY wheel") && !matches(&all[1], None, "may wheel"));

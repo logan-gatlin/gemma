@@ -364,6 +364,7 @@ impl Live {
             if build.is_some() {
                 owner = Some(editor.worker.owner);
             }
+            editor.aimed.redraw(id);
             let card = if self.stand.scale == editor.camera.scale() {
                 editor.card(id, Cut::Whole, cx)
             } else {
@@ -720,6 +721,10 @@ pub(in crate::editor) struct Canvas {
 }
 
 impl Canvas {
+    pub(super) fn painted(&self, id: &str) -> Option<&targets::Targets> {
+        self.cards.get(id)?.places.as_ref()?.1.get().map(Rc::as_ref)
+    }
+
     pub(super) fn targets(&self, id: &str, seat: Bounds<Pixels>) -> Option<&targets::Targets> {
         let (before, places) = self.cards.get(id)?.places.as_ref()?;
         (*before == seat).then_some(places)?.get().map(Rc::as_ref)
@@ -805,6 +810,10 @@ impl Canvas {
 
     pub(super) fn shows(&self, id: &str) -> bool {
         self.cards.contains_key(id)
+    }
+
+    pub(in crate::editor) fn in_sight(&self) -> &[String] {
+        &self.sampled
     }
 
     pub(super) fn sampled(&mut self) -> Arc<[String]> {
@@ -1077,6 +1086,9 @@ impl Editor {
         self.worker.pace.near = near.cloned().collect();
         self.worker.pace.whole = self.film.is_some() || paused;
         self.worker.unfold(popup);
+        if self.canvas.rest.is_none() || self.film.is_some() {
+            self.worker.density = self.camera.scale() * self.canvas.pixels;
+        }
         let hand = self.drag.as_ref().and_then(Drag::control);
         let hand = hand.map(|target| target.node.clone());
         let asked = self
@@ -1509,6 +1521,7 @@ impl Editor {
         let near = &mut self.near_popup;
         near.take_if(|near| hovers && !lives(cards, near));
         let away = &mut self.canvas.away;
+        let hidden = std::mem::take(&mut self.worker.previews.hidden);
         away.put(left.into_iter(), |id| {
             let guest = || {
                 self.shifts
@@ -1521,7 +1534,8 @@ impl Editor {
                         .iter()
                         .any(|gather| !gather.inward && gather.group == *id)
             };
-            aged.contains(id)
+            hidden.contains(id)
+                || aged.contains(id)
                 || stale.contains_key(id)
                 || !self.layouts.contains_key(id) && !guest()
         });
@@ -1530,7 +1544,8 @@ impl Editor {
             && touched
                 .iter()
                 .any(|id| self.canvas.cards[id].live.is_none());
-        self.canvas.rest = Self::redraw_after(rests.filter(|_| printed && !held), cx);
+        let resized = self.worker.density != scale * self.canvas.pixels;
+        self.canvas.rest = Self::redraw_after(rests.filter(|_| (printed || resized) && !held), cx);
         self.canvas.touched = touched;
         let waits = !self.canvas.stale.is_empty() || !self.canvas.aged.is_empty();
         self.canvas.drawn = waits.then_some(now);
@@ -1709,6 +1724,10 @@ impl Editor {
                 && !spec.gone.is_empty()
             {
                 ask.insert("gone".into(), json!(spec.gone));
+            }
+            let scale = self.card_scale(node);
+            if scale != 1. {
+                ask.insert("scale".into(), json!(scale));
             }
             if !card.places.is_empty() {
                 ask.insert("places".into(), json!(card.places));

@@ -5,15 +5,20 @@ use super::{
         placement,
         view::{Asks, Petal},
     },
-    grasp::pushed,
+    Tabs,
+    grasp::{Grasp, pushed},
     names::{ENDS, Names, Side, alike, part, parts, shown},
+    project::{Action, Project},
+    slots::Slot,
 };
 use gemma::{Connection, Endpoint, Interface, words};
-use gpui::{App, Pixels};
+use gpui::{App, Bounds, Pixels};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+pub(super) const CODE: &str = "Node code";
+const POINT: &[Side] = &[Side::Output, Side::Input, Side::Setting];
 const MOST: usize = 12;
 const LONGEST: usize = 280;
 const SHOWN: usize = 60;
@@ -23,14 +28,21 @@ const PETALS: usize = 32;
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase", deny_unknown_fields)]
 enum Wish {
+    Project {
+        action: Action,
+        name: Option<String>,
+        to: Option<String>,
+    },
     Place {
         node: String,
         r#where: Option<Value>,
+        into: Option<String>,
         r#as: Option<String>,
     },
     Drop {
         what: String,
         into: Option<String>,
+        r#where: Option<Value>,
     },
     Connect {
         from: String,
@@ -43,12 +55,20 @@ enum Wish {
     Press {
         what: String,
     },
+    Drag {
+        what: String,
+        along: Vec<[f32; 2]>,
+    },
+    View {
+        of: Option<Value>,
+    },
     Point {
         at: String,
         say: Option<String>,
     },
     Menu {
         of: Option<Value>,
+        #[serde(default)]
         choose: String,
         with: Option<String>,
         say: Option<String>,
@@ -66,6 +86,12 @@ enum Wish {
 pub fn schema() -> Value {
     let text = |told: &str| json!({"type": "string", "description": told});
     let one = |what: &str| json!({"const": what});
+    let of = |told: &str| {
+        json!({
+            "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "minItems": 1}],
+            "description": told
+        })
+    };
     let times = json!({"type": "integer", "minimum": 1, "maximum": MOST_TRAVELS, "description": "How many steps. Left out, one."});
     let step = |fields: Value, required: &[&str]| {
         json!({
@@ -79,8 +105,18 @@ pub fn schema() -> Value {
         "anyOf": [
             step(
                 json!({
+                    "do": one("project"),
+                    "action": {"enum": ["new", "start page", "open", "close", "rename", "save as", "duplicate", "trash"], "description": super::project::GUIDE},
+                    "name": text("One project title or number from `look`, e.g. \"tab 2\" or \"project 3\". Open also takes an absolute path or one starting with ~/. New optionally names the project. Close, rename and save as default to the current tab. Trash and duplicate require a name."),
+                    "to": text("For rename, the new title. For save as, a path for the new copy, absolute, starting with ~/ or relative to the open project.")
+                }),
+                &["do", "action"],
+            ),
+            step(
+                json!({
                     "do": one("place"),
                     "node": text("A node name or key from `find`, e.g. \"Button\"."),
+                    "into": text("A slot like \"Map.Step\". The card goes straight into it, at the end for a row. Omit `where`."),
                     "where": text("\"left of Counter\", \"right of\", \"above\", \"below\" or \"near\" a card. Left out, Gemma finds a free place."),
                     "as": text("A short name of your own for the new card, for later steps.")
                 }),
@@ -90,7 +126,8 @@ pub fn schema() -> Value {
                 json!({
                     "do": one("drop"),
                     "what": text("The card to drag."),
-                    "into": text("A group on this canvas. Leave out to drag the card out of the open group.")
+                    "into": text("A slot like \"Map.Step\" or a group. With neither `into` nor `where`, lift it out of its slot or, if it has none, out of the open group."),
+                    "where": text("Move the card on the canvas, e.g. \"left of Map\", \"right of\", \"above\", \"below\" or \"near\" another card. Omit `into`.")
                 }),
                 &["do", "what"],
             ),
@@ -106,7 +143,7 @@ pub fn schema() -> Value {
                 json!({
                     "do": one("set"),
                     "what": text("A setting, e.g. \"Number.Value\"."),
-                    "to": {"description": "The new value as `look` with `at` tells it: a number, a text, true/false, a file path (absolute or relative to the project), or a list or map for points, RGBA colors and tables. Gemma types it, or presses and drags what is on the card until it is there."}
+                    "to": {"description": "The new value as `look` with `at` tells it: a number, text (including the whole source on a code page), true/false, a file path (absolute or relative to the project), or a list or map for points, RGBA colors and tables. Gemma types it, or presses and drags what is on the card until it is there."}
                 }),
                 &["do", "what", "to"],
             ),
@@ -119,6 +156,25 @@ pub fn schema() -> Value {
             ),
             step(
                 json!({
+                    "do": one("drag"),
+                    "what": text("A card, e.g. Viewer, or a draggable setting, e.g. Number.Value."),
+                    "along": {
+                        "type": "array", "minItems": 2,
+                        "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+                        "description": "One left-button stroke through [x,y] pairs. Use fractions of the whole card picture, from [0,0] at the top left to [1,1] at the bottom right, even for a named setting. Start on a draggable part. Later points can leave the card."
+                    }
+                }),
+                &["do", "what", "along"],
+            ),
+            step(
+                json!({
+                    "do": one("view"),
+                    "of": of("Fit one card or a list of cards in the window. Leave out to fit the whole canvas.")
+                }),
+                &["do"],
+            ),
+            step(
+                json!({
                     "do": one("point"),
                     "at": text("A card or a part of one, e.g. \"Counter\" or \"Counter.Total\"."),
                     "say": text("One short sentence that is shown beside your pointer.")
@@ -128,17 +184,14 @@ pub fn schema() -> Value {
             step(
                 json!({
                     "do": one("menu"),
-                    "of": {
-                        "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "minItems": 1}],
-                        "description": "Whose menu: a card, several cards as a list, a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"project\" for its tab or \"Gemma\" for the sign of the program. Left out, the menu of the canvas."
-                    },
-                    "choose": text("What to choose there, by its words, e.g. \"Delete\", \"Group\", \"Disconnect\" or \"Settings > Rename\". `look` with `at` tells what a menu has."),
-                    "with": text("What it asks for next: a new name, or the node for New node, Replace and Insert node."),
+                    "of": of("Whose menu: a card, several cards as a list, a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"project\" for its tab or \"Gemma\" for the sign of the program. Left out, the menu of the canvas."),
+                    "choose": text("Required unless you give `say`. What to choose there, by its words, e.g. \"Delete\", \"Group\", \"Disconnect\" or \"Settings > Rename\". `look` with `at` tells what a menu has."),
+                    "with": text("A name, a node for New node, Replace and Insert node, or a file path for Save picture, Save as, export or comparison. Paths may be absolute, start with ~/ or be relative to the project. Omit to open the file window."),
                     "as": text("A short name of your own for the card it makes, for later steps."),
-                    "say": text("Choose nothing: only open the menu, point at it and say this sentence."),
+                    "say": text("Open the menu and say this sentence without choosing anything. Give `choose` to point at a particular item, or omit it to point at the menu itself."),
                     "leave": text("Choose it and leave the page it opens (code, files, channels) on the screen for the user, with this sentence beside your pointer. Without it your next step closes the page.")
                 }),
-                &["do", "choose"],
+                &["do"],
             ),
             step(json!({"do": one("undo"), "times": times}), &["do"]),
             step(json!({"do": one("redo"), "times": times}), &["do"]),
@@ -159,6 +212,24 @@ pub struct Spot {
 }
 
 impl Spot {
+    fn named(spec: &Interface, sides: &[Side], name: &str) -> Option<(Side, String, String)> {
+        sides.iter().find_map(|&side| {
+            let key = part(spec, side, name)?;
+            Some((side, key.into(), shown(spec, side, key)))
+        })
+    }
+
+    fn missing(&self) -> String {
+        if self.key().is_empty() {
+            format!(
+                "The new code did not add {}. Use `look` to see its fields and sockets.",
+                self.name()
+            )
+        } else {
+            format!("{} is gone.", self.name())
+        }
+    }
+
     pub fn name(&self) -> String {
         match &self.part {
             Some((.., shown)) => format!("{}.{shown}", self.card.name),
@@ -284,6 +355,26 @@ impl Menu {
     }
 }
 
+pub(super) fn expand(path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    if let Ok(rest) = path.strip_prefix("~") {
+        return dirs::home_dir()
+            .map(|home| home.join(rest))
+            .ok_or_else(|| "There is no home folder.".into());
+    }
+    Ok(path.to_owned())
+}
+
+pub(super) fn file_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let file = std::path::Path::new(path);
+    if file.file_name().is_none()
+        || path.contains(['\r', '\n', '\0'])
+        || path.ends_with(std::path::is_separator)
+    {
+        return Err("Give a file path with a name.".into());
+    }
+    expand(file)
+}
+
 pub fn menu(petals: &[Petal]) -> Option<String> {
     let there = petals.iter().filter(|petal| petal.there && !petal.leads);
     words::list(there.map(Petal::told), PETALS)
@@ -291,11 +382,20 @@ pub fn menu(petals: &[Petal]) -> Option<String> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Deed {
+    Project(Project),
+    View(Of),
     Place {
         kind: String,
+        stem: String,
         base: String,
         name: String,
         alias: Option<String>,
+        beside: Option<(Beside, Whom)>,
+        into: Option<Slot>,
+    },
+    Move {
+        card: Whom,
+        into: Option<Slot>,
         beside: Option<(Beside, Whom)>,
     },
     Drop {
@@ -314,6 +414,10 @@ pub enum Deed {
         card: Whom,
         button: String,
     },
+    Drag {
+        what: Spot,
+        along: Vec<[f32; 2]>,
+    },
     Point {
         at: Spot,
         say: Option<String>,
@@ -331,6 +435,7 @@ pub fn whole(value: &Value) -> String {
         Value::Bool(true) => "on".into(),
         Value::Bool(false) => "off".into(),
         Value::Null => "nothing".into(),
+        Value::Number(number) if !number.is_f64() => number.to_string(),
         Value::Number(number) => number
             .as_f64()
             .map_or(number.to_string(), |number| number.to_string()),
@@ -451,6 +556,24 @@ impl Deed {
 
     pub fn line(&self) -> String {
         match self {
+            Self::Project(project) => project.line(),
+            Self::View(of) => format!("Fit {} in the window", of.name()),
+            Self::Place {
+                name,
+                into: Some(slot),
+                ..
+            } => format!("Place {name} in {}", slot.name()),
+            Self::Move {
+                card,
+                beside: Some((side, other)),
+                ..
+            } => {
+                format!("Move {} {}{}", card.name, side.word(), other.name)
+            }
+            Self::Move { card, into, .. } => match into {
+                Some(slot) => format!("Drop {} into {}", card.name, slot.name()),
+                None => format!("Lift {} out of its slot", card.name),
+            },
             Self::Place { name, beside, .. } => match beside {
                 Some((side, card)) => format!("Place {name} {}{}", side.word(), card.name),
                 None => format!("Place {name}"),
@@ -462,6 +585,7 @@ impl Deed {
             Self::Connect { from, to } => format!("Connect {} to {}", from.said(), to.said()),
             Self::Set { what, to } => format!("Set {} to {}", what.said(), told(to)),
             Self::Press { card, button } => format!("Press {}", pushed(&card.name, button)),
+            Self::Drag { what, .. } => format!("Drag on {}", what.said()),
             Self::Point { at, say } => match say {
                 Some(say) => format!("Point at {}: “{say}”", at.said()),
                 None => format!("Point at {}", at.said()),
@@ -469,6 +593,9 @@ impl Deed {
             Self::Menu(menu) => {
                 let (petal, of) = (menu.petal(), menu.of.said());
                 match (&menu.say, menu.leave.as_ref().or(menu.with.as_ref())) {
+                    (Some(say), _) if menu.choose.is_empty() => {
+                        format!("Show the menu of {of} and say “{say}”")
+                    }
                     (Some(say), _) => format!("Show {petal} on {of}: “{say}”"),
                     (None, Some(with)) => format!("Choose {petal} on {of}: “{with}”"),
                     (None, None) => format!("Choose {petal} on {of}"),
@@ -483,18 +610,56 @@ impl Deed {
 
     fn cards(&mut self) -> Vec<&mut Whom> {
         match self {
-            Self::Place { beside, .. } => beside.iter_mut().map(|(_, card)| card).collect(),
+            Self::Place { beside, into, .. } => beside
+                .iter_mut()
+                .map(|(_, card)| card)
+                .chain(into.iter_mut().map(|slot| &mut slot.host))
+                .collect(),
+            Self::Move { card, into, beside } => std::iter::once(card)
+                .chain(beside.iter_mut().map(|(_, card)| card))
+                .chain(into.iter_mut().map(|slot| &mut slot.host))
+                .collect(),
             Self::Drop { card, into } => std::iter::once(card).chain(into).collect(),
             Self::Connect { from, to } => vec![&mut from.card, &mut to.card],
-            Self::Set { what, .. } => vec![&mut what.card],
+            Self::Set { what, .. } | Self::Drag { what, .. } => vec![&mut what.card],
             Self::Press { card, .. } => vec![card],
             Self::Point { at, .. } => vec![&mut at.card],
+            Self::View(of) => of.cards(),
             Self::Menu(menu) => menu.of.cards(),
-            Self::Travel { .. } => vec![],
+            Self::Project(_) | Self::Travel { .. } => vec![],
         }
     }
 
-    pub fn renew(&mut self, names: &Names) {
+    pub fn renew(&mut self, names: &Names, editor: &Editor) {
+        let resolve = |spot: &mut Spot, sides: &[Side]| {
+            if let Some((_, key, name)) = &spot.part
+                && key.is_empty()
+                && let Some(id) = &spot.card.id
+                && let Some(spec) = editor.worker.snapshot.interfaces.get(id)
+                && let Some(found) = Spot::named(spec, sides, name)
+            {
+                spot.part = Some(found);
+            }
+        };
+        match self {
+            Self::Place { kind, stem, .. } if !editor.worker.library.contains_key(kind) => {
+                if let Some((current, _)) = editor
+                    .worker
+                    .library
+                    .iter()
+                    .find(|(_, node)| node.listed && node.stem == *stem)
+                {
+                    kind.clone_from(current);
+                }
+            }
+            Self::Connect { from, to } => {
+                resolve(from, &[Side::Output]);
+                resolve(to, &[Side::Input]);
+            }
+            Self::Set { what, .. } | Self::Drag { what, .. } => resolve(what, &[Side::Setting]),
+            Self::Point { at, .. } => resolve(at, POINT),
+            _ => {}
+        }
         for card in self.cards() {
             if let Some(name) = card.id.as_deref().and_then(|id| names.of(id)) {
                 name.clone_into(&mut card.name);
@@ -582,6 +747,7 @@ pub struct Sight<'a> {
     pub editor: &'a Editor,
     pub names: &'a Names,
     pub given: &'a [(String, String)],
+    pub before: &'a [&'a Deed],
     pub coming: Vec<Coming<'a>>,
     pub copied: bool,
     pub newer: bool,
@@ -606,6 +772,28 @@ fn listed(names: impl IntoIterator<Item = String>) -> String {
 }
 
 impl<'a> Sight<'a> {
+    fn group_end(&self, end: usize) -> Option<Whom> {
+        let snapshot = &self.editor.worker.snapshot;
+        let mut open = self.editor.open_group();
+        for &deed in self.before.iter().filter(|deed| moves(deed)) {
+            let Deed::Menu(menu) = deed else { return None };
+            open = match &menu.of {
+                Of::Cards(cards) => cards.first()?.id.as_deref(),
+                Of::Paper => snapshot.routes.home(open?),
+                _ => return None,
+            };
+        }
+        let group = snapshot.graph.group(open?)?;
+        Some(Whom {
+            name: ENDS[end].into(),
+            id: Some(if end == 0 {
+                group.inlet()
+            } else {
+                group.outlet()
+            }),
+        })
+    }
+
     fn whom(&self, name: &str) -> Result<Whom, String> {
         let alias = |coming: &&Coming| coming.alias.is_some_and(|alias| alike(alias, name));
         let named = |coming: &&Coming| alike(coming.name, name);
@@ -616,7 +804,9 @@ impl<'a> Sight<'a> {
                 id: found.id.map(str::to_owned),
             });
         }
-        if let Some(id) = self.names.find(name) {
+        if let Some(id) = self.names.find(name)
+            && !(self.moves && self.editor.is_end(id))
+        {
             return Ok(Whom {
                 name: self.names.of(id).unwrap_or(name).into(),
                 id: Some(id.into()),
@@ -636,7 +826,12 @@ impl<'a> Sight<'a> {
                 id: Some(id.clone()),
             });
         }
-        if self.moves && ENDS.iter().any(|end| alike(end, name)) {
+        if self.moves
+            && let Some(end) = ENDS.iter().position(|end| alike(end, name))
+        {
+            if let Some(card) = self.group_end(end) {
+                return Ok(card);
+            }
             return Err(format!(
                 "{name} is there once the group is open. Send this step after that."
             ));
@@ -677,7 +872,7 @@ impl<'a> Sight<'a> {
         }
     }
 
-    fn split<'b>(&self, name: &'b str) -> Result<(Whom, Option<&'b str>), String> {
+    pub(super) fn split<'b>(&self, name: &'b str) -> Result<(Whom, Option<&'b str>), String> {
         match self.whom(name) {
             Ok(card) => Ok((card, None)),
             Err(why) => match name.split_once('.') {
@@ -685,6 +880,37 @@ impl<'a> Sight<'a> {
                 None => Err(why),
             },
         }
+    }
+
+    pub(super) fn rewriting(&self, card: &Whom) -> bool {
+        self.before.iter().any(|step| {
+            let Deed::Set { what, .. } = step else {
+                return false;
+            };
+            match what.key() {
+                CODE => {
+                    what.card == *card
+                        || self
+                            .kind_of(card)
+                            .is_some_and(|kind| Some(kind) == self.kind_of(&what.card))
+                }
+                key if what.card == *card => card
+                    .id
+                    .as_deref()
+                    .and_then(|id| self.editor.grasps(id))
+                    .or_else(|| {
+                        self.kind_of(card)
+                            .and_then(|kind| self.editor.worker.library.get(&kind))
+                            .map(|node| Grasp::on(&node.display))
+                    })
+                    .is_some_and(|grasps| {
+                        grasps
+                            .iter()
+                            .any(|g| matches!(g, Grasp::Page(own, _) if own == key))
+                    }),
+                _ => false,
+            }
+        })
     }
 
     pub fn spot(&self, name: &str, sides: &[Side]) -> Result<Spot, String> {
@@ -701,14 +927,27 @@ impl<'a> Sight<'a> {
                 ),
             });
         };
-        let found = sides
-            .iter()
-            .find_map(|side| Some((*side, part(spec, *side, wanted)?)));
-        if let Some((side, key)) = found {
-            let shown = shown(spec, side, key);
+        if let Some(found) = Spot::named(spec, sides, wanted) {
             return Ok(Spot {
                 card,
-                part: Some((side, key.to_owned(), shown)),
+                part: Some(found),
+            });
+        }
+        if sides == [Side::Setting]
+            && alike(wanted, CODE)
+            && self
+                .kind_of(&card)
+                .is_some_and(|kind| self.editor.owns(&kind))
+        {
+            return Ok(Spot {
+                card,
+                part: Some((Side::Setting, CODE.into(), CODE.into())),
+            });
+        }
+        if (sides.len() == 1 || sides == POINT) && !wanted.is_empty() && self.rewriting(&card) {
+            return Ok(Spot {
+                card,
+                part: Some((sides[0], String::new(), wanted.into())),
             });
         }
         let there = sides
@@ -806,8 +1045,14 @@ impl<'a> Sight<'a> {
     ) -> Result<Menu, String> {
         let choose = choose.split(['>', '›']).map(|word| word.trim().to_owned());
         let choose: Vec<_> = choose.filter(|word| !word.is_empty()).collect();
-        if choose.is_empty() {
-            return Err("Say in `choose` what to choose there.".into());
+        if choose.is_empty() && say.as_deref().is_none_or(|say| say.trim().is_empty()) {
+            return Err(
+                "Give `choose` to choose an item or `say` to show the menu without choosing."
+                    .into(),
+            );
+        }
+        if choose.is_empty() && (with.is_some() || alias.is_some()) {
+            return Err("Leave `with` and `as` out when only showing the menu.".into());
         }
         if say.is_some() && leave.is_some() {
             return Err("Give `say` to only point at it, or `leave` to choose it.".into());
@@ -876,31 +1121,87 @@ impl<'a> Sight<'a> {
         })
     }
 
-    pub fn read(&self, step: &Value) -> Result<Deed, String> {
+    pub fn read(&self, step: &Value, tabs: &Tabs) -> Result<Deed, String> {
         let wish: Wish = serde_json::from_value(step.clone())
             .map_err(|error| format!("{error}. See the schema of `do`."))?;
+        if self.editor.at_home() && !matches!(wish, Wish::Project { .. }) {
+            return Err(super::NO_PROJECT.into());
+        }
         match wish {
+            Wish::Project { action, name, to } => tabs
+                .project_step(action, name.as_deref(), to.as_deref(), self.cx)
+                .map(Deed::Project),
+            Wish::View { of } => match self.whose(of)? {
+                of @ (Of::Paper | Of::Cards(_)) => Ok(Deed::View(of)),
+                _ => Err(
+                    "Give a card or list of cards as `of`, or omit it for the whole canvas.".into(),
+                ),
+            },
             Wish::Place {
                 node,
                 r#where,
+                into,
                 r#as,
             } => {
                 let (kind, base) = self.editor.kind_called(node.trim())?;
+                if into.is_some() && r#where.is_some() {
+                    return Err(
+                        "Give `into` for a slot or `where` for a place on the canvas.".into(),
+                    );
+                }
+                let into = into.as_deref().map(|name| self.slot(name)).transpose()?;
                 let beside = r#where.map(|place| self.beside(&place)).transpose()?;
                 let taken: Vec<_> = self.coming.iter().map(|coming| coming.name).collect();
                 let name = self.names.free(&base, &taken);
                 Ok(Deed::Place {
+                    stem: self.editor.worker.library[&kind].stem.clone(),
                     kind,
                     base,
                     name,
                     alias: r#as,
                     beside,
+                    into,
                 })
             }
-            Wish::Drop { what, into } => Ok(Deed::Drop {
-                card: self.whom(&what)?,
-                into: into.as_deref().map(|name| self.whom(name)).transpose()?,
-            }),
+            Wish::Drop {
+                what,
+                into,
+                r#where,
+            } => {
+                let card = self.whom(&what)?;
+                if let Some(place) = r#where {
+                    if into.is_some() {
+                        return Err("Give `where` or `into`, not both.".into());
+                    }
+                    let (side, other) = self.beside(&place)?;
+                    if card == other {
+                        return Err("Choose another card to move it next to.".into());
+                    }
+                    return Ok(Deed::Move {
+                        card,
+                        into: None,
+                        beside: Some((side, other)),
+                    });
+                }
+                match into.as_deref() {
+                    Some(name) if name.contains('.') && self.whom(name).is_err() => {
+                        Ok(Deed::Move {
+                            card,
+                            into: Some(self.slot(name)?),
+                            beside: None,
+                        })
+                    }
+                    None if self.in_slot(&card) => Ok(Deed::Move {
+                        card,
+                        into: None,
+                        beside: None,
+                    }),
+                    _ => Ok(Deed::Drop {
+                        card,
+                        into: into.as_deref().map(|name| self.whom(name)).transpose()?,
+                    }),
+                }
+            }
             Wish::Connect { from, to } => Ok(Deed::Connect {
                 from: self.port(&from, Side::Output)?,
                 to: self.port(&to, Side::Input)?,
@@ -918,8 +1219,17 @@ impl<'a> Sight<'a> {
                 };
                 Ok(Deed::Press { card, button })
             }
+            Wish::Drag { what, along } => {
+                if along.len() < 2 || !along.iter().flatten().all(|n| n.is_finite()) {
+                    return Err(
+                        "Give at least two [x, y] pairs of finite numbers in `along`.".into(),
+                    );
+                }
+                let what = self.spot(&what, &[Side::Setting])?;
+                Ok(Deed::Drag { what, along })
+            }
             Wish::Point { at, say } => {
-                let at = self.spot(&at, &[Side::Output, Side::Input, Side::Setting])?;
+                let at = self.spot(&at, POINT)?;
                 short(say.as_deref())?;
                 Ok(Deed::Point { at, say })
             }
@@ -932,13 +1242,16 @@ impl<'a> Sight<'a> {
                 r#as,
             } => {
                 let menu = self.menu(self.whose(of)?, &choose, with, [say, leave], r#as)?;
-                let mut ways = [Way::Undo, Way::Redo].into_iter();
-                let way = ways.find(|way| alike(way.name(), &menu.choose[0]));
-                let own = menu.of == Of::Paper && menu.say.is_none();
-                match way.filter(|_| own) {
-                    Some(way) => travel(way, None),
-                    None => Ok(Deed::Menu(menu)),
+                if menu.of == Of::Paper
+                    && menu.say.is_none()
+                    && let [word] = menu.choose.as_slice()
+                    && let Some(way) = [Way::Undo, Way::Redo]
+                        .into_iter()
+                        .find(|way| alike(way.name(), word))
+                {
+                    return travel(way, None);
                 }
+                Ok(Deed::Menu(menu))
             }
             Wish::Undo { times } => travel(Way::Undo, times),
             Wish::Redo { times } => travel(Way::Redo, times),
@@ -964,12 +1277,12 @@ impl<'a> Sight<'a> {
         Ok((side, self.whom(card.trim())?))
     }
 
-    pub fn check(&self, deed: &Deed) -> Result<(), String> {
+    pub fn check(&self, deed: &Deed, tabs: &Tabs) -> Result<(), String> {
         let editor = self.editor;
         let mut own = deed.clone();
         for card in own.cards() {
             let there = match &card.id {
-                Some(id) => self.names.of(id).is_some(),
+                Some(id) => self.names.of(id).is_some() || self.moves && editor.is_end(id),
                 None => self.coming.iter().any(|coming| coming.name == card.name),
             };
             if !there {
@@ -995,7 +1308,21 @@ impl<'a> Sight<'a> {
                 });
             }
         }
+        if !self.moves {
+            self.check_slots(deed)?;
+        }
         match deed {
+            Deed::Move { .. } | Deed::View(_) => Ok(()),
+            Deed::Project(project) => {
+                if !self
+                    .before
+                    .iter()
+                    .any(|deed| matches!(deed, Deed::Project(_)))
+                {
+                    project.check_name()?;
+                }
+                project.check(tabs, self.cx)
+            }
             Deed::Place { kind, base, .. } => {
                 let known = editor.worker.library.get(kind);
                 let known = known.filter(|node| node.rejected.is_none());
@@ -1021,16 +1348,50 @@ impl<'a> Sight<'a> {
                     _ => Ok(()),
                 }
             }
+            Deed::Connect { from, to }
+                if self.rewriting(&from.card) || self.rewriting(&to.card) =>
+            {
+                Ok(())
+            }
             Deed::Connect { from, to } => self.fits(from, to),
+            Deed::Set { what, to } if what.key() == CODE => {
+                if !self
+                    .kind_of(&what.card)
+                    .is_some_and(|kind| editor.owns(&kind))
+                {
+                    return Err("This node's file is read-only.".into());
+                }
+                to.is_string()
+                    .then_some(())
+                    .ok_or_else(|| "The code page takes text.".into())
+            }
+            Deed::Set { what, .. } if self.rewriting(&what.card) => Ok(()),
             Deed::Set { what, to } => {
                 let spec = self.spec(&what.card);
-                let there = spec.is_some_and(|spec| spec.config.contains_key(what.key()));
+                let there =
+                    spec.is_some_and(|spec| parts(spec, Side::Setting).contains(&what.key()));
                 if !there {
-                    return Err(format!("{} is gone.", what.name()));
+                    return Err(what.missing());
                 }
                 match &what.card.id {
                     Some(id) => {
                         let goal = editor.goal(id, what.key(), to)?;
+                        let changes = self.before.iter().any(|deed| match deed {
+                            Deed::Set { what: earlier, .. } => {
+                                earlier.card == what.card && earlier.key() != what.key()
+                            }
+                            Deed::Press { card, .. } => card == &what.card,
+                            Deed::Drag { what: earlier, .. } => earlier.card == what.card,
+                            _ => false,
+                        });
+                        let ready = editor.worker.confirmed(id);
+                        if (!ready || changes)
+                            && !editor
+                                .grasps(id)
+                                .is_some_and(|grips| grips.iter().any(|grip| grip.sets(what.key())))
+                        {
+                            return Ok(());
+                        }
                         editor.way_to_set(id, what.key(), &goal).map(drop)
                     }
                     None => {
@@ -1058,12 +1419,23 @@ impl<'a> Sight<'a> {
                 Some(id) => editor.button(id, &card.name, button).map(drop),
                 None => Ok(()),
             },
+            Deed::Drag { what, along } => {
+                if self.first
+                    && let Some(id) = &what.card.id
+                {
+                    if !along[0].iter().all(|n| (0.0..=1.0).contains(n)) {
+                        return Err(editor.missed_drag(id, what));
+                    }
+                    editor.check_drag(id, what)?;
+                }
+                Ok(())
+            }
+            Deed::Point { at, .. } if self.rewriting(&at.card) => Ok(()),
             Deed::Point { at, .. } => match &at.part {
                 Some((side, key, _)) => {
                     let spec = self.spec(&at.card);
                     let there = spec.is_some_and(|spec| parts(spec, *side).contains(&&**key));
-                    let gone = || format!("{} is gone.", at.name());
-                    there.then_some(()).ok_or_else(gone)
+                    there.then_some(()).ok_or_else(|| at.missing())
                 }
                 None => Ok(()),
             },
@@ -1079,6 +1451,9 @@ impl<'a> Sight<'a> {
     }
 
     fn offers(&self, menu: &Menu) -> Result<(), String> {
+        if self.moves && menu.of == Of::Paper {
+            return Ok(());
+        }
         let (of, word) = (menu.of.name(), menu.petal());
         let Some(petals) = self.petals(&menu.of) else {
             return match &menu.of {
@@ -1086,6 +1461,9 @@ impl<'a> Sight<'a> {
                 _ => Ok(()),
             };
         };
+        if menu.choose.is_empty() {
+            return Ok(());
+        }
         let has = || match self::menu(&petals) {
             Some(all) => format!("It has: {all}."),
             None => "It has nothing now.".into(),
@@ -1101,8 +1479,20 @@ impl<'a> Sight<'a> {
         }
         match (petal.asks, &menu.with) {
             _ if petal.leads => Err(format!("“{word}” only opens more. {}", has())),
+            (Asks::File(_), Some(_)) if menu.leave.is_some() => Err(
+                "Give `with` to choose a file or `leave` to leave the choice to the user.".into(),
+            ),
+            (Asks::File(_), Some(path)) => file_path(path).map(|_| ()),
             (Asks::Nothing, Some(_)) => {
-                Err(format!("“{word}” asks for nothing, leave `with` out."))
+                let hint = match menu.of {
+                    Of::Project | Of::Gemma => {
+                        " To save a copy, choose “Save as” on “project” with the file path as `with`."
+                    }
+                    _ => "",
+                };
+                Err(format!(
+                    "“{word}” takes no text. Send the step without `with`.{hint}"
+                ))
             }
             (Asks::Line(_) | Asks::Node, _) if menu.leave.is_some() => {
                 Err(format!("“{word}” opens no page, leave `leave` out."))
@@ -1129,19 +1519,38 @@ impl<'a> Sight<'a> {
         });
         let (Some(given), Some(expected)) = (given, taker) else {
             let gone = if given.is_none() { from } else { to };
-            return Err(format!("{} is gone.", gone.name()));
+            return Err(gone.missing());
         };
-        if !expected.can_wire(given) {
-            let port = to.part.as_ref().map_or("", |(.., shown)| shown);
-            return Err(words::refusal(&to.card.name, port, expected, given));
+        if expected.can_wire(given) || self.may_fit(from, to) {
+            return Ok(());
         }
-        Ok(())
+        let port = to.part.as_ref().map_or("", |(.., shown)| shown);
+        Err(words::refusal(&to.card.name, port, expected, given))
+    }
+
+    fn may_fit(&self, from: &Spot, to: &Spot) -> bool {
+        let still = |deed: &&Deed| {
+            matches!(
+                deed,
+                Deed::Point { .. } | Deed::View(_) | Deed::Move { .. } | Deed::Place { .. }
+            )
+        };
+        let known = from.card.id.is_some() && to.card.id.is_some();
+        if known && self.before.iter().all(still) {
+            return false;
+        }
+        let specs = self.spec(&from.card).zip(self.spec(&to.card));
+        specs.is_some_and(|(given, taker)| given.could_feed(from.key(), taker, to.key()))
     }
 
     pub fn fact(&self, id: &str, (side, key, _): &(Side, String, String)) -> Option<Fact> {
         let snapshot = &self.editor.worker.snapshot;
         snapshot.interfaces.get(id)?;
         match side {
+            Side::Setting if key == CODE => self
+                .editor
+                .node_code(id)
+                .map(|text| Fact::from(&Value::String(text.into()))),
             Side::Setting => self.editor.value_of(id, key).map(Fact::from),
             Side::Input => {
                 let mut wires = snapshot.graph.connections.iter();
@@ -1207,6 +1616,12 @@ impl Way {
 }
 
 impl Editor {
+    pub(super) fn node_code(&self, id: &str) -> Option<&str> {
+        let kind = &self.worker.snapshot.node(id)?.kind;
+        let node = self.worker.library.get(kind)?;
+        (node.listed && self.owns(kind)).then_some(node.source.as_ref())
+    }
+
     pub(super) fn node_keys(&self, name: &str) -> Vec<&str> {
         let library = &self.worker.library;
         if let Some((key, node)) = library.get_key_value(name)
@@ -1249,6 +1664,10 @@ impl Editor {
         ))
     }
 
+    pub(super) fn beside_bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
+        self.footprint_of(self.worker.snapshot.ancestors(id).last().unwrap_or(id))
+    }
+
     pub(super) fn seat_beside(
         &self,
         kind: &str,
@@ -1256,7 +1675,7 @@ impl Editor {
         view: gpui::Size<Pixels>,
     ) -> Pos {
         let (_, footprint) = self.shape_of(kind, None);
-        let card = beside.and_then(|(side, id)| Some((side, self.footprint_of(id)?)));
+        let card = beside.and_then(|(side, id)| Some((side, self.beside_bounds(id)?)));
         let Some((side, card)) = card else {
             let window = placement::window(view);
             return self.block_near(footprint, self.camera.unproject(window.center()), view);

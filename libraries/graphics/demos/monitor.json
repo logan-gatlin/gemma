@@ -1,0 +1,15 @@
+{
+  "main": "display",
+  "nodes": {
+    "display": {
+      "kind": "shader",
+      "inputs": { "image": "photo.image" },
+      "values": {
+        "source": "name Monitor;\ninput image: texture;\n\nfn box(p: vec2f, extent: vec2f, radius: f32) -> f32 {\n  let d = abs(p) - extent + radius;\n  return 1.0 - smoothstep(radius - 0.65, radius + 0.65, length(max(d, vec2f())));\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let p = (at - 0.5 * size) * (1020.0 / size.x);\n  let cream = vec3f(1, 0.98, 0.95);\n  let blue = vec3f(0.067, 0.161, 0.282);\n  let coral = vec3f(1, 0.337, 0.22);\n  var c = vec3f(1, 0.773, 0.18);\n  c = mix(c, coral, box(p - vec2f(20, 22), vec2f(383, 269), 27));\n  c = mix(c, blue, box(p, vec2f(383, 269), 27));\n  let uv = (p + vec2f(0, 10)) / vec2f(696, 464) + 0.5;\n  c = mix(c, displayRGB(look(image, uv * size).rgb), box(p + vec2f(0, 10), vec2f(348, 232), 8));\n  for (var i = 0; i < 3; i++) {\n    let d = p - vec2f(319 + 15 * f32(i), 244);\n    c = mix(c, cream, box(vec2f(d.x + d.y, d.y), vec2f(3.5, 8), 2));\n  }\n  return toLight(vec4f(c, 1));\n}",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "photo": { "kind": "image", "values": { "file": "libraries/graphics/demos/photo.webp" } }
+  }
+}

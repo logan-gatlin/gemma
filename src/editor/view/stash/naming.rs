@@ -63,6 +63,11 @@ impl Naming {
         self.over.is_some()
     }
 
+    pub fn written(&self, cx: &gpui::App) -> bool {
+        let name = self.field.read(cx).value();
+        !name.trim().is_empty() && self.old.as_deref() != Some(&*name)
+    }
+
     pub fn stands(&self, snapshot: &Snapshot) -> bool {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
@@ -386,7 +391,7 @@ impl Editor {
             && let Goal::Rename(Thing::Project(project)) = &naming.goal
             && let (Some(gallery), Ok(name)) = (&self.gallery, title(&naming.tried))
         {
-            let promise = (project.clone(), name, naming.field.entity_id());
+            let promise = (project.path.clone(), name, naming.field.entity_id());
             gallery.update(cx, |gallery, cx| gallery.trust(promise, cx));
         }
     }

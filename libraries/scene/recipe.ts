@@ -1,9 +1,9 @@
 import type { Bounds, Mesh, Transform, Vector3 } from "@gemma/core";
 import { number, spaces, vector, vectors } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
-import { numbersOf } from "./moved.ts";
+import { numbersOf, originOf } from "./moved.ts";
 import { row } from "./on-card.ts";
-import { colorWidth } from "./surface.ts";
+import { colorWidth, globeOf } from "./surface.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { eachFrame, eachName, isFrames, type Frames, type Settled } from "./places.ts";
 import type { Recipe } from "./laid.ts";
@@ -104,6 +104,11 @@ export function facing({ x, y, z }: Transform<3>) {
 }
 
 export const recipes = new WeakMap<object, Recipe<Mesh>>();
+export function globeStep(mesh: Mesh): number {
+  const source = originOf(mesh), copies = recipes.get(source);
+  return copies ? globeStep(copies.base) : globeOf(source)?.step ?? 0;
+}
+
 export function needTriangles(mesh: Mesh) {
   if (recipes.has(mesh)) checkTriangles(about(mesh).vertices);
 }

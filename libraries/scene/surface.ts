@@ -11,7 +11,16 @@ const { max, min } = Math, { cross, dot, minus, plus, unit } = vectors;
 
 export const Surface = mesh({ position: vector(3), normal: vector(3), uv: vector(2), face: number() });
 
-export const createSurface = (columns: Columns, faces: Built["faces"]) => fromRecord(Surface, { ...columns, faces });
+type Triangle = { i: number; weights: Numbers; du1: number; dv1: number; du2: number; dv2: number; area: number };
+interface Globe { readonly step: number; locate(u: number, v: number): Triangle }
+const globes = new WeakMap<Mesh, Globe>();
+export const globeOf = (mesh: Mesh) => globes.get(originOf(mesh));
+
+export function createSurface(columns: Columns, faces: Built["faces"], globe?: Globe) {
+  const mesh = fromRecord(Surface, { ...columns, faces });
+  if (globe) globes.set(mesh, globe);
+  return mesh;
+}
 
 export function colorWidth(mesh: Mesh) {
   const width = about(mesh).mesh.color?.length;
@@ -110,24 +119,28 @@ export function sealed(position: ArrayLike<number>) {
 const isSealed = memo((mesh: Mesh) => mesh.closed ?? sealed(numbersOf(mesh, "position")));
 export const isClosed = (mesh: Mesh) => isSealed(originOf(mesh));
 
-export function gridColumns(faces: readonly Grid[]) {
+export function gridColumns(faces: readonly Grid[], project?: (point: Numbers) => Vector2) {
   const vertices = 6 * faces.reduce((sum, { columns, rows }) => sum + columns * rows, 0);
   const position = new Float32Array(3 * vertices), normal = new Float32Array(3 * vertices);
   const uv = new Float32Array(2 * vertices), face = new Float32Array(vertices);
   let at = 0;
   for (const { id, columns, rows, point } of faces) {
-    const wide = columns + 1, grid = new Float32Array(6 * wide * (rows + 1));
-    for (let row = 0; row <= rows; row++) for (let column = 0; column <= columns; column++) grid.set(point(column, row), 6 * (row * wide + column));
+    const wide = columns + 1, grid = new Float32Array(8 * wide * (rows + 1));
+    for (let row = 0; row <= rows; row++) for (let column = 0; column <= columns; column++) {
+      const p = point(column, row), start = 8 * (row * wide + column);
+      grid.set(p, start);
+      grid.set(project ? project(p) : [column / columns, row / rows], start + 6);
+    }
     for (let row = 0; row < rows; row++) {
       for (let column = 0; column < columns; column++) {
         for (let corner = 0; corner < 6; corner++, at++) {
-          const right = Number(corner === 1 || corner === 2 || corner === 4), up = Number(corner === 2 || corner > 3), from = 6 * ((row + up) * wide + column + right);
+          const right = Number(corner === 1 || corner === 2 || corner === 4), up = Number(corner === 2 || corner > 3), from = 8 * ((row + up) * wide + column + right);
           for (let k = 0; k < 3; k++) {
             position[3 * at + k] = grid[from + k];
             normal[3 * at + k] = grid[from + 3 + k];
           }
-          uv[2 * at] = (column + right) / columns;
-          uv[2 * at + 1] = (row + up) / rows;
+          uv[2 * at] = grid[from + 6];
+          uv[2 * at + 1] = grid[from + 7];
           face[at] = id;
         }
       }
@@ -147,9 +160,10 @@ const runsOf = memo((face: Float32Array) => {
 });
 
 export function surfacePoints(handle: Mesh) {
-  const [position, normal, uv, face] = allOf(handle, ["position", "normal", "uv", "face"]), runs = runsOf(face);
+  const globe = globeOf(handle), [position, normal, uv, face] = allOf(handle, ["position", "normal", "uv", "face"]);
   function locate(id: number, u: number, v: number) {
-    for (const [from, end] of runs.get(id) ?? []) {
+    if (globe) return id === 0 && u >= 0 && u <= 1 && v >= 0 && v <= 1 ? globe.locate(u, v) : null;
+    for (const [from, end] of runsOf(face).get(id) ?? []) {
       for (let i = from; i < end; i += 3) {
         const u0 = uv[2 * i], v0 = uv[2 * i + 1];
         const du1 = uv[2 * i + 2] - u0, dv1 = uv[2 * i + 3] - v0, du2 = uv[2 * i + 4] - u0, dv2 = uv[2 * i + 5] - v0;

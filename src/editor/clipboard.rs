@@ -345,6 +345,10 @@ impl Editor {
             }
             Aim::At(aim) => self.room_near(block, &fixed, aim, view),
         };
+        let places = cards
+            .iter()
+            .filter_map(|id| self.positions.get(id).copied());
+        let way = placement::within(places, way);
         for id in &cards {
             if let Some(at) = self.positions.get_mut(id) {
                 *at += way;

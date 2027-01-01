@@ -1,5 +1,5 @@
 import { gp, type Limits, type Pull, type Color } from "@gemma/core";
-import { cellEdit, clamp, memo, palette, readHex } from "@gemma/core/internal.ts";
+import { cellEdit, clamp, memo, palette, readHex, resize } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 import { cell } from "./sheet.ts";
 import { blockOf, clear, columnsOf, kindOf, recordsOf, type Cell } from "./formats.ts";
@@ -103,12 +103,12 @@ export default class Table {
       for (const i of seen) {
         const pos = y(i), add = i === lines.length;
         p.rect(2, pos + pitch, width - side - 2, 1, "#d3cdb8");
-        if (add) p.show("+", 2, pos, gutter - 4, pitch, { size: 21, onPress: () => {
+        if (add) p.show("+", 2, pos, gutter - 4, pitch, { size: 21, onPress: resize("table", "/rows", null, () => {
           this.top = Math.max(first, i + 2 - rows);
           return { table: { ...table, rows: [...lines, []] } };
-        } });
+        }) });
         else {
-          p.show("×", 2, pos, 22, pitch, { size: 17, color: "quiet", onPress: () => ({ table: { ...table, rows: lines.toSpliced(i, 1) } }) });
+          p.show("×", 2, pos, 22, pitch, { size: 17, color: "quiet", onPress: resize("table", "/rows", i, () => ({ table: { ...table, rows: lines.toSpliced(i, 1) } })) });
           const to = (dy: number) => clamp(i + Math.round(dy / pitch), 0, lines.length - 1);
           p.show(String(i), 24, pos, gutter - 26, pitch, { size: 12, color: "quiet", cursor: "ns-resize", onDrag: ({ dy }) => {
             this.top = clamp(first, to(dy) + 1 - rows, to(dy));
@@ -116,13 +116,13 @@ export default class Table {
           } });
         }
       }
-      if (cross) for (const k of columns) p.show("×", x(k) + wide - cross, 1, cross, head - 1, { color: "quiet", size: 17, onPress: () => ({
+      if (cross) for (const k of columns) p.show("×", x(k) + wide - cross, 1, cross, head - 1, { color: "quiet", size: 17, onPress: resize("table", "/names", k, () => ({
         table: { ...table, names: names.toSpliced(k, 1), rows: lines.map(line => line.toSpliced(k, 1)) },
-      }) });
-      p.show("+", width - side, 1, side - 2, head - 1, { size: 21, onPress: () => {
+      })) });
+      p.show("+", width - side, 1, side - 2, head - 1, { size: 21, onPress: resize("table", "/names", null, () => {
         this.left = Math.max(0, count + 1 - most);
         return { table: { ...table, names: [...names, ""] } };
-      } });
+      }) });
       if (down) {
         const track = page - 52, length = Math.max(20, track * rows / (lines.length + 1)), run = track - length, pos = width - side;
         p.rect(pos + 10, head + 26, 10, track, { fill: "#ddd7c4", radius: 5 });

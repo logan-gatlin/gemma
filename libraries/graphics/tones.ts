@@ -7,6 +7,15 @@ const { ceil, floor, hypot, max, min, sqrt } = Math, { bytes } = light;
 export const bars = 64;
 
 const channels = ["Red", "Green", "Blue", "Alpha"];
+const edges = Float64Array.from({ length: bars }, (_, i) => light.linear(i / bars));
+const steps = 4096, bins = new Uint8Array(steps + 1);
+edges.forEach((edge, i) => bins.fill(i, ceil(edge * steps)));
+
+function brightness(r: number, g: number, b: number) {
+  const n = light.brightness(bytes[r], bytes[g], bytes[b]), bin = bins[n * steps | 0];
+  return bin + 1 < bars && n >= edges[bin + 1] ? bin + 1 : bin;
+}
+
 const heights = (counts: Float64Array) => {
   const most = max(...counts);
   return most ? counts.map(count => sqrt(count / most)) : null;
@@ -15,10 +24,11 @@ const heights = (counts: Float64Array) => {
 export function histogram(image: Picture, channel = "All") {
   const one = channel === "Level" && !kindOf(image).startsWith("rgba"), seen = sampled(image);
   if (!seen) return null;
-  const { width, height } = seen, data = pixelsAs(seen, one ? "r8" : "rgba8"), wide = one ? 1 : 4, part = channels.indexOf(channel), step = ceil(sqrt(width * height / 1e4)), counts = new Float64Array(bars);
-  const level = one ? (at: number) => data[at] : part < 0 ? (at: number) => 255 * light.display(light.brightness(bytes[data[at]], bytes[data[at + 1]], bytes[data[at + 2]])) : (at: number) => data[at + part];
-  for (let y = 0; y < height; y += step) for (let x = 0, at = wide * y * width; x < width; x += step, at += wide * step)
-    counts[min(bars - 1, level(at) * bars / 255 | 0)] += one || part === 3 ? 1 : data[at + 3];
+  const data = pixelsAs(seen, one ? "r8" : "rgba8"), wide = one ? 1 : 4, part = channels.indexOf(channel), counts = new Float64Array(bars);
+  for (let at = 0; at < data.length; at += wide) {
+    const bin = !one && part < 0 ? brightness(data[at], data[at + 1], data[at + 2]) : min(bars - 1, data[at + (one ? 0 : part)] * bars / 255 | 0);
+    counts[bin] += one || part === 3 ? 1 : data[at + 3];
+  }
   return heights(counts);
 }
 

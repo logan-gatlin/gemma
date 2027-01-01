@@ -5,7 +5,7 @@ import { handle } from "@gemma/graphics/board.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { allOf } from "./moved.ts";
 import { behind, measures, orbit, shade, spin, type Orbit } from "./orbit.ts";
-import { surfacePoints } from "./surface.ts";
+import { globeOf, surfacePoints } from "./surface.ts";
 
 export type Dimension = "width" | "height" | "depth";
 type Spot = NonNullable<ReturnType<ReturnType<typeof surfacePoints>>>;
@@ -90,13 +90,13 @@ export function viewer(node: Orbit, mesh: Mesh | null | undefined, flat: boolean
 
     function paintMesh(mesh: Mesh) {
       const { faces, vertices } = about(mesh), [position, normal] = allOf(mesh, ["position", "normal"]);
-      const n = Math.round(Math.sqrt(vertices / 6 / faces.length)), step = Math.ceil(n / 16);
+      const globe = globeOf(mesh), patches = globe ? 6 : faces.length, n = Math.round(Math.sqrt(vertices / 6 / patches)), step = Math.ceil(n / 16);
       const ticks: number[] = [];
       for (let i = 0; i < n; i += step) ticks.push(i);
       ticks.push(n);
       const last = ticks.length - 1, fills = new Map<string, string>();
       let cells = "", edges = "";
-      faces.forEach((_, index) => {
+      for (let index = 0; index < patches; index++) {
         const vertex = (column: number, row: number) => {
           const c = Math.min(column, n - 1), r = Math.min(row, n - 1);
           return 6 * (n * n * index + r * n + c) + [[0, 5], [1, 2]][column - c][row - r];
@@ -121,11 +121,11 @@ export function viewer(node: Orbit, mesh: Mesh | null | undefined, flat: boolean
             let lines = "";
             if (shown(i, k) || shown(i - 1, k)) lines += gp.trail([grid[i][k], grid[i][k + 1]]);
             if (shown(k, i) || shown(k, i - 1)) lines += gp.trail([grid[k][i], grid[k + 1][i]]);
-            if (i % last) cells += lines;
+            if (i % last || globe) cells += lines;
             else edges += lines;
           }
         }
-      });
+      }
       for (const [color, d] of fills) p.path(d, { fill: color, stroke: color, width: 0.6 });
       if (cells) p.path(cells, { stroke: "cable", width: 0.7, opacity: 0.28 });
       if (edges) p.path(edges, { stroke: "cable", width: 1.6 });
@@ -135,7 +135,7 @@ export function viewer(node: Orbit, mesh: Mesh | null | undefined, flat: boolean
     function paintDigits(mesh: Mesh) {
       const find = surfacePoints(mesh), facing = (spot: Spot | null): spot is Spot => !!spot && dot(spot.normal, toward) > 0.05;
       for (const { id, size } of about(mesh).faces) {
-        const tall = 0.42 * Math.min(...size);
+        const tall = (globeOf(mesh) ? 0.16 : 0.42) * Math.min(...size);
         if (!tall) continue;
         const on = ([x, y]: Vector2) => find(id, 0.5 + x * tall / size[0], 0.5 + y * tall / size[1]);
         const frame = ([[-0.3, 0], [0.3, 0], [0, -0.5], [0, 0.5], [-0.3, -0.5], [0.3, -0.5], [0.3, 0.5], [-0.3, 0.5]] as const).map(on);

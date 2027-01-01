@@ -678,6 +678,24 @@ impl Editor {
         )
     }
 
+    pub(super) fn rail_port(&self, end: &Endpoint, input: bool) -> Option<(Berth, Bounds<Pixels>)> {
+        for host in self.worker.snapshot.ancestors(&end.node) {
+            let case = self.pose(host)?;
+            if !case.visible {
+                continue;
+            }
+            let shell = self.shown(host)?;
+            if let Some((_, seat)) = shell
+                .hidden_ports
+                .iter()
+                .find(|(s, _)| s.input == input && s.endpoint == *end)
+            {
+                return Some((case.port(*seat), case.bounds(shell.bounds)));
+            }
+        }
+        None
+    }
+
     pub(super) fn port_on_card(
         &self,
         end: &Endpoint,
@@ -687,21 +705,10 @@ impl Editor {
         let row = row_of(spec, &end.port, input)?;
         let layout = self.shown(&end.node)?;
         let pose = self.pose(&end.node)?;
-        if !pose.visible {
-            for host in self.worker.snapshot.ancestors(&end.node) {
-                let case = self.pose(host)?;
-                if !case.visible {
-                    continue;
-                }
-                let shell = self.shown(host)?;
-                if let Some((_, seat)) = shell
-                    .hidden_ports
-                    .iter()
-                    .find(|(s, _)| s.input == input && s.endpoint == *end)
-                {
-                    return Some((case.port(*seat), case.bounds(shell.bounds)));
-                }
-            }
+        if !pose.visible
+            && let Some(port) = self.rail_port(end, input)
+        {
+            return Some(port);
         }
         let seat = pose.port(layout.ports.seat(input, row)?);
         Some((seat, pose.bounds(layout.bounds)))

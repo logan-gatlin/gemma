@@ -42,14 +42,20 @@ const tidy = (place: Vector3, square: number) => {
 const free = (place: Given["position"]): place is Vector3 => !!place && !("origin" in place);
 function slide({ position, target, orbit }: Given, key: Key, along: readonly number[], square: number): Look["onDrag"] {
   if (plugged(key)) return { [key]: key === "position" ? position : target };
-  return ({ dx, dy }) => {
+  return { [key]: ({ dx, dy, shift }) => {
     const from = key === "position" ? position : target, way = [dx, -dy, dy], spins = key === "position" && along.length > 1 && !!orbit;
     if (!free(from)) return;
-    if (spins && !dx && !dy) return { [key]: from };
+    if (spins && !dx && !dy) return from;
     const place: [number, number, number] = [...spins ? turned(from, orbit, target) : from];
-    for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
-    return { [key]: spins ? tidy(turned(place, -orbit, target), square) : place };
-  };
+    for (const i of along) {
+      if (!way[i]) continue;
+      if (shift) {
+        place[i] += way[i] * square / pitch;
+        place[i] = tidy(place, square / 10)[i];
+      } else place[i] = moved(place[i], way[i], square / pitch);
+    }
+    return spins ? tidy(turned(place, -orbit, target), square) : place;
+  } };
 }
 
 function around({ position, target, up, orbit }: Settings, initial: Given["position"]): Handler {
@@ -157,7 +163,7 @@ export default class Camera {
   static meta = {
     name: "Camera",
     description: "Aim at a target or follow a 3D transform. Connect a Lens to change the view",
-    tags: ["aim", "look at", "view", "perspective", "eye", "target", "orthographic", "isometric", "dolly", "projection", "frame", "lens", "field of view", "fov", "3d",
+    tags: ["parallax", "aim", "look at", "view", "perspective", "eye", "target", "orthographic", "isometric", "dolly", "projection", "frame", "lens", "field of view", "fov", "3d",
       "scene", "orbit", "fly around", "turntable", "aspect"],
     accent: "#8fd0c0",
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

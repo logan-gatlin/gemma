@@ -1,5 +1,5 @@
 import { gp, type Handler, type Vector2 } from "@gemma/core";
-import { choice } from "@gemma/core/internal.ts";
+import { choice, controlling } from "@gemma/core/internal.ts";
 import { moved, type Pen } from "@gemma/ui";
 import * as curve from "./keys.ts";
 
@@ -16,38 +16,38 @@ export interface Shown {
 
 function pulled(keys: curve.Keys, index: number, { frames, select }: Shown): Handler {
   const { at, value } = keys[index];
-  return ({ dx, dy }) => {
+  return controlling("keys", ({ dx, dy }) => {
     select(index);
     const x = dx ? curve.snap(keys, index, at + dx / time, frames) : at;
     const y = moved(value, -dy, 1 / unit, { stops: [0, 1] });
     return { keys: curve.move(keys, index, [x, y], frames) };
-  };
+  });
 }
 
 function added(shown: Shown): Handler {
   const scale = shown.frames || 1000;
-  return by => {
+  return controlling("keys", by => {
     const at = Math.round(scale * (by.from.x - left) / time) / scale;
     const { keys, index } = curve.insert(shown.keys, Math.max(0, Math.min(1, at)));
     if (index !== null) return pulled(keys, index, shown)(by);
-  };
+  });
 }
 
 function without({ keys, selected, select }: Shown, index: number) {
-  return () => {
+  return controlling("keys", () => {
     if (keys.length <= 2) return;
     if (index <= selected) select(Math.max(0, selected - 1));
     return { keys: curve.remove(keys, index) };
-  };
+  });
 }
 
 function arms({ keys, selected, stretch }: Shown) {
   return ([[selected, "in"], [selected, "out"], [stretch, "out"], [stretch + 1, "in"]] as const)
     .filter(([key, side], i, all) => curve.active(keys, key, side) && all.findIndex(([k, s]) => k === key && s === side) === i)
     .map(([key, side]) => {
-      const { at, value } = keys[key], [ahead, level] = curve.arm(keys, key, side), sets: Handler = ({ dx, dy }) => ({
+      const { at, value } = keys[key], [ahead, level] = curve.arm(keys, key, side), sets = controlling("keys", ({ dx, dy }) => ({
         keys: dx || dy ? curve.bend(keys, key, side, [moved(ahead, dx, 1 / time), moved(level, -dy, 1 / unit, { stops: [0] })], time / unit, 15 / unit) : keys,
-      });
+      }));
       return { from: place([at, value]), to: place([at + ahead, value + level]), sets, level: { keys: curve.align(keys, key, side, time / unit) } };
     });
 }

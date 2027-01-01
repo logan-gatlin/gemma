@@ -2909,3 +2909,61 @@ fn each_slot_call_keeps_its_own_inputs_and_results() {
     assert_eq!(live.results()["outer"]["y"], 337);
     assert_eq!(live.results()["inner"]["y"], 37);
 }
+
+#[test]
+fn repeated_inspection_reads_the_same_tick_and_finds_bad_samples_beyond_the_preview() {
+    let mut engine = Engine::new().unwrap();
+    engine
+        .fixture(
+            "terrain",
+            "export default class {
+        static test = 'out heights:unknown image:texture';
+        calls = 0;
+        date = new Date(0);
+        execute() {
+            console.log('pass', ++this.calls);
+            const heights = new Float32Array(50000);
+            heights[32910] = NaN;
+            heights[49999] = -17;
+            this.date.getTime = () => ++this.calls;
+            return { heights, image: { width: 1, height: 1, data: () => {
+                ++this.calls;
+                throw Error('the node did not draw this picture');
+            } } };
+        }
+    }",
+        )
+        .unwrap();
+    let mut live = engine.live(&single("terrain")).unwrap();
+    live.step().unwrap();
+    let mut read = |picture: bool| {
+        let mut inspector = gemma::Inspector::new(json!({
+            "id":"n", "ports": if picture {
+                json!([["n", "image", "Image", false]])
+            } else {
+                json!([["n", "heights", "Heights", false], ["n", "image", "Image", false]])
+            }, "focus":false, "most": picture.then_some(2048)
+        }));
+        loop {
+            if let std::task::Poll::Ready(answer) = inspector.poll(&mut live).unwrap() {
+                let gemma::Inspection::Text(report) = answer else {
+                    panic!()
+                };
+                break report;
+            }
+        }
+    };
+    let report = read(false);
+    assert!(read(true).contains("not drawn yet"));
+    assert_eq!(report, read(false));
+    for fact in [
+        "min -17",
+        "1 NaN",
+        "32910",
+        "calls = 1",
+        "pass 1",
+        "not drawn yet",
+    ] {
+        assert!(report.contains(fact), "{report}");
+    }
+}

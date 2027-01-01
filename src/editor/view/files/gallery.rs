@@ -38,7 +38,8 @@ const SHAPES: [f32; 2] = [0.7, 3.4];
 pub(in crate::editor) enum GalleryEvent {
     Pick(PathBuf),
     Unavailable,
-    Menu(PathBuf, Pos),
+    Changed(PathBuf),
+    Menu(projects::Target, Pos),
     Ground(Pos),
     Name(Pos),
     New,
@@ -56,6 +57,11 @@ pub(in crate::editor::view) struct Stage {
 #[derive(Clone, Debug, PartialEq)]
 enum Mark {
     Project(PathBuf),
+    Folder(usize),
+}
+
+pub(in crate::editor) enum Sought {
+    Project(projects::Target),
     Folder(usize),
 }
 
@@ -112,6 +118,7 @@ pub(in crate::editor) struct Gallery {
     worked: Vec<PathBuf>,
     shown: Vec<usize>,
     marked: Option<Mark>,
+    sought: Option<Sought>,
     chosen: bool,
     pointer: Option<Pos>,
     poster: Poster,
@@ -150,17 +157,19 @@ struct Sight {
     found: Vec<Project>,
     sizes: HashMap<PathBuf, (u32, u32)>,
     cut: bool,
+    changes: Arc<projects::Changes>,
 }
 
 impl Sight {
     fn of(open: Option<&Path>, whole: bool) -> Self {
         tints::recall();
-        let (found, cut) = projects::find(open, &crate::editor::project_root(), whole);
+        let (found, cut, changes) = projects::find(open, &crate::editor::project_root(), whole);
         let size = |project: &Project| Some((project.path.clone(), extent(&project.real)?));
         Self {
             sizes: found.iter().filter_map(size).collect(),
             found,
             cut,
+            changes: Arc::new(changes),
         }
     }
 }
@@ -283,6 +292,7 @@ impl Gallery {
             worked: vec![],
             shown: vec![],
             marked: None,
+            sought: None,
             chosen: false,
             pointer: None,
             poster: Poster::default(),
@@ -320,22 +330,53 @@ impl Gallery {
         let quick = !self.looked;
         self.looking = Some(cx.spawn(async move |this, cx| {
             for whole in [false, true].into_iter().filter(|whole| quick || *whole) {
-                let near = open.clone();
-                let got = crate::editor::disk::read(cx.background_executor(), move || {
-                    Sight::of(near.as_deref(), whole)
-                })
-                .await;
-                let Some(sight) = got else {
-                    let _ = this.update(cx, |this, cx| {
-                        this.looked = true;
-                        cx.emit(GalleryEvent::Unavailable);
-                        cx.notify();
-                    });
-                    return;
+                let mut limit = crate::editor::disk::TIMEOUT;
+                let sight = loop {
+                    let near = open.clone();
+                    let timer = cx.background_executor().timer(limit);
+                    if let Some(sight) =
+                        crate::editor::disk::timed(timer, move || Sight::of(near.as_deref(), whole))
+                            .await
+                    {
+                        break sight;
+                    }
+                    if this
+                        .update(cx, |this, cx| {
+                            if !this.looked {
+                                this.looked = true;
+                                cx.emit(GalleryEvent::Unavailable);
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    limit = (limit * 2).min(Duration::from_secs(120));
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
                 };
-                let cut = sight.cut;
-                if this.update(cx, |this, cx| this.found(sight, cx)).is_err() || !cut {
-                    break;
+                let watch = (!sight.cut).then(|| sight.changes.clone());
+                if this.update(cx, |this, cx| this.found(sight, cx)).is_err() {
+                    return;
+                }
+                let Some(changes) = watch else { continue };
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    if !this
+                        .read_with(cx, |this, _| this.scene.rests)
+                        .unwrap_or_default()
+                    {
+                        continue;
+                    }
+                    let changes = changes.clone();
+                    let changed = crate::editor::disk::read(cx.background_executor(), move || {
+                        changes.changed()
+                    })
+                    .await;
+                    if changed != Some(false) {
+                        let _ = this.update(cx, |this, cx| this.look_anew(cx));
+                        return;
+                    }
                 }
             }
         }));
@@ -395,8 +436,20 @@ impl Gallery {
             self.sizes = sight.sizes;
             self.edition += 1;
         }
-        self.found = sight.found;
+        let before = std::mem::replace(&mut self.found, sight.found);
         self.sort(cx);
+        for old in before {
+            let Some(stamp) = old.stamp else { continue };
+            let now = self
+                .known(&old.path)
+                .and_then(|project| project.stamp.as_ref());
+            if !now.is_some_and(|now| now.same_file(&stamp)) {
+                if self.marked.as_ref() == Some(&Mark::Project(old.path.clone())) {
+                    self.unmark();
+                }
+                cx.emit(GalleryEvent::Changed(old.path));
+            }
+        }
         let known = &self.known;
         self.rooms.retain(|path, _| known.contains_key(path));
         self.renewed.retain(|path, _| known.contains_key(path));
@@ -423,6 +476,7 @@ impl Gallery {
         for path in &self.waiting {
             if !gone.contains(&path) && !wanted.iter().any(|project| same(project, path)) {
                 wanted.push(Project {
+                    stamp: None,
                     title: projects::title(path),
                     real: path.clone(),
                     path: path.clone(),
@@ -466,6 +520,14 @@ impl Gallery {
         Some(&self.projects[*self.known.get(path)?])
     }
 
+    pub(super) fn target(&self, path: &Path) -> Option<projects::Target> {
+        let project = self.known(path)?;
+        Some(projects::Target {
+            path: project.path.clone(),
+            stamp: Some(project.stamp.clone()?),
+        })
+    }
+
     fn own(&self, path: &Path) -> Option<&PathBuf> {
         self.known(path).map(|project| &project.path)
     }
@@ -477,6 +539,7 @@ impl Gallery {
         self.worked.insert(0, path.clone());
         if known.is_none() {
             self.found.push(Project {
+                stamp: None,
                 title: projects::title(&path),
                 real: path.clone(),
                 path,
@@ -805,6 +868,46 @@ impl Gallery {
         }
     }
 
+    pub(in crate::editor) fn shown_projects(&self) -> impl Iterator<Item = &Project> {
+        self.shown.iter().map(|&at| &self.projects[at])
+    }
+
+    pub(in crate::editor) fn filter_text(&self) -> Option<&str> {
+        (!self.query.is_empty()).then_some(&self.query)
+    }
+
+    pub(in crate::editor) fn scroll_to_project(&self, path: &Path) -> Option<(Pos, f32)> {
+        let goal = self.reveal(self.place(path)?);
+        Some((self.view().center(), self.scroll.lines_to(goal)))
+    }
+
+    pub(in crate::editor) fn project_at(&self, at: Pos, path: Option<&Path>) -> bool {
+        match (self.hit(at), path) {
+            (Some(Mark::Project(own)), Some(path)) => own == path,
+            (Some(Mark::Folder(1)), None) => true,
+            _ => false,
+        }
+    }
+
+    pub(in crate::editor) fn project_sign(&self, path: Option<&Path>) -> Option<Pos> {
+        let at = if let Some(path) = path {
+            self.picture(path)?.center()
+        } else {
+            self.folder_sign(1)?
+        };
+        self.project_at(at, path).then_some(at)
+    }
+
+    pub(in crate::editor) fn folder_sign(&self, which: usize) -> Option<Pos> {
+        let plan = &self.folders.as_ref()?.plan;
+        let tab = &plan.tabs[which];
+        let at = pos(
+            (tab.from + tab.till) / 2.,
+            self.scene.stack.edges[which] - plan.tall / 2.,
+        );
+        (self.hit(at) == Some(Mark::Folder(which))).then_some(at)
+    }
+
     fn place(&self, path: &Path) -> Option<usize> {
         self.paths.iter().position(|own| own == path)
     }
@@ -832,6 +935,26 @@ impl Gallery {
         let top = f32::from(spot.cell.top()) - lead;
         let offset = self.scroll.end().max(low).min(top.max(0.));
         offset.clamp(0., self.most())
+    }
+
+    pub(in crate::editor) fn seek(&mut self, sought: Option<Sought>) -> bool {
+        std::mem::replace(&mut self.sought, sought).is_none()
+    }
+
+    fn meets(&mut self, mark: Option<&Mark>) -> bool {
+        let own = match (&self.sought, mark) {
+            (None, _) => true,
+            (Some(Sought::Folder(own)), Some(Mark::Folder(which))) => own == which,
+            (Some(Sought::Project(target)), Some(Mark::Project(path))) => {
+                let now = self.target(path);
+                now.is_some_and(|now| now.same(target)) && target.check().is_ok()
+            }
+            _ => false,
+        };
+        if own {
+            self.sought = None;
+        }
+        own
     }
 
     fn hit(&self, at: Pos) -> Option<Mark> {
@@ -913,6 +1036,16 @@ impl Gallery {
         }
         (self.marked, self.chosen) = (Some(mark), true);
         cx.notify();
+    }
+
+    pub(in crate::editor) fn press(&mut self, at: Pos, cx: &mut Context<Self>) -> bool {
+        let mark = self.hit(at);
+        let mark = self.meets(mark.as_ref()).then_some(mark).flatten();
+        let found = mark.is_some();
+        if let Some(mark) = mark {
+            self.act(mark, cx);
+        }
+        found
     }
 
     fn act(&self, mark: Mark, cx: &mut Context<Self>) {
@@ -1196,9 +1329,7 @@ impl Gallery {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     window.prevent_default();
-                    if let Some(mark) = this.hit(e.position) {
-                        this.act(mark, cx);
-                    }
+                    this.press(e.position, cx);
                 }),
             )
             .on_mouse_down(
@@ -1234,14 +1365,20 @@ impl Gallery {
 
     fn ask(&mut self, at: Pos, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        if !self.meets(self.hit(at).as_ref()) {
+            return;
+        }
         self.pointer = Some(at);
         self.unmark();
         let folders = self.folders.as_ref().filter(|_| self.bare);
         let named = folders.is_some_and(|folders| folders.plan.names(at));
         cx.emit(match self.hit(at) {
             Some(Mark::Project(path)) => {
-                self.marked = Some(Mark::Project(path.clone()));
-                GalleryEvent::Menu(path, at)
+                let Some(project) = self.target(&path) else {
+                    return;
+                };
+                self.marked = Some(Mark::Project(path));
+                GalleryEvent::Menu(project, at)
             }
             _ if named => GalleryEvent::Name(at),
             _ => GalleryEvent::Ground(at),

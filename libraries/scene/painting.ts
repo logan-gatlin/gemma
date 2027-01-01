@@ -44,8 +44,7 @@ export function matrixOf(camera: View, { span: [low, high], guessed }: Pick<Arra
 const stored = memo((numbers: Numbers) => Float32Array.from(numbers));
 
 function paintsIn(thing: Solid | null | undefined) {
-  const material = thing && placedOf(thing).material;
-  return material ? paintsOf(material) : [];
+  return thing ? paintsOf(thing) : [];
 }
 function sourceOf(thing: Solid) {
   const geometry = geometryOf(thing);

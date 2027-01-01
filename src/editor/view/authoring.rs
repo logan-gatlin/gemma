@@ -82,6 +82,8 @@ export default class {
 #[derive(Default)]
 pub(in crate::editor) struct Authoring {
     opening: Option<gpui::Task<()>>,
+    hand_opening: bool,
+    abandoned: bool,
     packages: packages::State,
     draft: Option<Entity<Draft>>,
     history: Vec<Entity<Draft>>,
@@ -89,8 +91,69 @@ pub(in crate::editor) struct Authoring {
 }
 
 impl Authoring {
+    pub(super) fn close_sign(&self, cx: &App) -> Option<Pos> {
+        let close = self.draft.as_ref()?.read(cx).close.get();
+        (!close.is_empty()).then(|| close.center())
+    }
+
     pub(in crate::editor) fn editing(&self) -> bool {
         self.draft.is_some()
+    }
+
+    pub(in crate::editor) fn start_page(&mut self) -> bool {
+        if self.draft.is_some() || self.opening.is_some() || self.abandoned {
+            return false;
+        }
+        self.hand_opening = true;
+        true
+    }
+
+    pub(in crate::editor) fn write_page(
+        &self,
+        target: &Target,
+        old: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Editor>,
+    ) -> Option<Result<gpui::EntityId, String>> {
+        let page = self.draft.as_ref()?;
+        let draft = page.read(cx);
+        let matches = match &draft.destination {
+            Destination::Text(own) => own == target,
+            Destination::File { expected: None, .. } => {
+                return Some(Err("The node file is missing.".into()));
+            }
+            Destination::File { .. } => draft.card.as_ref() == Some(&target.node),
+            _ => false,
+        };
+        if draft.hand.is_none()
+            || !matches
+            || !draft.writable()
+            || !draft.can_edit()
+            || draft.buffer.dirty()
+            || draft.buffer.text != old
+        {
+            return Some(Err("The page changed. Use `look` before writing it.".into()));
+        }
+        page.update(cx, |draft, cx| draft.replace_all(text, window, cx));
+        Some(Ok(page.entity_id()))
+    }
+
+    pub(in crate::editor) fn page_result(
+        &self,
+        id: gpui::EntityId,
+        cx: &mut Context<Editor>,
+    ) -> Option<Result<(), String>> {
+        let Some(page) = &self.draft else {
+            return Some(Ok(()));
+        };
+        if page.entity_id() != id {
+            return Some(Err("Another page opened.".into()));
+        }
+        if page.read(cx).checking() {
+            return None;
+        }
+        Some(Err(page.update(cx, |draft, cx| draft.refused(cx))))
     }
 
     pub(in crate::editor) fn follow_files(&self, cx: &mut Context<Editor>) {
@@ -218,6 +281,28 @@ fn field_preview(value: &str, language: Language) -> Option<String> {
 }
 
 impl Editor {
+    pub(in crate::editor) fn abandon_page(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.authoring.hand_opening) {
+            self.authoring.opening = None;
+        }
+        let Some(page) = &self.authoring.draft else {
+            return;
+        };
+        let Some(revision) = page.read(cx).hand else {
+            return;
+        };
+        self.authoring.abandoned = self.worker.cancel_submission();
+        let keep = page.update(cx, |draft, cx| {
+            draft.cancel_hand(cx);
+            draft.buffer.revision != revision
+        });
+        if !keep {
+            self.authoring.draft = self.authoring.history.pop();
+        }
+        self.authoring.restore = true;
+        cx.notify();
+    }
+
     pub(super) fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.hidden {
             return;
@@ -254,6 +339,9 @@ impl Editor {
         self.end_drag();
         let origin = self.draft_origin(&draft.read(cx).destination);
         draft.update(cx, |d, _| {
+            if std::mem::take(&mut self.authoring.hand_opening) {
+                d.hand = Some(d.buffer.revision);
+            }
             d.origin = origin;
             d.nested = self.authoring.draft.is_some();
         });
@@ -264,6 +352,9 @@ impl Editor {
             &draft,
             window,
             |this, draft, action: &DraftEvent, window, cx| {
+                if this.authoring.draft.as_ref() != Some(draft) {
+                    return;
+                }
                 match action {
                     DraftEvent::Close => {
                         this.authoring.draft = this.authoring.history.pop();
@@ -302,6 +393,9 @@ impl Editor {
                         }
                     }
                     DraftEvent::Publish(dest) => {
+                        if !draft.read(cx).checking() {
+                            return;
+                        }
                         let text = draft.read(cx).buffer.text.to_string();
                         this.worker.queue(Edit::Publish(dest.clone(), text));
                     }
@@ -400,12 +494,14 @@ impl Editor {
         self.authoring.opening = Some(cx.spawn_in(window, async move |this, cx| {
             let found = read.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.hidden
+                if this.authoring.opening.is_none()
+                    || this.hidden
                     || this.worker.snapshot.project.root != root
                     || this.authoring.draft.as_ref().map(Entity::entity_id) != parent
                 {
                     return;
                 }
+                this.authoring.opening = None;
                 let Some((path, found)) = found else {
                     return this.refuse(crate::editor::disk::SILENT);
                 };
@@ -786,6 +882,15 @@ impl Editor {
                         .border_color(rgb(0x20272a))
                         .cursor_pointer()
                         .child(symbol("pencil.svg", u(11.), instruments::INK));
+                    let key = key.when(
+                        language == Language::Text && self.aimed.is(&target.node),
+                        |key| {
+                            key.child(self.aimed.mark(
+                                crate::editor::hand::Grasp::Page(target.key.clone(), language),
+                                None,
+                            ))
+                        },
+                    );
                     key.when(sheet && !live, |s| {
                         s.opacity(0.).group_hover("text-field", |s| s.opacity(1.))
                     })
@@ -837,6 +942,9 @@ impl Editor {
     }
 
     pub(in crate::editor) fn resume_draft(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.authoring.abandoned) {
+            return;
+        }
         if let Some(draft) = &self.authoring.draft {
             draft.update(cx, |draft, cx| draft.stopped(cx));
             self.authoring.restore = true;
@@ -849,6 +957,9 @@ impl Editor {
         published: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        if std::mem::take(&mut self.authoring.abandoned) {
+            return;
+        }
         let Some(draft) = &self.authoring.draft else {
             return;
         };

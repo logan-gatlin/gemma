@@ -373,7 +373,7 @@ impl<'a> Tree<'a> {
                 .get_or_insert(gpui::relative(1.).into());
         }
         if let Some(image) = &part.image {
-            el = el.child(super::image(&image.texture).size_full());
+            el = el.child(super::print::picture(&image.texture).size_full());
         }
         if let Some(Press::Channel { .. }) = &part.press {
             el = el.children(self.sign.as_ref().map(|sign| sign.draw(scale)));
@@ -470,15 +470,26 @@ impl<'a> Tree<'a> {
                 cx.notify();
             }));
         }
-        if let Some(aimed) = self
+        let aimed = self
             .aimed
             .or_else(|| self.card.map(|(editor, _)| &editor.aimed))
-            && aimed.is(self.node)
-        {
-            el = el.children(Grasp::of(part).map(|grasp| {
-                let area = grasp.hand(part).and_then(|(_, area)| area);
-                aimed.mark(grasp, area)
-            }));
+            .filter(|aimed| aimed.is(self.node));
+        let pressed = |button| {
+            aimed?;
+            Grasp::of(part).find(|grasp| match button {
+                Some(button) => matches!(grasp, Grasp::Button { .. }) && grasp.mouse() == button,
+                None => matches!(grasp, Grasp::Knob { .. }),
+            })
+        };
+        if let Some(aimed) = aimed {
+            el = el.children(
+                Grasp::of(part)
+                    .filter(|g| !matches!(g, Grasp::Page(_, super::super::display::Language::Text)))
+                    .map(|grasp| {
+                        let area = grasp.hand(part).and_then(|(_, area)| area);
+                        aimed.mark(grasp, area)
+                    }),
+            );
         }
         if self.card.is_some() && part.takes_left() {
             el = Editor::chooses(el, self.node, cx);
@@ -554,7 +565,14 @@ impl<'a> Tree<'a> {
                     press: Some(button),
                     grip: Grip::new(scale),
                 };
-                el = controls::draggable(el, gesture, area.as_ref(), scale, cx);
+                el = controls::draggable(
+                    el,
+                    gesture,
+                    area.as_ref(),
+                    pressed(Some(button)),
+                    scale,
+                    cx,
+                );
             }
             if let Some(Press::Action { name, data, joins }) = action {
                 el = controls::draggable(
@@ -568,6 +586,7 @@ impl<'a> Tree<'a> {
                         frame: None,
                     },
                     None,
+                    pressed(Some(button)),
                     scale,
                     cx,
                 );
@@ -647,6 +666,7 @@ impl<'a> Tree<'a> {
                 }));
             }
             let action = press.clone();
+            let clicked = pressed(Some(MouseButton::Left));
             el = el.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
@@ -659,6 +679,9 @@ impl<'a> Tree<'a> {
                     };
                     if !spec.config.contains_key(&target.key) {
                         return;
+                    }
+                    if this.aimed.is(&target.node) {
+                        this.aimed.pressed = clicked.clone();
                     }
                     if matches!(
                         action,
@@ -748,7 +771,7 @@ impl<'a> Tree<'a> {
                     slide: Slide::new(scale),
                 },
             };
-            el = controls::draggable(el, gesture, area, scale, cx);
+            el = controls::draggable(el, gesture, area, pressed(None), scale, cx);
         }
         if part.turn.is_some() {
             el.style().mouse_cursor = Some(glove::KNOB);
@@ -761,11 +784,19 @@ impl<'a> Tree<'a> {
         if let Some(cursor) = hand {
             el.style().mouse_cursor.get_or_insert(cursor);
         }
+        let mut draggable = part.drag.is_some();
         if let Some((Input::Field(field), edit, None | Some((_, false)))) = edit
             && !matches!(part.drag, Some(SurfaceDrag::Slide { .. }))
         {
             el.style().mouse_cursor.get_or_insert(CursorStyle::IBeam);
+            draggable |= field.dial_rules().is_some();
             el = Editor::editable(el, field, edit.text.clone(), cx);
+        }
+        if draggable
+            && let Some(aimed) = aimed
+            && let Some(drag) = Grasp::of(part).filter(Grasp::drags).last()
+        {
+            aimed.mark_drag(&mut el, drag);
         }
         if let Some(style) = &part.active {
             let style = style.project(scale);

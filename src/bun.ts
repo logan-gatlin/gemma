@@ -4,6 +4,7 @@ import clock from "./clock.ts";
 import factories from "./factories.ts";
 import lists from "./lists.ts";
 import nodes from "./nodes.ts";
+import inspector from "./inspect.ts";
 import { builtIn, CORE, steer, type Places } from "./resolution.ts";
 import makeSharing from "./sharing.ts";
 import telling from "./telling.ts";
@@ -14,7 +15,7 @@ import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { constants, existsSync, openSync, promises, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, writeSync } from "node:fs";
-import { tmpdir, totalmem } from "node:os";
+import { availableParallelism, tmpdir, totalmem } from "node:os";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
@@ -37,8 +38,24 @@ const native = globalThis.console;
 let desk: Console | undefined;
 Object.defineProperty(globalThis, "console", {
   configurable: true,
-  get: () => desk ??= quiet(new native.Console(process.stderr) as Console),
+  get: () => desk ??= quiet(new native.Console(output()) as Console),
   set: value => { desk = value; },
+});
+
+const output = () => Object.create(process.stderr, {
+  write: { value(line: string, ...rest: unknown[]) {
+    const media = watch.node?.step.media;
+    if (media) {
+      const log = media.console ??= { lines: [], omitted: 0 };
+      if (log.lines.length === 6) {
+        log.lines.shift();
+        log.omitted++;
+      }
+      const text = String(line);
+      log.lines.push(text.length > 241 ? Buffer.from(text.slice(0, 240)).toString() + "…" : text.trimEnd());
+    }
+    return Reflect.apply(process.stderr.write, process.stderr, [line, ...rest]);
+  } },
 });
 
 function quiet(console: Console) {
@@ -128,7 +145,8 @@ async function load(source: string, origin?: string | null): Promise<Loaded> {
 let dispatch: Dispatch, clocks: Clocks, compiled: ((time: number | null) => Promise<string>) | null, budget: number, callback: (() => unknown) | null, setup: Init, sharing: ReturnType<typeof makeSharing>, sheet: ReturnType<typeof sharing.makeSheet>;
 const loans: Place[] = [];
 const measured = new Map<string, [stage: string, id: string, count: number, sum: number, most: number]>();
-let epoch = 0, began = 0, counted = 0, consumed = 0;
+const heavy = new Map<string, [stage: string, id: string, ms: number]>();
+let epoch = 0, began = 0, counted = 0, consumed = 0, resting = 0;
 
 function cpu() {
   try {
@@ -163,7 +181,22 @@ const probe: Probe = {
     const ms = wall() - Math.max(posted, began);
     if (ms > 0) write("p" + JSON.stringify([epoch, null, 0, [["background", id, 1, ms, ms]]]) + "\n");
   },
+  ran(stage, id, ms) {
+    if (ms < 1) return;
+    const key = stage + "\0" + id, entry = heavy.get(key);
+    if (entry) entry[2] += ms;
+    else heavy.set(key, [stage, id, ms]);
+  },
+  rest(ms) { resting += ms; },
 };
+function tell(start: number) {
+  if (wall() - start >= 4 && (heavy.size || resting)) {
+    const nodes = [...heavy.values()].sort((a, b) => b[2] - a[2]).slice(0, 8);
+    write("q" + JSON.stringify([resting, nodes]) + "\n");
+  }
+  heavy.clear();
+  resting = 0;
+}
 function report(operation: string, start: number) {
   if (!probe.on || operation === "profile") return;
   const ms = wall() - start;
@@ -177,7 +210,7 @@ const disk: Disk = {
   look: path => promises.stat(path).then(stampOf, () => ""),
 };
 const NEARLY = 0.9, starved = starvation();
-const watch: Watch = { ready: () => write("r\n"), node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), ...heartbeat(), waits: null, hear() {}, again: () => {} };
+const watch: Watch = { ready: () => write("r\n"), landed: () => write("l\n"), node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), ...heartbeat(), waits: null, hear() {}, again: () => {} };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback?.() });
 
@@ -299,6 +332,21 @@ function helperAt(url: string | URL) {
   return new Worker(url, { preload: ["data:text/javascript," + encodeURIComponent(finder())] });
 }
 
+const painters: Worker[] = [];
+function* reduce(strip: Omit<import("./thumbnail.ts").Strip, "from" | "to">, height: number) {
+  const count = Math.min(12, availableParallelism(), height);
+  Atomics.store(strip.left, 0, count);
+  for (let i = 0; i < count; i++) {
+    if (!painters[i]) {
+      const worker = new Worker(join(dirname(setup[1].file), "thumbnail.js"));
+      worker.unref();
+      painters.push(worker);
+      yield;
+    }
+    painters[i].postMessage({ ...strip, from: Math.floor(height * i / count), to: Math.floor(height * (i + 1) / count) });
+  }
+}
+
 function openOffice(name = "office"): Office {
   const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
   const worker = new Worker(join(dirname(setup[1].file), name + ".js"), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(8));
@@ -346,7 +394,7 @@ async function handle(request: Request): Promise<Result> {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: shipped });
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
-        make: factories(totalmem() / 4),
+        make: factories(totalmem() / 4, reduce), inspector,
         core: shipped, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget,
       });
       const own = await built(arg.ui);
@@ -395,7 +443,7 @@ async function handle(request: Request): Promise<Result> {
       compiled = null;
       break;
   }
-  const own = ["advance", "play", "refresh", "snapshot", "buffer", "filmed", "picture", "windows", "could"].includes(op);
+  const own = ["advance", "play", "refresh", "snapshot", "landed", "buffer", "filmed", "picture", "windows", "could"].includes(op);
   return run(() => dispatch(request as Order), own) as Result;
 }
 
@@ -470,10 +518,11 @@ async function serve() {
       const request = JSON.parse(line) as [operation: string, ...given: unknown[]];
       if (blocks.length) request.push(blocks);
       operation = request[0];
-      if (probe.on) probe.preview = operation === "snapshot" || operation === "preview";
+      if (probe.on) probe.preview = operation === "snapshot" || operation === "landed" || operation === "preview";
       if (operation === "play") target = request[1] as number;
       const result = await handle(request as readonly unknown[] as Request);
       report(operation, start);
+      tell(start);
       if (ArrayBuffer.isView(result)) {
         send(result instanceof Float32Array ? "f" : "b", result);
       } else {
@@ -483,6 +532,7 @@ async function serve() {
       }
     } catch (error) {
       report(operation, start);
+      tell(start);
       write("e" + readable(JSON.stringify(explain(error))) + "\n");
       continue;
     }

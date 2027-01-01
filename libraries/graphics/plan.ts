@@ -3,7 +3,7 @@ import type { Stored } from "./pass-worker.ts";
 
 export interface Plan extends Partial<Pick<Meshing<unknown>, "codes" | "parts" | "own" | "samples" | "gather" | "layers">> {
   readonly code?: string; readonly entry?: string; readonly buffers?: readonly unknown[]; readonly groups?: number; readonly tables?: readonly unknown[];
-  readonly mipmaps?: boolean; readonly smooth?: boolean; readonly corners?: string | number | null; readonly targets: readonly { readonly id: number; readonly format?: Stored }[];
+  readonly mipmaps?: boolean; readonly smooth?: boolean | "across"; readonly corners?: string | number | null; readonly targets: readonly { readonly id: number; readonly format?: Stored }[];
 }
 
 export const sizesOf = ({ images, lists }: Own<unknown>) => images.length + "," + lists.length;

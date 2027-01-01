@@ -445,6 +445,8 @@ impl Editor {
             .child(outline(CONTROL_RADIUS, RULE))
             .hover(|s| s.bg(rgb(CREASE)))
             .cursor_pointer()
+            .relative()
+            .child(bar::measured(self.aimed.leave.clone()))
             .child(symbol("back.svg", px(16.), INK))
             .child(bold(text, palette::HEADING))
             .on_mouse_down(

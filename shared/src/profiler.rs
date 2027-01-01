@@ -195,6 +195,10 @@ impl Default for Owner {
 }
 
 impl Owner {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+
     pub fn start(self) -> Option<Session> {
         let mut state = state();
         if recording().is_some() {

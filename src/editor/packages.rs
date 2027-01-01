@@ -991,13 +991,13 @@ mod tests {
         let (_dir, paths) = project();
         fs::remove_file(paths.root.join("package.json")).unwrap();
         let copy = Action::Fork {
-            package: "@gemma/scene".into(),
-            name: "my-scene".into(),
+            package: "@gemma/signals".into(),
+            name: "my-signals".into(),
         };
         catalog(&paths).manage(&copy).unwrap();
         let library = catalog(&paths);
-        assert!(library.sources.writable("my-scene#camera"));
-        assert!(library.entries["my-scene#camera"].rejected.is_none());
+        assert!(library.sources.writable("my-signals#counter"));
+        assert!(library.entries["my-signals#counter"].rejected.is_none());
     }
 
     #[test]

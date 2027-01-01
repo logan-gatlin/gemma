@@ -49,6 +49,7 @@ mod tabs;
 mod trace;
 mod types;
 mod typing;
+mod untangle;
 mod view;
 mod watch;
 mod ways;
@@ -61,6 +62,7 @@ mod workspace;
 mod wrap;
 use carry::{Carry, Flight};
 pub use disk::{FULL, blank, plain};
+pub(crate) use hand::chat::picture as chat_picture;
 pub use helper::{serve, tell};
 use layout::{CardLayout, FALLBACK_WIDTH};
 pub use parcel::{Parcel, amount};
@@ -91,6 +93,7 @@ use std::{
 };
 pub use tabs::Tabs;
 pub use view::Told;
+pub(crate) use worker::Reader;
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
 pub use worker::{Ended, lend, pack, play};
 
@@ -106,6 +109,8 @@ fn pos(x: f32, y: f32) -> Pos {
     point(px(x), px(y))
 }
 
+const PAN_DISTANCE: f64 = 4.;
+const WHEEL_NOTCH: f32 = 3.;
 const LEAST_ZOOM: f32 = -2.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -492,6 +497,7 @@ pub struct Editor {
     typography: layout::Typography,
     positions: Tracked<HashMap<String, Pos>>,
     afloat: Tracked<HashMap<String, Flight>>,
+    untangling: Option<gpui::Task<()>>,
     shifts: gather::Shifts,
     order: Tracked<Vec<String>>,
     selected: HashSet<String>,
@@ -696,6 +702,7 @@ impl Editor {
                             reply => reply,
                         };
                         let _span = gemma::profiler::span("main thread: reply");
+                        let _reply = crate::touch::reply(reply.name());
                         let setting = matches!(&reply,
                             Reply::Edited(Edited { checked, error: None, layout: None, .. }) if !checked.is_empty()
                         );
@@ -767,6 +774,7 @@ impl Editor {
             typography: layout::Typography::new(window),
             positions: Default::default(),
             afloat: Default::default(),
+            untangling: None,
             shifts: Default::default(),
             order: Default::default(),
             camera: Camera::default(),
@@ -846,7 +854,9 @@ impl Editor {
             Reply::Frame(Ok((frame, status))) => (frame, status),
             Reply::Layout {
                 result: Ok(frame), ..
-            } => (frame, &self.worker.status),
+            }
+            | Reply::Landed(Ok(frame)) => (frame, &self.worker.status),
+            Reply::Landed(Err(_)) => return Change::Nothing,
             Reply::Edited(Edited {
                 snapshot,
                 checked,
@@ -891,6 +901,9 @@ impl Editor {
         let state = if live { new } else { old };
         let (errors, flowing) = (&state.errors, &state.flowing);
         for (id, next) in &new.displays {
+            if !self.worker.snapshot.interfaces.contains_key(id) {
+                continue;
+            }
             let previous = old.displays.get(id);
             if previous.is_some_and(|prev| Arc::ptr_eq(prev, next)) {
                 continue;
@@ -2067,7 +2080,7 @@ impl Editor {
             Some(Drag::Create { .. }) => self.seek_slot(),
             &Some(Drag::Pan { offset, still }) => {
                 let pan = self.pointer - offset * self.camera.scale();
-                if !still || (pan - self.camera.pan).magnitude() >= 4. {
+                if !still || (pan - self.camera.pan).magnitude() >= PAN_DISTANCE {
                     self.camera.pan = pan;
                     let still = false;
                     self.drag = Some(Drag::Pan { offset, still });

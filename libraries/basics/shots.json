@@ -435,10 +435,10 @@
       "nodes": {
         "pictures": {
           "kind": "list",
-          "inputs": { "in0": "cel.image", "in1": "cel-2.image", "in2": "cel-3.image" }
+          "inputs": { "in0": "rasterize.image", "in1": "rasterize-2.image", "in2": "rasterize-3.image" }
         },
-        "cel": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -451,8 +451,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Rectangle", "width": 900, "height": 800 }
         },
-        "cel-2": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-2": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-2.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -465,8 +465,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Ellipse", "width": 900, "height": 800 }
         },
-        "cel-3": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-3": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -799,10 +799,10 @@
       "nodes": {
         "pictures": {
           "kind": "list",
-          "inputs": { "in0": "cel.image", "in1": "cel-2.image", "in2": "cel-3.image" }
+          "inputs": { "in0": "rasterize.image", "in1": "rasterize-2.image", "in2": "rasterize-3.image" }
         },
-        "cel": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -815,8 +815,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Rectangle", "width": 900, "height": 800 }
         },
-        "cel-2": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-2": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-2.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -829,8 +829,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Ellipse", "width": 900, "height": 800 }
         },
-        "cel-3": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-3": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -991,10 +991,10 @@
       "nodes": {
         "pictures": {
           "kind": "list",
-          "inputs": { "in0": "cel.image", "in1": "cel-2.image", "in2": "cel-3.image" }
+          "inputs": { "in0": "rasterize.image", "in1": "rasterize-2.image", "in2": "rasterize-3.image" }
         },
-        "cel": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1007,8 +1007,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Rectangle", "width": 900, "height": 800 }
         },
-        "cel-2": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-2": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-2.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1021,8 +1021,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Ellipse", "width": 900, "height": 800 }
         },
-        "cel-3": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-3": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1225,10 +1225,10 @@
       "nodes": {
         "pictures": {
           "kind": "list",
-          "inputs": { "in0": "cel.image", "in1": "cel-2.image", "in2": "cel-3.image" }
+          "inputs": { "in0": "rasterize.image", "in1": "rasterize-2.image", "in2": "rasterize-3.image" }
         },
-        "cel": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1241,8 +1241,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Rectangle", "width": 900, "height": 800 }
         },
-        "cel-2": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-2": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-2.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1255,8 +1255,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Ellipse", "width": 900, "height": 800 }
         },
-        "cel-3": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-3": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1614,10 +1614,10 @@
       "nodes": {
         "pictures": {
           "kind": "list",
-          "inputs": { "in0": "cel.image", "in1": "cel-2.image", "in2": "cel-3.image" }
+          "inputs": { "in0": "rasterize.image", "in1": "rasterize-2.image", "in2": "rasterize-3.image" }
         },
-        "cel": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1630,8 +1630,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Rectangle", "width": 900, "height": 800 }
         },
-        "cel-2": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-2": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-2.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1644,8 +1644,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Ellipse", "width": 900, "height": 800 }
         },
-        "cel-3": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-3": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1660,10 +1660,10 @@
         },
         "pictures-2": {
           "kind": "list",
-          "inputs": { "in0": "cel-4.image", "in1": "cel-5.image", "in2": "cel-6.image" }
+          "inputs": { "in0": "rasterize-4.image", "in1": "rasterize-5.image", "in2": "rasterize-6.image" }
         },
-        "cel-4": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-4": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-4.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1676,8 +1676,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Rectangle", "width": 900, "height": 800 }
         },
-        "cel-5": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-5": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-5.drawing" },
           "values": { "size": [1920, 1080] }
         },
@@ -1690,8 +1690,8 @@
           "kind": "@gemma/graphics#shape",
           "values": { "shape": "Ellipse", "width": 900, "height": 800 }
         },
-        "cel-6": {
-          "kind": "@gemma/graphics#cel",
+        "rasterize-6": {
+          "kind": "@gemma/graphics#rasterize",
           "inputs": { "drawing0": "paint-6.drawing" },
           "values": { "size": [1920, 1080] }
         },

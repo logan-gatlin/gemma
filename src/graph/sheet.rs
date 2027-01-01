@@ -31,7 +31,6 @@ pub const LEAVING: char = '>';
 const WIDE: usize = 100;
 const NAMELESS: &str = "an empty name";
 const FAR: &str = "the place is too far away";
-const REACH: f64 = 1e7;
 const ZOOMS: std::ops::RangeInclusive<f64> = 0.25..=4.;
 
 pub type Spot = [f64; 2];
@@ -775,7 +774,7 @@ fn names_port(name: &str) -> bool {
 }
 
 fn reachable(spot: &Spot) -> bool {
-    spot.iter().all(|v| v.abs() <= REACH)
+    spot.iter().all(|v| v.abs() <= Sheet::REACH)
 }
 
 impl Page {
@@ -889,6 +888,8 @@ fn numbered(port: &str) -> (&str, Option<u64>) {
 }
 
 impl Sheet {
+    pub const REACH: f64 = 1e7;
+
     pub fn read(text: &str, form: Form) -> Result<Self, String> {
         let page: Page = read(text)?;
         page.open(form).map_err(|flaw| flaw.said(text))

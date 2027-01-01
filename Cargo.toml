@@ -5,7 +5,7 @@ exclude = ["forks"]
 
 [package]
 name = "gemma"
-version = "0.0.30"
+version = "0.0.31"
 edition = "2024"
 license = "MIT"
 autotests = false
@@ -50,6 +50,7 @@ resvg = { version = "0.51", default-features = false, features = ["memmap-fonts"
 rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 semver = "1"
+libsqlite3-sys = { version = "0.35", features = ["bundled"] }
 sha2 = "0.11"
 smol = "2"
 socket2 = { version = "0.6", features = ["all"] }

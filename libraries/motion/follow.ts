@@ -1,5 +1,5 @@
 import { gp, delta, type Kind, type Numbers, type Handler, type Vector2 } from "@gemma/core";
-import { controlDrag, clamp, grid, memo, kindsOf, plugged, shades, typeOf } from "@gemma/core/internal.ts";
+import { controlling, clamp, grid, memo, kindsOf, plugged, shades, typeOf } from "@gemma/core/internal.ts";
 import { canvas, moved, travel } from "@gemma/ui";
 
 export type Target = number | boolean | Numbers;
@@ -179,7 +179,7 @@ export function bent(name: string, value: number | undefined, sample: (t: number
     if (peak) p.path([[x(0), 22], [x(1), 22]], { stroke: "faint" });
     p.path(Array.from({ length: 51 }, (_, i) => [x(i / 50), y(i / 50)] as const), { stroke: wired ? "cable" : "bright", width: 2 });
     const cursor = peak ? "ns-resize" : "ew-resize";
-    const onDrag: Handler = controlDrag(name, ({ dx, dy }) => {
+    const onDrag: Handler = controlling(name, ({ dx, dy }) => {
       if (peak) return { [name]: moved(value, -dy, 2 / tall, { min: 0, max: 1 }) };
       if (!dx || dx > 0 && amount >= 0.99) return { [name]: value };
       const part = clamp(amount + dx / wide, 0, Math.max(amount, 0.99));

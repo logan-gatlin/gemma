@@ -6,7 +6,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     task::Poll,
     time::{Duration, Instant},
@@ -136,6 +136,65 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+}
+
+pub enum Inspection {
+    Text(String),
+    Image([u32; 2], Picture),
+}
+
+pub struct Inspector {
+    key: u64,
+    question: Option<serde_json::Value>,
+    pixels: Vec<u8>,
+}
+
+impl Inspector {
+    pub fn new(question: serde_json::Value) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            key: NEXT.fetch_add(1, Ordering::Relaxed),
+            question: Some(question),
+            pixels: vec![],
+        }
+    }
+
+    pub fn poll(&mut self, live: &mut LiveGraph) -> Result<Poll<Inspection>, Error> {
+        let order = json!(["inspect", self.key, self.question.take()]);
+        match live.engine.request(order).map_err(Error::Execution)? {
+            Response::Blocks { json, mut blocks } => {
+                let (w, h, width, height): (u32, u32, u32, u32) = serde_json::from_slice(&json)?;
+                let part = blocks
+                    .pop()
+                    .ok_or_else(|| Error::Runtime("Missing pixels".into()))?;
+                let size = width as usize * height as usize * 4;
+                let pixels = if part.len() == size {
+                    part
+                } else {
+                    if self.pixels.is_empty() {
+                        self.pixels.reserve_exact(size);
+                    }
+                    self.pixels.extend_from_slice(&part);
+                    if self.pixels.len() < size {
+                        return Ok(Poll::Pending);
+                    }
+                    std::mem::take(&mut self.pixels)
+                };
+                Ok(Poll::Ready(Inspection::Image(
+                    [w, h],
+                    Picture {
+                        width,
+                        height,
+                        pixels,
+                    },
+                )))
+            }
+            answer => Ok(match decode::<Option<String>>(answer)? {
+                Some(text) => Poll::Ready(Inspection::Text(text)),
+                None => Poll::Pending,
+            }),
+        }
+    }
 }
 
 fn taken(answer: Response) -> Result<Option<Picture>, Error> {
@@ -1505,6 +1564,11 @@ impl LiveGraph {
         &self.results
     }
 
+    pub fn sizes(&mut self) -> Result<serde_json::Value, Error> {
+        let reply = self.engine.request(json!(["sizes"]));
+        decode(reply.map_err(Error::Execution)?)
+    }
+
     pub fn faults(&mut self) -> Result<BTreeMap<String, String>, Error> {
         let reply = self.engine.request(json!(["faults"]));
         decode(reply.map_err(Error::Execution)?)
@@ -2112,6 +2176,19 @@ impl LiveGraph {
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
         self.draw_frame(ids, inspect, layout, false, Some((view, ticket)))
+    }
+
+    pub fn landed(
+        &mut self,
+    ) -> Option<
+        impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>,
+    > {
+        let snapshot = self.engine.runtime.landed().transpose()?;
+        Some(move |presenter: &mut crate::Presenter| {
+            snapshot
+                .and_then(|frame| presenter.render(&frame))
+                .map_err(Error::Execution)
+        })
     }
 
     fn draw_frame(

@@ -7,6 +7,7 @@ import { gathered, repaint, type Drawing } from "@gemma/graphics/drawing.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { along, distance, inverse, plan, type Faces, type Pieces } from "./attachment.ts";
 import { cut } from "./clipping.ts";
+import { globeOf, surfacePoints } from "./surface.ts";
 import { allOf } from "./moved.ts";
 import { axisGlow, behind, orbit, shade, spin, type Orbit } from "./orbit.ts";
 import type { Contour, Knot, Matrix } from "@gemma/graphics/knots.ts";
@@ -37,9 +38,12 @@ export function mark(outline: readonly Numbers[]) {
   return Array.from({ length: 41 }, (_, i) => mix(corners[0], middle, i / 40)).find(clear);
 }
 
-const steps = 12;
 const shapes = memo((mesh: Mesh) => {
-  const [position, uv, face] = allOf(mesh, ["position", "uv", "face"]), triangles = new Map<number, number[]>();
+  if (globeOf(mesh)) {
+    const steps = 32, find = surfacePoints(mesh), ticks = Array.from({ length: steps + 1 }, (_, i) => i / steps);
+    return new Map<number, Bent>([[0, { nodes: ticks.map(u => ticks.map(v => find(0, u, v)?.position ?? null)) }]]);
+  }
+  const steps = 12, [position, uv, face] = allOf(mesh, ["position", "uv", "face"]), triangles = new Map<number, number[]>();
   for (let i = 0; i < face.length; i += 3) {
     let own = triangles.get(face[i]);
     if (!own) triangles.set(face[i], own = []);
@@ -86,6 +90,7 @@ function lay(drawing: Drawing, [a, b, c, d, e, f]: Matrix, id: string) {
 }
 
 function bend(drawing: Drawing, [w, h]: Vector2, nodes: Bent["nodes"], shown: readonly (readonly boolean[])[]): Drawing {
+  const steps = nodes.length - 1;
   const place = ([x, y]: Vector2): Vector2 => {
     const [u, v] = [x / w * steps, y / h * steps], c = max(0, min(steps - 1, floor(u))), r = max(0, min(steps - 1, floor(v)));
     const [s, t] = [u - c, v - r], corners = [nodes[c][r], nodes[c + 1][r], nodes[c + 1][r + 1], nodes[c][r + 1]];
@@ -167,6 +172,7 @@ function painted({ parts, on }: Scene, faces: Faces, pieces: Pieces | null | und
       } else far.push(d);
       return near;
     }));
+    const steps = nodes.length - 1;
     let rim = "";
     for (let k = 0; k < steps; k++) for (const [c, r, from, to] of [
       [k, 0, [k, 0], [k + 1, 0]], [steps - 1, k, [steps, k], [steps, k + 1]],
@@ -183,6 +189,7 @@ function painted({ parts, on }: Scene, faces: Faces, pieces: Pieces | null | und
 
 function* marks(scene: Scene, faces: Faces, stand: ReturnType<typeof footing> | null | undefined) {
   for (const { id, i, shape } of scene.parts) {
+    const steps = shape.flat ? 0 : shape.nodes.length - 1;
     const outline = faces[i].corners.map(([u, v]) => shape.flat ? shape.flat(u, v) : shape.nodes[round(u * steps)]?.[round(v * steps)]);
     const points = outline.filter(point => !!point).map(scene.on);
     if (points.length !== outline.length || !points.length || facing(points)[2] <= 0) continue;
@@ -282,7 +289,7 @@ function* triangles({ parts, on }: Scene, faces: Faces, only?: number | null) {
       const [first, ...rest] = points.map(([x, y]): Vector2 => [x / size[0], y / size[1]]).map(uv => point(uv, shape.flat(...uv)));
       for (let k = 1; k < rest.length; k++) yield { id, size, corners: [first, rest[k - 1], rest[k]] as const };
     } else {
-      const nodes = shape.nodes.map((column, c) => column.map((at, r) => at && point([c / steps, r / steps], at)));
+      const steps = shape.nodes.length - 1, nodes = shape.nodes.map((column, c) => column.map((at, r) => at && point([c / steps, r / steps], at)));
       for (let c = 0; c < steps; c++) for (let r = 0; r < steps; r++)
         for (const [a, b, d] of [[nodes[c][r], nodes[c + 1][r], nodes[c + 1][r + 1]], [nodes[c][r], nodes[c + 1][r + 1], nodes[c][r + 1]]])
           if (a && b && d) yield { id, size, corners: [a, b, d] as const };

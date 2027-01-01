@@ -60,6 +60,7 @@ pub(super) struct Job {
     pub share: f32,
     pub waits: bool,
     pub film: Option<(PathBuf, String, PipeWriter)>,
+    writing: Option<super::view::files::Writing>,
     _task: Task<()>,
 }
 
@@ -220,12 +221,21 @@ impl Job {
             share: 0.,
             waits: false,
             film: None,
+            writing: None,
             _task: task,
         }
     }
 }
 
 impl Editor {
+    pub(super) fn begin_export(&mut self, mut job: Job, cx: &mut Context<Self>) {
+        job.writing = self
+            .file_bar
+            .update(cx, |bar, _| bar.export_started(&job.file));
+        crate::touch::forget(crate::touch::STEP);
+        self.exports.push(job);
+    }
+
     pub(super) fn saving_film(&self) -> Option<&Job> {
         self.exports.iter().find(|job| job.film.is_some())
     }
@@ -416,7 +426,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> io::Result<()> {
         let job = Job::start(filmed, export, file, cx)?;
-        self.exports.push(job);
+        self.begin_export(job, cx);
         self.show_film(cx);
         if self.film_length() != seconds || self.exposure() != exposure {
             self.record_step("film settings");
@@ -454,7 +464,7 @@ impl Editor {
                     node: node.clone(),
                     file: done.file,
                 };
-                self.stop_export(true, cx);
+                self.end_export(true, Ok(film.file.clone()), cx);
                 self.made(film, moved, cx);
                 if !done.warnings.is_empty() {
                     let cards = done.warnings.into_iter().filter_map(|told| told.card);
@@ -468,7 +478,7 @@ impl Editor {
                     text: format!("Could not save {name}. {}", trace::message(&text)),
                     cards: card.filter(|_| here).into_iter().collect(),
                 };
-                self.stop_export(true, cx);
+                self.end_export(true, Err(refusal.text.clone()), cx);
                 self.warn(refusal);
             }
         }
@@ -476,6 +486,15 @@ impl Editor {
     }
 
     pub(super) fn stop_export(&mut self, film: bool, cx: &mut Context<Self>) {
+        self.end_export(film, Err("The export was cancelled.".into()), cx);
+    }
+
+    pub(super) fn end_export(
+        &mut self,
+        film: bool,
+        result: Result<PathBuf, String>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(at) = self
             .exports
             .iter()
@@ -487,6 +506,9 @@ impl Editor {
             self.show_film(cx);
         }
         let job = self.exports.swap_remove(at);
+        if let Some(writing) = job.writing {
+            let _ = writing.set(result);
+        }
         self.file_bar.update(cx, |bar, cx| {
             bar.finished(&job.file, cx);
         });

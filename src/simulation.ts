@@ -12,7 +12,7 @@ export interface Progress {
   io_changed?: boolean; running?: number; look?: number;
 }
 interface Surroundings extends Pick<Pictures, "failedIn" | "isPicture">, Pick<Steps, "evaluate" | "stuckAt" | "resolveValues" | "each">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Given, "troubleOf" | "clocks" | "Retold" | "watch"> {
-  away(step: Step): boolean; arrange(steps: readonly Step[], tick: number): readonly Step[]; before(step: Step): readonly string[] | undefined; stale(files?: Sample["files"]): boolean;
+  away(step: Step): boolean; arrange(steps: readonly Step[], tick: number): readonly Step[]; before(step: Step): readonly string[] | undefined; stale(files?: Sample["files"]): boolean; behind(step: Step, files?: Sample["files"]): boolean;
   detached(id: string, maker: string, message: string): boolean; live(): Plan; waiting(): boolean; loading(): boolean; reading(): () => boolean; begin(clock: Clock, scope: string | undefined, ...seen: readonly (Samples | undefined)[]): void; outdated(files?: Sample["files"]): boolean; tidy(sim: object, state: object, waits: boolean): void;
 }
 
@@ -50,7 +50,7 @@ export default (api: Surroundings) => {
   const beside = ({ def }: Step, compiled = false) => def.background && !compiled;
   const keeps = ({ media }: Step) => media.remembers !== false;
 
-  function changed(step: Step, samples: Samples, past: Past, tick: number, old: Sample | undefined, exact: boolean) {
+  function changed(step: Step, samples: Samples, past: Past, tick: number, old: Sample | undefined, exact: boolean, edited: boolean) {
     if (step.inside?.some(child => {
       const prior = samples.get(child.id);
       return child.def.local?.edited || !prior?.raw || child.timeout !== prior.timeout || prior.timed && prior.tick !== tick || prior.late || (exact ? outdated(prior.files) : api.stale(prior.files))
@@ -58,7 +58,7 @@ export default (api: Surroundings) => {
     })) return true;
     const raw = old?.raw, { reads } = step.media, all = old?.refused || !!old?.error || !!old?.timeout;
     if (step.def.local?.edited || !raw || old.late || step.timeout !== old.timeout || old.passing && old.passing.until <= tick) return true;
-    if (old.timed && old.tick !== tick || (exact ? outdated(old.files) : old.tick !== tick && api.stale(old.files))) return true;
+    if (old.timed && old.tick !== tick || (exact ? outdated(old.files) : old.tick !== tick ? api.stale(old.files) : edited && api.behind(step, old.files))) return true;
     for (let i = 0; i < raw.length; i++) {
       const [name, from] = step.wires[i], now = valueOf(from, samples, past);
       if (now === raw[i]) continue;
@@ -178,7 +178,7 @@ export default (api: Surroundings) => {
     state.held = undefined;
     let skipped: Set<string> | undefined = held && state.retry ? new Set(state.retry) : undefined;
     const skip = (id: string) => { (skipped ??= new Set()).add(id); };
-    const still = (step: Step, sample?: Sample) => sample && !admitted?.has(step.id) && !state.retry?.has(step.id) && !changed(step, samples, late, clock.tick, sample, exact) ? seen(step, samples, late, sample) : undefined;
+    const still = (step: Step, sample?: Sample) => sample && !admitted?.has(step.id) && !state.retry?.has(step.id) && !changed(step, samples, late, clock.tick, sample, exact, !!preview && !!edited) ? seen(step, samples, late, sample) : undefined;
     const how: Parameters<typeof evaluate>[5] = { edited, ticking: !preview, plan, exact, scope, play };
     for (const group of groups) {
       let later: Map<Step, () => Sample | undefined> | undefined;
@@ -194,7 +194,7 @@ export default (api: Surroundings) => {
         const { id } = step, committed = samples.get(id);
         const old = preview ? previews?.get(id) ?? committed : committed;
         if (preview && stays(step) && !(step.def.background && !step.def.local?.memory && !step.def.generator && preview === "edit")) {
-          if (!strict && (!step.sink || step.def.background)) {
+          if (!strict) {
             const inputs = resolveValues(step, read(step, samples, late));
             const shown = step.def.background ? old : committed;
             samples.set(id, { ...shown, inputs, value: shown?.value ?? emptyOutputs(step.outputs) });

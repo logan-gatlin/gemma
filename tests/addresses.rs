@@ -1138,6 +1138,26 @@ fn a_channel_waits_for_its_sender_to_yield() {
 }
 
 #[test]
+fn a_paused_reader_follows_each_edit_of_its_sender() {
+    let place = Place::new();
+    let sending = "count = 0; static test = 'fields count:number';
+        execute() { write('channel:X', this.count); }";
+    let graph = |count: u8| {
+        json!({
+            "a":{"kind":"send","values":{"count":count}},
+            "out":{"kind":"reader","values":{"file":"channel:X"}}
+        })
+    };
+    let mut live = place.live(&[READER, ("send", sending)], graph(0));
+    live.0.step().unwrap();
+    for count in [1, 2, 1] {
+        live.update(graph(count));
+        live.0.refresh_at(&["out".into()], Duration::ZERO).unwrap();
+        assert_eq!(live.0.results()["out"]["told"], count);
+    }
+}
+
+#[test]
 fn a_film_appends_one_gap_when_a_channel_goes_quiet() {
     let place = Place::new();
     let send = "static test = ''; execute() {

@@ -278,7 +278,12 @@ impl Draft {
             .pl(px(START - 34.))
             .pr(px(ADD_INSET))
             .gap(px(8.))
-            .child(leave.size(px(26.)))
+            .child(
+                leave
+                    .size(px(26.))
+                    .relative()
+                    .child(bar::measured(self.close.clone())),
+            )
             .child(self.title())
             .children(self.starters(cx))
             .child(self.ways(cx).ml_auto());

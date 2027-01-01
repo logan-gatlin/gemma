@@ -1685,6 +1685,7 @@ pub struct Window {
     pub(crate) focus_lost_listeners: SingleSubscriberSet<AnyObserver>,
     focus_lost_path: SmallVec<[FocusId; 8]>,
     default_prevented: bool,
+    before_input: Option<Keeper>,
     keeper: Option<Keeper>,
     pub(crate) accepts_kept: bool,
     dispatching_kept: bool,
@@ -2930,6 +2931,7 @@ impl Window {
             focus_lost_listeners: SingleSubscriberSet::new(),
             focus_lost_path: SmallVec::new(),
             default_prevented: true,
+            before_input: None,
             keeper: None,
             accepts_kept: false,
             dispatching_kept: false,
@@ -3121,6 +3123,10 @@ impl Window {
     /// [`WindowVisibility`]).
     pub fn visibility(&self) -> WindowVisibility {
         self.visibility
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.invalidator.is_dirty()
     }
 
     /// Whether frames drawn for this window will be shown.
@@ -4410,6 +4416,10 @@ impl Window {
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
+        let observer = crate::frame_observer::observer(self.handle.window_id().as_u64());
+        if let Some(notify) = observer {
+            notify(crate::frame_observer::Phase::Drawing);
+        }
         // Drain every draw in profiler builds so a previous frame's
         // first-invalidation timestamp can't be attributed to this one.
         #[cfg(feature = "profiler")]
@@ -4588,6 +4598,10 @@ impl Window {
 
         // Exit the scope to obtain the arena-clear token this draw owes; the
         // scope's teardown itself happens in `ElementArenaScope::drop`.
+        if let Some(notify) = observer {
+            let moving = !self.next_frame_callbacks.borrow().is_empty();
+            notify(crate::frame_observer::Phase::Built(moving));
+        }
         arena_scope.exit(&cx.element_arena)
     }
 
@@ -4617,7 +4631,15 @@ impl Window {
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = Instant::now();
+        let observer = crate::frame_observer::observer(self.handle.window_id().as_u64());
+        if let Some(notify) = observer {
+            crate::frame_observer::presenting();
+            notify(crate::frame_observer::Phase::Presenting);
+        }
         self.platform_window.draw(&self.rendered_frame.scene);
+        if let Some(notify) = observer {
+            notify(crate::frame_observer::outcome());
+        }
         #[cfg(feature = "profiler")]
         self.window_profiler.record_present(
             present_start,
@@ -7362,11 +7384,21 @@ impl Window {
     }
 
     #[allow(missing_docs)]
+    pub fn before_input(&mut self, observe: impl Fn(&PlatformInput, &mut Window, &mut App) -> bool + 'static) {
+        self.before_input = Some(Rc::new(observe));
+    }
+
+    #[allow(missing_docs)]
     pub fn dispatch_real_event(
         &mut self,
         event: PlatformInput,
         cx: &mut App,
     ) -> DispatchEventResult {
+        if let Some(observe) = self.before_input.clone()
+            && !observe(&event, self, cx)
+        {
+            return DispatchEventResult { propagate: false, default_prevented: true };
+        }
         let Some(keeper) = self.keeper.clone() else {
             return self.dispatch_event(event, cx);
         };
@@ -7412,6 +7444,7 @@ impl Window {
         let result = self.dispatch_event(
             PlatformInput::KeyDown(KeyDownEvent {
                 keystroke: keystroke.clone(),
+                code: None,
                 is_held: false,
                 prefer_character_input: false,
             }),
@@ -7450,6 +7483,7 @@ impl Window {
     /// Dispatch a mouse, keyboard, or touch event on the window.
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
+        let observer = crate::frame_observer::input(self.handle.window_id().as_u64(), &event);
         #[cfg(feature = "profiler")]
         self.window_profiler.begin_input(event.kind_name());
         let update_count_before = self.invalidator.update_count();
@@ -7627,6 +7661,9 @@ impl Window {
         }
         #[cfg(feature = "profiler")]
         self.window_profiler.end_input(caused_invalidation);
+        if let Some(notify) = observer {
+            notify(crate::frame_observer::Phase::Handled(caused_invalidation || self.invalidator.is_dirty()));
+        }
 
         DispatchEventResult {
             propagate: cx.propagate_event,
@@ -8335,6 +8372,7 @@ impl Window {
         'replay: for replay in replays {
             let event = KeyDownEvent {
                 keystroke: replay.keystroke.clone(),
+                code: None,
                 is_held: false,
                 prefer_character_input: true,
             };
@@ -11408,6 +11446,7 @@ mod tests {
             window.dispatch_event(
                 PlatformInput::KeyDown(KeyDownEvent {
                     keystroke: Keystroke::parse("down").expect("valid keystroke"),
+                    code: None,
                     is_held: false,
                     prefer_character_input: false,
                 }),

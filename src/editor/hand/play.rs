@@ -1,17 +1,25 @@
+mod arrange;
+mod canvas;
+mod files;
+mod projects;
+
 use super::{
     super::{
-        BAR, Editor, Pos, Socket,
+        BAR, Drag, Editor, Pos, Socket, WireSource,
         controls::Target,
         history::Way,
         placement, pos,
+        projects::Target as Folder,
         tabs::Tabs,
-        view::{Asks, Petal},
+        view::{Asks, Petal, Sought},
     },
     Seat,
-    grasp::{Aim, Grasp, Handle, Hold, same},
+    grasp::{Aim, Grasp, Handle, Hold, pushed, same},
     names::Side,
+    project::Choice,
     proof::Sign,
     scene::Facts,
+    slots::Slot,
     step::{Beside, Deed, Menu, Of, Spot, Whom, told},
     wrist::{Beat, How, Stroke, Wrist},
 };
@@ -23,7 +31,7 @@ use gpui::{
 };
 use serde_json::Value;
 use std::{
-    sync::mpsc::TryRecvError,
+    sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
 };
 
@@ -45,11 +53,37 @@ const STRIDE: Duration = Duration::from_millis(50);
 const RESTS: Duration = Duration::from_millis(140);
 const SOON: Duration = Duration::from_secs(5);
 const LONG: Duration = Duration::from_secs(20);
-const SLOW: &str = "Gemma was too busy.";
+pub(super) const GLIDES: Duration = Duration::from_millis(400);
+const MOVING: Duration = Duration::from_millis(1500);
 
 pub enum Stop {
     Halt,
+    Resized,
     Fails(String),
+    Late(&'static str),
+    Slipped,
+}
+
+const SLIPPED: &str = "It moved away or was replaced before I could press it. Nothing was pressed.";
+
+#[derive(Clone)]
+pub(in crate::editor) enum MenuOf {
+    Of(Of),
+    Project(Folder),
+}
+
+#[derive(Clone)]
+enum Mark {
+    Card(String),
+    Slotted(String),
+    Part(String, Grasp),
+    Socket(Socket),
+    Cable(Connection),
+    Tile(String),
+    Petal(MenuOf, String),
+    Project(Folder),
+    Folder(usize),
+    Tab(usize, Option<Choice>),
 }
 
 type Does<T> = Result<T, Stop>;
@@ -73,6 +107,9 @@ pub struct Player {
     clicks: usize,
     shift: bool,
     light: bool,
+    aiming: Option<gpui::Size<Pixels>>,
+    mark: Option<Mark>,
+    menu: Option<MenuOf>,
 }
 
 pub fn reading(text: &str) -> u64 {
@@ -90,6 +127,9 @@ impl Player {
             clicks: 1,
             shift: false,
             light: false,
+            aiming: None,
+            mark: None,
+            menu: None,
         }
     }
 
@@ -100,17 +140,29 @@ impl Player {
                 Some(_) => self.proven().await,
                 None => self.turn_to(&step.deed).await,
             };
-            let step = self.step.take();
+            let _ = self.desk(|editor, window, cx| editor.stop_typing_path(window, cx));
+            let id = self.step.take();
             let failed = match done {
                 Ok(()) => continue,
-                Err(Stop::Fails(why)) => step.zip(Some(why)),
-                Err(Stop::Halt) => None,
+                Err(Stop::Fails(why)) => id.zip(Some((why, false))),
+                Err(Stop::Slipped) => id.zip(Some((SLIPPED.into(), false))),
+                Err(Stop::Late(why)) => id.zip(Some((why.into(), true))),
+                Err(Stop::Halt | Stop::Resized) => None,
             };
+            let reverting = matches!(self.desk(|editor, _, _| editor.worker.setting()), Ok(true));
             if self.free().and_then(|()| self.let_go()).is_err() {
                 return;
             }
-            if let Some((step, why)) = failed {
-                let _ = self.tell(|tabs| tabs.hand.queue.fail(&step, &why));
+            if reverting
+                && let Deed::Set { what, .. } = &step.deed
+                && let Some(card) = &what.card.id
+            {
+                let _ = self
+                    .engine(|editor, _| editor.worker.confirmed(card).then_some(()))
+                    .await;
+            }
+            if let Some((step, (why, late))) = failed {
+                let _ = self.tell(|tabs| tabs.hand.queue.fall(&step, &why, late));
             }
         }
         let rest = |tabs: &mut Tabs, window: &mut Window, cx: &mut Context<Tabs>| {
@@ -160,20 +212,45 @@ impl Player {
         let late = Instant::now() + LONG;
         while let Some(step) = self.step.clone() {
             self.frame().await?;
-            let (proof, stays) = self.with(|tabs, cx| {
+            let (proof, stays, waiting) = self.with(|tabs, cx| {
                 let proof = tabs.prove(&step, cx);
-                (proof, tabs.hand.queue.seat(&step).is_some())
+                let queued = tabs.hand.queue.step_mut(&step);
+                let stays = queued.is_some();
+                (
+                    proof,
+                    stays,
+                    queued.is_some_and(|step| {
+                        let worker = &tabs.front.read(cx).worker;
+                        step.writing().is_some() || worker.carries_out() || matches!(&step.deed, Deed::Set { what, .. }
+                            if !worker.stopped() && what.card.id.as_deref().is_some_and(|id| !worker.confirmed(id)))
+                    }),
+                )
             })?;
             if !stays {
                 self.step = None;
             }
             match proof {
                 Some(proof) => return proof.map_err(Stop::Fails),
-                None if Instant::now() > late => return fails(SLOW),
+                None if !waiting && Instant::now() > late => {
+                    return Err(Stop::Late("It took too long."));
+                }
                 None => {}
             }
         }
         Ok(())
+    }
+
+    async fn answer<T>(&mut self, answer: &Receiver<T>) -> Does<T> {
+        loop {
+            self.frame().await?;
+            match answer.try_recv() {
+                Ok(reply) => return Ok(reply),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    return fails("The engine stopped before it could answer.");
+                }
+            }
+        }
     }
 
     async fn check_values(&mut self) -> Does<()> {
@@ -186,11 +263,19 @@ impl Player {
             }
             let editor = tabs.front.read(cx);
             let mut checks = vec![];
+            let deeds: Vec<_> = batch.steps.iter().map(|step| &step.deed).collect();
             for (at, queued) in batch.steps.iter().enumerate() {
                 let Deed::Set { what, to } = &queued.deed else {
                     continue;
                 };
                 let Some(end) = what.end() else { continue };
+                if what.key() == super::step::CODE
+                    || tabs
+                        .sight(batch.owner, &deeds[..at], cx)
+                        .rewriting(&what.card)
+                {
+                    continue;
+                }
                 let goal = editor.goal(&end.node, &end.port, to);
                 checks.push((at + 1, end, goal));
             }
@@ -212,7 +297,7 @@ impl Player {
             }))
         })?;
         let Some(answer) = answer else { return Ok(()) };
-        if let Err(why) = self.until(LONG, |_, _, _| answer.try_recv().ok()).await? {
+        if let Err(why) = self.answer(&answer).await? {
             self.tell(|tabs| tabs.hand.queue.reject(&step, &why))?;
             return Err(Stop::Halt);
         }
@@ -223,6 +308,7 @@ impl Player {
         self.check_values().await?;
         self.beat(Beat::Next).await?;
         self.tidy().await?;
+        let _step = crate::touch::during(crate::touch::STEP);
         self.play(deed).await
     }
 
@@ -230,16 +316,34 @@ impl Player {
         self.desk(|editor, window, cx| editor.hands_free(false, window, cx))
     }
 
+    async fn dismiss(&mut self) -> Does<()> {
+        self.hush()?;
+        let sign = self.desk(|editor, _, cx| editor.close_sign(cx))?;
+        let Some((at, button)) = sign else {
+            return self.stroke("escape");
+        };
+        self.sweep(at).await?;
+        if at.y <= px(BAR) || self.desk(|editor, _, cx| editor.close_sign(cx))? != sign {
+            return self.stroke("escape");
+        }
+        self.down(button).await?;
+        self.release()
+    }
+
     async fn tidy(&mut self) -> Does<()> {
         const TRIES: usize = 3;
         for _ in 0..TRIES {
-            let open = self.desk(|editor, _, cx| editor.open_things(cx).is_some())?;
-            if !open {
+            let open = self.desk(|editor, _, cx| editor.open_things(cx))?;
+            if open.is_none() {
                 return Ok(());
             }
-            self.hush()?;
-            self.stroke("escape")?;
-            self.pause(300).await?;
+            self.dismiss().await?;
+            let shut = Instant::now() + SOON;
+            while Instant::now() < shut
+                && self.desk(|editor, _, cx| editor.open_things(cx) == open)?
+            {
+                self.frame().await?;
+            }
         }
         self.free()?;
         match self.desk(|editor, _, cx| editor.open_things(cx))? {
@@ -250,17 +354,35 @@ impl Player {
 
     async fn play(&mut self, deed: &Deed) -> Does<()> {
         match deed {
+            Deed::Project(project) => self.project(project).await,
+            Deed::View(of) => {
+                self.fit(of).await?;
+                let view = self.desk(|editor, window, _| editor.canvas_size(window))?;
+                let told = self.with(|tabs, cx| {
+                    let names = tabs.hand.names(tabs.front.entity_id());
+                    tabs.front.read(cx).view_result(of, names, view)
+                })?;
+                self.land(told)
+            }
             Deed::Place {
-                kind, base, beside, ..
+                kind,
+                base,
+                beside,
+                into,
+                ..
             } => {
                 let beside = beside.as_ref();
                 let beside = beside.and_then(|(side, card)| Some((*side, card.id.as_deref()?)));
-                self.place(kind, base, beside).await
+                self.place(kind, base, beside, into.as_ref()).await
+            }
+            Deed::Move { card, into, beside } => {
+                self.move_card(card, into.as_ref(), beside.as_ref()).await
             }
             Deed::Drop { card, into } => self.drop_card(card, into.as_ref()).await,
             Deed::Connect { from, to } => self.connect(from, to).await,
             Deed::Set { what, to } => self.set(what, to).await,
             Deed::Press { card, button } => self.push(card, button).await,
+            Deed::Drag { what, along } => self.drag(what, along).await,
             Deed::Point { at, say } => {
                 self.point(at, say.as_deref()).await?;
                 let hold = say.as_deref().map_or(400, reading);
@@ -279,6 +401,7 @@ impl Player {
                 let queued = step.is_none_or(|id| {
                     let first = tabs.hand.queue.next(tabs.owner(guest));
                     first.is_some_and(|step| step.id == id)
+                        || tabs.hand.changing_project() == Some(id)
                 });
                 tabs.hand.turn == turn && queued
             }
@@ -303,7 +426,16 @@ impl Player {
         asked.map_err(|_| Stop::Halt)?;
         let late = self.cx.background_executor().timer(LATE);
         select(told, Box::pin(late)).await;
-        self.stands()
+        self.stands()?;
+        if let Some(size) = self.aiming
+            && self
+                .cx
+                .update(|window, _| window.viewport_size() != size)
+                .map_err(|_| Stop::Halt)?
+        {
+            return Err(Stop::Resized);
+        }
+        Ok(())
     }
 
     async fn pause(&mut self, milliseconds: u64) -> Does<()> {
@@ -331,6 +463,7 @@ impl Player {
     async fn until<T>(
         &mut self,
         limit: Duration,
+        why: &'static str,
         mut seek: impl FnMut(&mut Editor, &mut Window, &mut Context<Editor>) -> Option<T>,
     ) -> Does<T> {
         let end = Instant::now() + limit;
@@ -340,7 +473,24 @@ impl Player {
                 return Ok(found);
             }
             if Instant::now() > end {
-                return fails(SLOW);
+                return Err(Stop::Late(why));
+            }
+        }
+    }
+
+    async fn engine<T>(
+        &mut self,
+        mut seek: impl FnMut(&mut Editor, &mut Context<Editor>) -> Option<T>,
+    ) -> Does<T> {
+        loop {
+            self.frame().await?;
+            let (answer, stopped) =
+                self.desk(|editor, _, cx| (seek(editor, cx), editor.worker.stopped()))?;
+            if let Some(answer) = answer {
+                return Ok(answer);
+            }
+            if stopped {
+                return fails("The engine stopped before finishing the edit.");
             }
         }
     }
@@ -350,13 +500,17 @@ impl Player {
         mut seek: impl FnMut(&mut Editor, &mut Context<Editor>) -> Option<Pos>,
     ) -> Does<Pos> {
         let mut last: Option<(Pos, Instant)> = None;
-        self.until(SOON, |editor, _, cx| {
+        let mut seen: Option<Instant> = None;
+        self.until(SOON, "It isn't in sight.", |editor, _, cx| {
             let now = seek(editor, cx);
             let same = last.zip(now);
             let same = same.filter(|((last, _), now)| (*last - *now).magnitude() < 0.5);
             let since = same.map_or_else(Instant::now, |((_, since), _)| since);
             last = now.map(|now| (now, since));
-            now.filter(|_| since.elapsed() > RESTS)
+            seen = now.and(seen.or_else(|| Some(Instant::now())));
+            now.filter(|_| {
+                since.elapsed() > RESTS || seen.is_some_and(|seen| seen.elapsed() > MOVING)
+            })
         })
         .await
     }
@@ -385,7 +539,7 @@ impl Player {
         }
         self.stands()?;
         let sent = self.cx.update(|window, cx| {
-            window.dispatch_event(event, cx);
+            crate::touch::by_guest(|| window.dispatch_event(event, cx));
         });
         sent.map_err(|_| Stop::Halt)
     }
@@ -428,6 +582,7 @@ impl Player {
         mut goal: impl FnMut(&mut Editor, &mut Context<Editor>) -> Option<Pos>,
     ) -> Does<()> {
         self.hush()?;
+        self.mark = None;
         let from = self.at()?;
         let mut reach = None;
         let mut time = Duration::ZERO;
@@ -447,6 +602,9 @@ impl Player {
             } else {
                 reach.at(time) + (to - *first) * reach.share(time)
             };
+            if how == How::Pull {
+                self.check_pull(at)?;
+            }
             self.move_to(at)?;
             if reach.done(time) {
                 return Ok(());
@@ -483,17 +641,78 @@ impl Player {
     }
 
     async fn down(&mut self, button: MouseButton) -> Does<()> {
+        self.begin_press(button)?;
+        self.beat(Beat::Press).await
+    }
+
+    fn begin_press(&mut self, button: MouseButton) -> Does<()> {
         let position = self.at()?;
+        let within = self.desk(|_, window, _| {
+            Bounds::new(Pos::default(), window.viewport_size()).contains(&position)
+        })?;
+        if !within {
+            return fails("That is outside the window.");
+        }
+        let mark = self.mark.clone();
+        if let Some(mark) = &mark {
+            self.seek(mark, position, button)?;
+        }
         self.seat(|seat| seat.pointer.holds = Some(button))?;
         let (modifiers, click_count) = (self.modifiers(), self.clicks);
-        self.event(PlatformInput::MouseDown(MouseDownEvent {
+        let pressed = self.event(PlatformInput::MouseDown(MouseDownEvent {
             button,
             position,
             modifiers,
             click_count,
             first_mouse: false,
-        }))?;
-        self.beat(Beat::Press).await
+        }));
+        let met = match mark {
+            Some(Mark::Project(_) | Mark::Folder(_)) => self.seek_project(None),
+            Some(Mark::Tab(..)) => self.with(|tabs, _| tabs.hand.sought = None).map(|()| true),
+            _ => Ok(true),
+        };
+        pressed?;
+        match met? {
+            true => Ok(()),
+            false => {
+                self.release()?;
+                Err(Stop::Slipped)
+            }
+        }
+    }
+
+    fn seek_project(&mut self, sought: Option<Sought>) -> Does<bool> {
+        self.with(|tabs, cx| {
+            let gallery = tabs.gallery(cx)?;
+            Some(gallery.update(cx, |gallery, _| gallery.seek(sought)))
+        })?
+        .ok_or(Stop::Slipped)
+    }
+
+    fn seek(&mut self, mark: &Mark, at: Pos, button: MouseButton) -> Does<()> {
+        let there = match mark {
+            Mark::Project(target) => self.seek_project(Some(Sought::Project(target.clone())))?,
+            Mark::Folder(which) => self.seek_project(Some(Sought::Folder(*which)))?,
+            Mark::Tab(id, target) => self
+                .tabs
+                .update_in(&mut self.cx, |tabs, window, cx| {
+                    if let Some(target) = target {
+                        target.check(tabs, cx)?;
+                    }
+                    tabs.hand.sought = Some(*id);
+                    Ok(tabs.tab_at(at, window, cx) == Some((*id, false)))
+                })
+                .map_err(|_| Stop::Halt)?
+                .map_err(Stop::Fails)?,
+            _ => self.desk(|editor, window, cx| editor.meets(mark, at, button, window, cx))?,
+        };
+        match there {
+            true => Ok(()),
+            false => {
+                self.with(|tabs, _| tabs.hand.sought = None)?;
+                Err(Stop::Slipped)
+            }
+        }
     }
 
     fn release(&mut self) -> Does<()> {
@@ -551,8 +770,14 @@ impl Player {
     fn key(&mut self, stroke: Keystroke) -> Does<()> {
         self.stands()?;
         let typed = self.cx.update(|window, cx| {
-            window.dispatch_keystroke(stroke.clone(), cx);
-            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: stroke }), cx);
+            crate::touch::by_guest(|| window.dispatch_keystroke(stroke.clone(), cx));
+            window.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: stroke,
+                    code: None,
+                }),
+                cx,
+            );
         });
         typed.map_err(|_| Stop::Halt)
     }
@@ -590,84 +815,112 @@ impl Player {
         Ok(())
     }
 
-    async fn show(&mut self, room: impl FnOnce(&Editor) -> Option<Bounds<Pixels>>) -> Does<()> {
-        let there = |editor: &Editor| editor.camera == editor.destination();
-        let moves = self.desk(|editor, window, cx| {
-            if let Some(room) = room(editor) {
-                editor.reveal(room, window.viewport_size());
-                editor.redraw(cx);
-            }
-            !there(editor) || !editor.glides.rest()
+    async fn place(
+        &mut self,
+        kind: &str,
+        base: &str,
+        beside: Option<(Beside, &str)>,
+        into: Option<&Slot>,
+    ) -> Does<()> {
+        let planned = if beside.is_none() && into.is_none() {
+            self.planned().await?
+        } else {
+            None
+        };
+        let (goal, room) = self.desk(|editor, window, _| {
+            let goal = planned
+                .unwrap_or_else(|| editor.seat_beside(kind, beside, editor.canvas_size(window)));
+            let (_, footprint) = editor.shape_of(kind, None);
+            let host = into.and_then(|slot| editor.card_extent(slot.host.id.as_deref()?));
+            (goal, host.unwrap_or(footprint + goal))
         })?;
-        self.until(SOON, |editor, _, _| {
-            (there(editor) && editor.glides.rest()).then_some(())
+        self.on_canvas(room, async |hand| {
+            let middle = hand.desk(|editor, _, _| editor.camera.project(room.center()))?;
+            hand.unfold_paper(middle).await?;
+            hand.follow(&["New node".into()]).await?;
+            hand.click().await?;
+            hand.seek_tile(kind, base).await?;
+            hand.press(MouseButton::Left).await
         })
         .await?;
-        match moves {
-            true => self.beat(Beat::Seen).await,
-            false => Ok(()),
-        }
-    }
-
-    async fn place(&mut self, kind: &str, base: &str, beside: Option<(Beside, &str)>) -> Does<()> {
-        let (goal, room) = self.desk(|editor, window, _| {
-            let goal = editor.seat_beside(kind, beside, window.viewport_size());
-            let (_, footprint) = editor.shape_of(kind, None);
-            (goal, footprint + goal)
-        })?;
-        self.show(|_| Some(room)).await?;
-        let middle = self.desk(|editor, _, _| editor.camera.project(room.center()))?;
-        self.unfold_paper(middle).await?;
-        self.follow(&["New node".into()]).await?;
-        self.click().await?;
-        self.seek_tile(kind, base).await?;
-        self.press(MouseButton::Left).await?;
-        self.glide(PAPER, How::Drag, |editor, _| {
+        self.drag_to(room, |editor| {
+            if let Some(slot) = into {
+                return slot.seat(editor);
+            }
             let (header, _) = editor.shape_of(kind, None);
             Some(editor.camera.project(goal + header.center()))
         })
         .await?;
-        self.beat(Beat::Aim).await?;
-        let before = self.desk(|editor, _, _| editor.cards_there())?;
+        self.check_drop(into, None)?;
+        let before = self.desk(|editor, _, _| {
+            if !matches!(&editor.drag, Some(Drag::Create {kind: own, ..}) if own == kind) {
+                return fails(format!("I couldn't take hold of {base}."));
+            }
+            Ok(editor.cards_there())
+        })??;
         self.pass(Sign::Placed(before))?;
         self.release()?;
         self.proven().await
     }
 
     async fn seek_tile(&mut self, kind: &str, base: &str) -> Does<()> {
-        self.until(SOON, |editor, _, _| editor.library_open().then_some(()))
-            .await?;
+        self.until(SOON, "The list of nodes didn't open.", |editor, _, _| {
+            editor.library_open().then_some(())
+        })
+        .await?;
         self.beat(Beat::Seen).await?;
         self.write(base).await?;
-        self.still(|editor, cx| editor.tile_seat(kind, cx)).await?;
+        let roll = self
+            .until(SOON, "The node didn't show in the list.", |editor, _, _| {
+                editor.scroll_to_tile(kind)
+            })
+            .await?;
+        self.roll(roll).await?;
+        self.still(|editor, _| editor.tile_seat(kind)).await?;
         self.beat(Beat::Seen).await?;
-        self.glide(TILE, How::Press, |editor, cx| editor.tile_seat(kind, cx))
-            .await
+        self.glide(TILE, How::Press, |editor, _| editor.tile_seat(kind))
+            .await?;
+        self.mark = Some(Mark::Tile(kind.to_owned()));
+        Ok(())
     }
 
-    async fn reach_paper(&mut self, near: Pos) -> Does<()> {
-        let switch = self.with(|tabs, _| tabs.hand.switch.get().dilate(px(24.)))?;
+    async fn click_paper(&mut self, near: Pos, button: MouseButton) -> Does<()> {
+        let switch = self.with(|tabs, _| tabs.hand.marks.get().dilate(px(24.)))?;
         let paper = self.desk(|editor, window, cx| {
-            editor.free_paper(near, |at| !switch.contains(at), window, cx)
+            let view = placement::window(editor.canvas_size(window));
+            free_paper(near, 0.2 * PAPER, |at| {
+                view.contains(at) && !switch.contains(at) && editor.bare_at(*at, window, cx)
+            })
         })?;
         let Some(paper) = paper else {
             return fails("There is no free paper in sight.");
         };
-        self.glide(PAPER, How::Press, |_, _| Some(paper)).await
+        self.glide(PAPER, How::Press, |_, _| Some(paper)).await?;
+        self.beat(Beat::Aim).await?;
+        let at = self.at()?;
+        if !self.desk(|editor, window, cx| editor.bare_at(at, window, cx))? {
+            return fails("The canvas is covered there.");
+        }
+        self.down(button).await?;
+        self.release()
     }
 
     async fn unfold_paper(&mut self, near: Pos) -> Does<()> {
-        self.reach_paper(near).await?;
-        self.press(MouseButton::Right).await?;
-        self.release()?;
-        self.unfolded().await
+        self.click_paper(near, MouseButton::Right).await?;
+        self.unfolded(MenuOf::Of(Of::Paper)).await
     }
 
-    async fn unfolded(&mut self) -> Does<()> {
-        self.until(SOON, |editor, _, _| {
+    async fn unfolded(&mut self, meant: MenuOf) -> Does<()> {
+        self.until(SOON, "The menu didn't open.", |editor, _, _| {
             (editor.flower_depth() == Some(0)).then_some(())
         })
-        .await
+        .await?;
+        if !self.desk(|editor, _, _| editor.menu_is(&meant))? {
+            self.dismiss().await?;
+            return Err(Stop::Slipped);
+        }
+        self.menu = Some(meant);
+        Ok(())
     }
 
     async fn unfold(&mut self, of: &Of) -> Does<()> {
@@ -704,6 +957,13 @@ impl Player {
                     return fails(format!("The sign of {} is not in sight.", of.name()));
                 };
                 self.glide(SIGN, How::Press, |_, _| Some(sign)).await?;
+                if project {
+                    let id = self.with(|tabs, _| {
+                        let tab = tabs.open.iter().find(|tab| tabs.shows(tab));
+                        tab.map(|tab| tab.id)
+                    })?;
+                    self.mark = id.map(|id| Mark::Tab(id, None));
+                }
             }
         }
         self.press(MouseButton::Right).await?;
@@ -711,15 +971,17 @@ impl Player {
             self.pause(STAY).await?;
         }
         self.release()?;
-        self.unfolded().await
+        self.unfolded(MenuOf::Of(of.clone())).await
     }
 
     async fn reach_card(&mut self, id: &str) -> Does<()> {
-        let grip = self.desk(|editor, window, _| editor.card_grip(id, window))?;
+        let grip = self.desk(|editor, window, cx| editor.card_grip(id, window, cx))?;
         let Some(grip) = grip else {
             return fails("Other cards cover it.");
         };
-        self.glide(HEADER, How::Press, |_, _| Some(grip)).await
+        self.glide(HEADER, How::Press, |_, _| Some(grip)).await?;
+        self.mark = Some(Mark::Card(id.to_owned()));
+        Ok(())
     }
 
     async fn reach_cards(&mut self, ids: &[String]) -> Does<()> {
@@ -730,8 +992,7 @@ impl Player {
         let first = ids.first().expect("a card");
         if !same && chosen.contains(first) {
             let near = self.at()?;
-            self.reach_paper(near).await?;
-            self.click().await?;
+            self.click_paper(near, MouseButton::Left).await?;
         }
         if !same && ids.len() > 1 {
             for (count, id) in ids.iter().enumerate() {
@@ -762,10 +1023,12 @@ impl Player {
             endpoint: end,
             input,
         };
-        let free = self.desk(|editor, _, _| {
+        let free = self.desk(|editor, window, cx| {
             let under = editor.target_at(at, Some(MouseButton::Right));
-            under.is_some_and(|(_, socket)| socket.is_some_and(|socket| socket == own))
+            editor.canvas_at(at, window, cx)
+                && under.is_some_and(|(_, socket)| socket.is_some_and(|socket| socket == own))
         })?;
+        self.mark = Some(Mark::Socket(own));
         match free {
             true => Ok(()),
             false => fails(format!("Something covers {}.", spot.name())),
@@ -779,19 +1042,21 @@ impl Player {
         let cards = [&start, &end].map(|end| end.node.clone());
         self.show(|editor| editor.extent(cards.iter().map(String::as_str)))
             .await?;
-        let spot = self.desk(|editor, window, _| {
+        let spot = self.desk(|editor, window, cx| {
             let mut wires = editor.worker.snapshot.graph.connections.iter();
             let wire = wires.find(|wire| wire.from == start && wire.to == end)?;
-            Some(editor.cable_grip(wire, window))
+            Some((wire.clone(), editor.cable_grip(wire, window, cx)))
         })?;
-        let Some(spot) = spot else {
+        let Some((wire, spot)) = spot else {
             return fails("The cable is not there.");
         };
         let Some(spot) = spot else {
             return fails("Something covers the cable.");
         };
         let size = CABLE * self.desk(|editor, _, _| editor.camera.scale())?;
-        self.glide(size, How::Press, |_, _| Some(spot)).await
+        self.glide(size, How::Press, |_, _| Some(spot)).await?;
+        self.mark = Some(Mark::Cable(wire));
+        Ok(())
     }
 
     async fn follow(&mut self, path: &[String]) -> Does<()> {
@@ -809,14 +1074,18 @@ impl Player {
                     Some(editor.petal_seat(word, cx)?.0)
                 })
                 .await?;
+                let menu = self.menu.clone();
+                self.mark = menu.map(|menu| Mark::Petal(menu, word.clone()));
                 if !more && depth + 1 == path.len() {
                     return Ok(());
                 }
                 let level = self.desk(|editor, _, _| editor.flower_depth())?;
                 self.click().await?;
-                self.until(SOON, |editor, _, _| {
-                    (editor.flower_depth() > level).then_some(())
-                })
+                self.until(
+                    SOON,
+                    "The next part of the menu didn't open.",
+                    |editor, _, _| (editor.flower_depth() > level).then_some(()),
+                )
                 .await?;
                 if !more {
                     break;
@@ -851,6 +1120,16 @@ impl Player {
         }
         let before = self.facts()?;
         self.unfold(&menu.of).await?;
+        if menu.choose.is_empty()
+            && let Some(say) = &menu.say
+        {
+            self.glide(PETAL, How::Show, |editor, cx| {
+                Some(editor.close_sign(cx)?.0)
+            })
+            .await?;
+            self.say(say).await?;
+            return self.land(format!("Showed the menu of {of}. The menu is still open."));
+        }
         let found = self.desk(|editor, _, cx| {
             let petals = editor.open_petals(cx)?;
             let petal = Petal::find(&petals, &menu.choose).filter(|petal| petal.there)?;
@@ -866,7 +1145,20 @@ impl Player {
                 "Pointed at {word} in the menu of {of}. The menu is still open."
             ));
         }
-        let sign = Sign::Chosen(before, asks == Asks::Words);
+        if let (Asks::File(errand), Some(path)) = (asks, &menu.with) {
+            self.choose_path(errand, path, before).await?;
+            return self.proven().await;
+        }
+        let sign = if path == ["Untangle"] {
+            self.desk(|editor, _, _| {
+                let cards = editor
+                    .canvas_cards()
+                    .filter_map(|id| Some((id.to_owned(), *editor.positions.get(id)?)));
+                Sign::Untangled(cards.collect())
+            })?
+        } else {
+            Sign::Chosen(before, asks == Asks::Words)
+        };
         match (asks, &menu.with) {
             (Asks::Node, Some(with)) => {
                 self.click().await?;
@@ -874,12 +1166,14 @@ impl Player {
                 let (kind, base) = kind.map_err(Stop::Fails)?;
                 self.seek_tile(&kind, &base).await?;
                 self.decide_twice(sign).await?;
-                self.until(SOON, |editor, _, _| editor.picker.is_none().then_some(()))
-                    .await?;
+                self.until(SOON, "The list of nodes didn't close.", |editor, _, _| {
+                    editor.picker.is_none().then_some(())
+                })
+                .await?;
             }
             (Asks::Line(_) | Asks::Words, with) => {
                 self.click().await?;
-                self.name(with.as_deref(), sign).await?;
+                self.name(with.as_deref(), Some(sign)).await?;
             }
             _ => self.decide(sign).await?,
         }
@@ -898,7 +1192,11 @@ impl Player {
     }
 
     async fn line(&mut self, open: bool) -> Does<()> {
-        let answer = self.until(SOON, |editor, _, _| {
+        let why = match open {
+            true => "The line for the name didn't open.",
+            false => "The line for the name didn't close.",
+        };
+        let answer = self.until(SOON, why, |editor, _, _| {
             let refused = editor.remark.as_ref().and_then(|remark| remark.refusal());
             let there = (editor.asks_words() == open).then_some(Ok(()));
             refused.map(|why| Err(why.to_owned())).or(there)
@@ -906,7 +1204,7 @@ impl Player {
         answer.await?.map_err(Stop::Fails)
     }
 
-    async fn name(&mut self, name: Option<&str>, sign: Sign) -> Does<()> {
+    async fn name(&mut self, name: Option<&str>, sign: Option<Sign>) -> Does<()> {
         self.line(true).await?;
         self.beat(Beat::Seen).await?;
         match name {
@@ -915,7 +1213,9 @@ impl Player {
             None => {}
         }
         self.beat(Beat::Glance).await?;
-        self.pass(sign)?;
+        if let Some(sign) = sign {
+            self.pass(sign)?;
+        }
         self.stroke("enter")?;
         self.line(false).await
     }
@@ -925,7 +1225,8 @@ impl Player {
         self.unfold_paper(near).await?;
         let mut there = false;
         while self.step.is_some() {
-            let next = self.desk(|editor, _, _| editor.history.entries(way, 1))?;
+            let next = self.desk(|editor, _, _| editor.history.entries(way, 2))?;
+            let left = self.left()?;
             let Some(entry) = next.first() else {
                 return fails(way.nothing());
             };
@@ -935,10 +1236,138 @@ impl Player {
             }
             let before = self.facts()?;
             self.decide(Sign::Travelled(*entry, before)).await?;
+            if left < 2 || next.len() < 2 {
+                self.dismiss().await?;
+            }
             self.proven().await?;
         }
-        self.beat(Beat::Glance).await?;
-        self.stroke("escape")
+        Ok(())
+    }
+
+    fn left(&mut self) -> Does<usize> {
+        let step = self.step.clone().ok_or(Stop::Halt)?;
+        self.with(|tabs, _| match tabs.hand.queue.step_mut(&step) {
+            Some(step) => match &step.deed {
+                Deed::Travel { times, .. } => times.saturating_sub(step.parts.len()),
+                _ => 0,
+            },
+            None => 0,
+        })
+    }
+
+    async fn drag_to(
+        &mut self,
+        room: Bounds<Pixels>,
+        goal: impl Fn(&Editor) -> Option<Pos>,
+    ) -> Does<()> {
+        self.on_canvas(room, async |hand| {
+            hand.glide(PAPER, How::Drag, |editor, _| goal(editor))
+                .await?;
+            hand.beat(Beat::Aim).await
+        })
+        .await
+    }
+
+    fn check_drop(&mut self, slot: Option<&Slot>, group: Option<(&str, bool)>) -> Does<()> {
+        let at = self.at()?;
+        self.desk(|editor, window, _| {
+            if editor.pointer != at || !placement::window(editor.canvas_size(window)).contains(&at)
+            {
+                return fails("The drop is outside the canvas.");
+            }
+            let next = editor.next_dock();
+            for dock in [editor.dock.as_ref(), next.as_ref()] {
+                match (slot, dock) {
+                    (Some(slot), Some(dock)) if slot.matches(editor, dock) => {
+                        if let Some(why) = &dock.error {
+                            return fails(format!("{}: {why}", slot.name()));
+                        }
+                    }
+                    (Some(slot), _) => return fails(format!("I can't reach {}.", slot.name())),
+                    (None, Some(_)) => return fails("A slot is in the way."),
+                    (None, None) => {}
+                }
+            }
+            if let Some(Drag::Move(carry)) = &editor.drag
+                && slot.is_none()
+            {
+                let there = editor
+                    .group_under(carry)
+                    .map(|(group, into)| (group.id.as_str(), into));
+                if group != there {
+                    return fails("The card would land in the wrong group.");
+                }
+            }
+            Ok(())
+        })?
+    }
+
+    async fn hold_card(&mut self, id: &str) -> Does<()> {
+        if self.desk(|editor, _, _| editor.worker.snapshot.parents.contains_key(id))? {
+            self.still(|editor, _| editor.slot_grip(id)).await?;
+            self.glide(HEADER, How::Show, |editor, _| editor.slot_grip(id))
+                .await?;
+            self.mark = Some(Mark::Slotted(id.to_owned()));
+        } else {
+            self.reach_cards(&[id.into()]).await?;
+        }
+        self.press(MouseButton::Left).await?;
+        if !self.desk(|editor, _, _| matches!(&editor.drag, Some(Drag::Move(carry)) if carry.grip() == id && carry.cards().count() == 1))? {
+            return fails("I couldn't take hold of the card.");
+        }
+        Ok(())
+    }
+
+    async fn move_card(
+        &mut self,
+        card: &Whom,
+        into: Option<&Slot>,
+        beside: Option<&(Beside, Whom)>,
+    ) -> Does<()> {
+        let Some(id) = card.id.as_deref() else {
+            return fails("The card is gone.");
+        };
+        let (room, paper, before) = self
+            .desk(|editor, _, _| {
+                let parent = editor.worker.snapshot.parents.get(id).map(String::as_str);
+                let host = into.and_then(|s| s.host.id.as_deref());
+                let room = editor.extent([id].into_iter().chain(parent).chain(host))?;
+                let paper = if into.is_none() {
+                    let layout = editor.shown(id)?;
+                    let (side, near) = match beside {
+                        Some((side, other)) => (*side, editor.beside_bounds(other.id.as_deref()?)?),
+                        None => (Beside::Right, room),
+                    };
+                    let to = editor.block_beside(layout.footprint(), near, side);
+                    Some((layout.bounds + to, to))
+                } else {
+                    None
+                };
+                let before = editor
+                    .positions
+                    .get(id)
+                    .copied()
+                    .filter(|_| parent.is_none());
+                Some((room, paper, before))
+            })?
+            .ok_or_else(|| Stop::Fails("The card isn't in sight.".into()))?;
+        let room = paper.map_or(room, |(other, _)| room.union(&other));
+        self.on_canvas(room, async |hand| hand.hold_card(id).await)
+            .await?;
+        self.drag_to(room, |editor| {
+            if let Some(slot) = into {
+                return slot.seat(editor);
+            }
+            let Some(Drag::Move(carry)) = &editor.drag else {
+                return None;
+            };
+            Some(editor.camera.project(paper?.1 + carry.offset()))
+        })
+        .await?;
+        self.check_drop(into, None)?;
+        self.pass(Sign::Moved(before))?;
+        self.release()?;
+        self.proven().await
     }
 
     async fn drop_card(&mut self, card: &Whom, into: Option<&Whom>) -> Does<()> {
@@ -950,7 +1379,7 @@ impl Player {
             match into {
                 Some(group) => {
                     let id = group.id.as_ref()?;
-                    Some((id.clone(), Some(id.clone())))
+                    Some((id.clone(), id.clone(), Some(id.clone())))
                 }
                 None => {
                     let group = snapshot.graph.group(editor.open_group()?)?;
@@ -963,63 +1392,124 @@ impl Player {
                             Some((way.magnitude() as usize, end))
                         })
                         .min()?;
-                    Some((near.1, snapshot.routes.home(&group.id).map(str::to_owned)))
+                    Some((
+                        near.1,
+                        group.id.clone(),
+                        snapshot.routes.home(&group.id).map(str::to_owned),
+                    ))
                 }
             }
         })?;
-        let Some((target, home)) = target else {
+        let Some((target, group, home)) = target else {
             return fails("The group is gone.");
         };
-        self.show(|editor| editor.extent([id, &target])).await?;
-        self.reach_cards(&[id.into()]).await?;
-        self.press(MouseButton::Left).await?;
-        if !self.desk(|editor, _, _| editor.carries())? {
-            return fails("The card slipped out of the hand.");
-        }
-        self.glide(PAPER, How::Drag, |editor, _| {
-            Some(editor.card_seen(&target)?.center())
-        })
-        .await?;
-        self.beat(Beat::Aim).await?;
+        let room = self
+            .desk(|editor, _, _| editor.extent([id, &target]))?
+            .ok_or_else(|| Stop::Fails("The group is gone.".into()))?;
+        self.on_canvas(room, async |hand| hand.hold_card(id).await)
+            .await?;
+        self.drag_to(room, |editor| Some(editor.card_seen(&target)?.center()))
+            .await?;
+        self.check_drop(None, Some((&group, into.is_some())))?;
         self.pass(Sign::Dropped(home))?;
         self.release()?;
         self.proven().await
+    }
+
+    async fn aim_socket(&mut self, spot: &Spot, end: &Endpoint, input: bool) -> Does<()> {
+        let size = SOCKET
+            * self.desk(|editor, _, _| editor.camera.scale() * editor.card_scale(&end.node))?;
+        let how = if input { How::Drag } else { How::Press };
+        self.glide(size, how, |editor, _| editor.socket_seen(end, input))
+            .await?;
+        for attempt in 0..2 {
+            self.beat(Beat::Aim).await?;
+            let at = self.at()?;
+            if self.desk(|editor, window, _| {
+                placement::window(editor.canvas_size(window)).contains(&at)
+                    && editor.hits_socket(at, end, input)
+            })? {
+                return Ok(());
+            }
+            if attempt == 0 {
+                let free = self.desk(|editor, window, _| {
+                    let view = placement::window(editor.canvas_size(window));
+                    let center = editor.socket_seen(end, input)?;
+                    let directions = [0., -0.7, 0.7];
+                    directions
+                        .into_iter()
+                        .flat_map(|x| directions.map(|y| center + pos(x, y) * size))
+                        .find(|p| view.contains(p) && editor.hits_socket(*p, end, input))
+                })?;
+                let Some(free) = free else { break };
+                self.glide(size, if input { How::Drag } else { How::Show }, |_, _| {
+                    Some(free)
+                })
+                .await?;
+            }
+        }
+        fails(format!(
+            "I can't reach {}. Something covers its socket.",
+            spot.name()
+        ))
     }
 
     async fn connect(&mut self, from: &Spot, to: &Spot) -> Does<()> {
         let (Some(start), Some(end)) = (from.end(), to.end()) else {
             return fails("The card is not there.");
         };
-        if self.desk(|editor, _, _| editor.joined(from, to))? {
+        let before = self.desk(|editor, _, _| editor.worker.snapshot.graph.connections.clone())?;
+        if before
+            .iter()
+            .any(|wire| wire.from == start && wire.to == end)
+        {
             return self.land(format!(
                 "{} -> {} was there already.",
                 from.name(),
                 to.name()
             ));
         }
-        let cards = [&start, &end].map(|end| end.node.clone());
-        self.show(|editor| editor.extent(cards.iter().map(String::as_str)))
-            .await?;
-        let size = SOCKET * self.desk(|editor, _, _| editor.camera.scale())?;
-        self.glide(size, How::Press, |editor, _| {
-            editor.socket_seen(&start, false)
+        let room = self
+            .desk(|editor, _, _| {
+                let (_, a) = editor.port_on_card(&start, false)?;
+                let (_, b) = editor.port_on_card(&end, true)?;
+                Some(a.union(&b))
+            })?
+            .ok_or_else(|| Stop::Fails("The socket isn't there.".into()))?;
+        self.on_canvas(room, async |hand| {
+            hand.aim_socket(from, &start, false).await?;
+            let at = hand.at()?;
+            hand.down(MouseButton::Left).await?;
+            let exit = hand.desk(|editor, _, _| {
+                if let Some(Drag::Clip(slide)) = &editor.drag
+                    && slide.head
+                    && !slide.clip.input
+                    && slide.clip.child == start.node
+                {
+                    let direction = editor.port_seat(&start, false)?.way;
+                    return Some(at + direction.place(pos(24., 0.)));
+                }
+                None
+            })?;
+            if let Some(exit) = exit {
+                hand.glide(SOCKET, How::Drag, |_, _| Some(exit)).await?;
+            }
+            Ok(())
         })
         .await?;
-        let at = self.at()?;
-        let free = self.desk(|editor, _, _| {
-            let under = editor.target_at(at, Some(MouseButton::Left));
-            under.is_some_and(|(_, socket)| {
-                socket.is_some_and(|socket| !socket.input && socket.endpoint == start)
-            })
-        })?;
-        if !free {
-            return fails(format!("Something covers {}.", from.name()));
+        let held = |editor: &Editor| {
+            matches!(&editor.wire_source, Some(WireSource::Output(own)) if *own == start)
+                && matches!(editor.drag, Some(Drag::Wire { .. }))
+        };
+        if !self.desk(|editor, _, _| held(editor))? {
+            return fails(format!("I couldn't pull a cable from {}.", from.name()));
         }
-        self.press(MouseButton::Left).await?;
-        self.glide(size, How::Drag, |editor, _| editor.socket_seen(&end, true))
+        self.on_canvas(room, async |hand| hand.aim_socket(to, &end, true).await)
             .await?;
-        self.beat(Beat::Aim).await?;
-        self.pass(Sign::Joined)?;
+        if !self.desk(|editor, _, _| held(editor))? {
+            return fails(format!("I lost hold of the cable from {}.", from.name()));
+        }
+        self.pass(Sign::Joined(before))?;
         self.release()?;
         self.proven().await
     }
@@ -1032,11 +1522,36 @@ impl Player {
         else {
             return fails("The card is not there.");
         };
+        if key == super::step::CODE {
+            let old = self
+                .desk(|editor, _, _| editor.setting(what))?
+                .ok_or_else(|| Stop::Fails("There is no editable file for this card.".into()))?;
+            if old == *to {
+                return self.land(format!("{} was the same already.", what.name()));
+            }
+            self.unfold(&Of::Cards(vec![what.card.clone()])).await?;
+            let path = self
+                .desk(|editor, _, cx| {
+                    let petals = editor.open_petals(cx)?;
+                    let edit = Petal::find(&petals, &["Edit code".into()])?;
+                    edit.there.then(|| edit.path.clone())
+                })?
+                .ok_or_else(|| Stop::Fails("There is no Edit code in this card's menu.".into()))?;
+            self.follow(&path).await?;
+            self.open_page().await?;
+            self.write_page(what, &old, to).await?;
+            return self.proven().await;
+        }
         let to = &self
             .desk(|editor, _, _| editor.goal(&card, &key, to))?
             .map_err(Stop::Fails)?;
-        let grasp = self.desk(|editor, _, _| editor.way_to_set(&card, &key, to))?;
-        let grasp = grasp.map_err(Stop::Fails)?;
+        let grasp = self
+            .engine(|editor, _| {
+                let grasp = editor.way_to_set(&card, &key, to);
+                (grasp.is_ok() || editor.worker.confirmed(&card)).then_some(grasp)
+            })
+            .await?
+            .map_err(Stop::Fails)?;
         let to = &match &grasp {
             Some(Grasp::File { folder, .. }) => {
                 let root = self.desk(|editor, _, _| editor.worker.snapshot.project.root.clone())?;
@@ -1044,6 +1559,7 @@ impl Player {
                     .as_str()
                     .and_then(super::super::workspace::local)
                     .ok_or_else(|| Stop::Fails("Choose a local path.".into()))?;
+                let path = super::step::expand(&path).map_err(Stop::Fails)?;
                 let stored =
                     self.cx
                         .background_executor()
@@ -1064,6 +1580,13 @@ impl Player {
         }
         self.show(|editor| editor.extent([card.as_str()])).await?;
         self.desk(|editor, _, cx| editor.mark_card(Some(&card), cx))?;
+        if let Some(page @ Grasp::Page(..)) = &grasp {
+            self.reach_part(&card, page).await?;
+            self.open_page().await?;
+            self.desk(|editor, _, cx| editor.mark_card(None, cx))?;
+            self.write_page(what, &old, to).await?;
+            return self.proven().await;
+        }
         let sign = Sign::Set(old, to.clone());
         if !matches!(grasp, Some(Grasp::File { .. })) {
             self.desk(|editor, _, _| editor.worker.begin_setting(&card))?;
@@ -1073,7 +1596,7 @@ impl Player {
                 self.reach_part(&card, opener).await?;
                 self.click().await?;
                 let field = self
-                    .until(SOON, |editor, _, _| {
+                    .until(SOON, "The setting didn't open.", |editor, _, _| {
                         let popup = editor
                             .worker
                             .previews
@@ -1099,6 +1622,12 @@ impl Player {
                     self.stroke("escape")?;
                 }
             }
+            Some(button @ Grasp::Button { .. }) => {
+                self.reach_part(&card, button).await?;
+                self.click().await?;
+                self.follow(&["System default".into()]).await?;
+                self.click().await?;
+            }
             Some(file @ Grasp::File { folder, .. }) => {
                 self.file(what, file, to, *folder, &sign).await?
             }
@@ -1115,19 +1644,164 @@ impl Player {
         self.proven().await
     }
 
+    async fn open_page(&mut self) -> Does<()> {
+        if !self.desk(|editor, _, _| editor.authoring.start_page())? {
+            return fails("Another page is open.");
+        }
+        self.click().await
+    }
+
+    async fn write_page(&mut self, what: &Spot, old: &Value, to: &Value) -> Does<()> {
+        let card = what.card.id.as_deref().ok_or(Stop::Halt)?;
+        let target = Target::new(card, what.key());
+        let text = to
+            .as_str()
+            .ok_or_else(|| Stop::Fails("The page takes text.".into()))?;
+        self.beat(Beat::Seen).await?;
+        self.pass(Sign::Set(old.clone(), to.clone()))?;
+        let id = self
+            .until(SOON, "The page wasn't ready.", |editor, window, cx| {
+                editor.authoring.write_page(
+                    &target,
+                    old.as_str().unwrap_or_default(),
+                    text,
+                    window,
+                    cx,
+                )
+            })
+            .await?
+            .map_err(Stop::Fails)?;
+        let result = self
+            .engine(|editor, cx| editor.authoring.page_result(id, cx))
+            .await?;
+        result.map_err(Stop::Fails)
+    }
+
+    async fn reach_face(
+        &mut self,
+        id: &str,
+        mut aim: impl AsyncFnMut(&mut Self) -> Does<()>,
+    ) -> Does<()> {
+        let room = self
+            .desk(|editor, _, _| editor.card_extent(id))?
+            .ok_or_else(|| Stop::Fails("The card is not there.".into()))?;
+        self.on_canvas(room, async |hand| {
+            hand.desk(|editor, _, cx| editor.mark_card(Some(id), cx))?;
+            aim(hand).await?;
+            hand.beat(Beat::Aim).await
+        })
+        .await
+    }
+
     async fn push(&mut self, card: &Whom, button: &str) -> Does<()> {
         let Some(id) = card.id.as_deref() else {
             return fails("The card is not there.");
         };
-        self.show(|editor| editor.extent([id])).await?;
         let found = self.desk(|editor, _, _| editor.button(id, &card.name, button))?;
         let (label, grasp) = found.map_err(Stop::Fails)?;
         let old = self.desk(|editor, _, _| editor.settings(id))?;
-        self.desk(|editor, _, cx| editor.mark_card(Some(id), cx))?;
-        self.press_button(id, &grasp, Sign::Pushed(label, old))
+        self.reach_face(id, async |hand| hand.reach_part(id, &grasp).await)
+            .await?;
+        let line = format!("Pressed {}", pushed(&card.name, &label));
+        self.press_button(id, &grasp, Sign::Touched(line, old))
             .await?;
         self.desk(|editor, _, cx| editor.mark_card(None, cx))?;
         self.proven().await
+    }
+
+    async fn drag(&mut self, what: &Spot, along: &[[f32; 2]]) -> Does<()> {
+        let Some(id) = what.card.id.as_deref() else {
+            return fails("The card is not there.");
+        };
+        let place = |face: Bounds<Pixels>, [x, y]: [f32; 2]| {
+            face.origin + gpui::point(face.size.width * x, face.size.height * y)
+        };
+        let start = |editor: &Editor| Some(place(editor.card_picture(id)?, along[0]));
+        self.reach_face(id, async |hand| {
+            hand.still(|editor, _| start(editor)).await?;
+            hand.reach_exact(SOCKET, start).await
+        })
+        .await?;
+        let tried = Instant::now();
+        let found = loop {
+            let at = self.at()?;
+            let found = self.desk(|editor, window, cx| {
+                let face = editor.card_picture(id)?;
+                if !editor.face_at(id, at, MouseButton::Left, window, cx)
+                    || place(face, along[0]) != at
+                {
+                    return None;
+                }
+                editor.drag_at(id, at).filter(|g| g.drags_part(what))?;
+                Some((face, editor.settings(id), window.viewport_size()))
+            })?;
+            if found.is_some() || tried.elapsed() > GLIDES {
+                break found;
+            }
+            self.frame().await?;
+            if let Some(at) = self.desk(|editor, _, _| start(editor))? {
+                self.move_to(at)?;
+            }
+        };
+        let Some((face, old, view)) = found else {
+            return fails(self.desk(|editor, _, _| editor.missed_drag(id, what))?);
+        };
+        let path = along[1..]
+            .iter()
+            .map(|point| place(face, *point))
+            .collect::<Vec<_>>();
+        if path.iter().any(|at| {
+            [at.x, at.y]
+                .iter()
+                .any(|n| f32::from(*n).abs() > i32::MAX as f32)
+        }) {
+            return fails(
+                "A point in `along` is too far away. Give fractions of the card picture.",
+            );
+        }
+        self.begin_press(MouseButton::Left)?;
+        if !self.desk(|editor, _, _| editor.dragging_on(id))? {
+            return fails("The control didn't receive the drag.");
+        }
+        let step = self.step.clone().ok_or(Stop::Halt)?;
+        self.with(|tabs, _| {
+            if let Some(step) = tabs.hand.queue.step_mut(&step) {
+                step.stroke = Some(old.clone());
+            }
+        })?;
+        self.aiming = Some(view);
+        let done = self.trace(id, &path).await;
+        self.aiming = None;
+        let why = match done {
+            Ok(()) => None,
+            Err(Stop::Resized) => Some("The window changed size during the drag.".to_owned()),
+            Err(Stop::Fails(why)) => Some(why),
+            Err(stop) => return Err(stop),
+        };
+        if let Some(why) = why {
+            self.free()?;
+            self.let_go()?;
+            self.pass(Sign::Broken(why, old))?;
+            return self.proven().await;
+        }
+        self.pass(Sign::Touched(format!("Dragged on {}", what.name()), old))?;
+        self.desk(|editor, _, cx| editor.mark_card(None, cx))?;
+        self.proven().await
+    }
+
+    async fn trace(&mut self, id: &str, path: &[Pos]) -> Does<()> {
+        self.beat(Beat::Press).await?;
+        for &to in path {
+            self.glide(SOCKET, How::Drag, |editor, _| {
+                editor.dragging_on(id).then_some(to)
+            })
+            .await?;
+        }
+        self.beat(Beat::Aim).await?;
+        if !self.desk(|editor, _, _| editor.dragging_on(id))? {
+            return fails("The card let go during the drag.");
+        }
+        self.release()
     }
 
     async fn file(
@@ -1145,39 +1819,10 @@ impl Player {
             .and_then(super::super::workspace::local)
             .ok_or_else(|| Stop::Fails("Choose a local path.".into()))?;
         let wanted = self.desk(|editor, _, _| editor.worker.snapshot.project.root.join(path))?;
-        let mut text = wanted.to_string_lossy().into_owned();
-        if folder && !text.ends_with(std::path::is_separator) {
-            text.push(std::path::MAIN_SEPARATOR);
-        }
         self.reach_part(card, grasp).await?;
         self.click().await?;
-        self.until(SOON, |editor, window, cx| {
-            (editor.file_bar.read(cx).filing()
-                && editor.browser.read(cx).ready_for_path(window, cx))
-            .then_some(())
-        })
-        .await?;
-        self.beat(Beat::Seen).await?;
-        self.key(Keystroke {
-            key: "a".into(),
-            modifiers: Modifiers {
-                control: !cfg!(target_os = "macos"),
-                platform: cfg!(target_os = "macos"),
-                ..Default::default()
-            },
-            ..Default::default()
-        })?;
-        self.write(&text).await?;
-        let offered = self
-            .until(SOON, |editor, _, cx| {
-                editor.browser.read(cx).offers_path(&text, &wanted, cx)
-            })
-            .await?;
-        if !offered {
-            return fails(format!("Gemma's file window does not offer “{text}”."));
-        }
-        self.beat(Beat::Seen).await?;
-        let fits = self.desk(|editor, _, cx| {
+        self.type_path(&wanted, folder, None).await?;
+        let fits = self.desk(|editor, _, _| {
             let Sign::Set(old, _) = sign else {
                 return false;
             };
@@ -1189,7 +1834,6 @@ impl Player {
                     .flatten()
                     .as_ref()
                     == Some(grasp)
-                && editor.browser.read(cx).offers_path(&text, &wanted, cx) == Some(true)
         })?;
         if !fits {
             self.stroke("escape")?;
@@ -1200,7 +1844,7 @@ impl Player {
         }
         self.pass(sign.clone())?;
         self.stroke("enter")?;
-        self.until(SOON, |editor, _, cx| {
+        self.until(SOON, "The file window didn't close.", |editor, _, cx| {
             (!editor.file_bar.read(cx).filing() && !editor.controls.pathing.contains_key(&target))
                 .then_some(())
         })
@@ -1216,7 +1860,10 @@ impl Player {
     ) -> Does<()> {
         let mut goal = to.clone();
         let mut last = f64::INFINITY;
-        for _ in 0..MOVES {
+        let mut typed = std::collections::HashSet::new();
+        let mut pulls = 0;
+        let most = MOVES.max(3 * to.as_array().map_or(0, Vec::len));
+        while pulls < most {
             let landed = self.desk(|editor, _, _| {
                 editor
                     .worker
@@ -1229,7 +1876,37 @@ impl Player {
             if landed {
                 return Ok(());
             }
-            let (aimed, aim) = self.aim(card, key, &goal).await?.unzip();
+            let (cell, grows) = self.desk(|editor, _, _| {
+                let cell = editor.cell(card, key, &goal);
+                let typed = matches!(cell, Some((Grasp::Field { .. }, _)));
+                (cell, typed && editor.grows(card, key, &goal))
+            })?;
+            let tries = match grows {
+                true => self.aim(card, key, &goal).await?,
+                false => None,
+            };
+            let gains = tries.as_ref().is_some_and(|(aimed, _)| {
+                let best = aimed.best.as_ref();
+                best.is_some_and(|best| best.off < aimed.was * NEARER) && aimed.was < last
+            });
+            if let Some((cell, value)) = cell.filter(|_| !gains) {
+                if matches!(cell, Grasp::Button { .. }) {
+                    pulls += 1;
+                }
+                if let Grasp::Field { path, .. } = &cell
+                    && !typed.insert(path.clone())
+                {
+                    return fails(format!("{key}{path} did not keep {}.", told(&value)));
+                }
+                self.press_setting(card, &cell, &value).await?;
+                self.lands(card, key, &goal).await?;
+                continue;
+            }
+            let tries = match tries {
+                Some(tries) => Some(tries),
+                None => self.aim(card, key, &goal).await?,
+            };
+            let (aimed, aim) = tries.unzip();
             if let Some(Aimed { was: 0., .. }) = aimed {
                 return Ok(());
             }
@@ -1244,12 +1921,6 @@ impl Player {
             if let Some(aimed) = &aimed {
                 goal = aimed.goal.clone();
             }
-            let cell = self.desk(|editor, _, _| editor.cell(card, key, &goal))?;
-            if let Some((cell, to)) = cell.filter(|_| !there) {
-                self.press_setting(card, &cell, &to).await?;
-                self.lands(card).await?;
-                continue;
-            }
             let nearer = best.zip(aimed.as_ref());
             let nearer =
                 nearer.filter(|(best, aimed)| best.off < aimed.was * NEARER && aimed.was < last);
@@ -1260,20 +1931,27 @@ impl Player {
                 };
             };
             last = aimed.was;
+            pulls += 1;
             self.pull(card, key, &goal, hold).await?;
-            self.lands(card).await?;
+            self.lands(card, key, &goal).await?;
         }
         Ok(())
     }
 
-    async fn lands(&mut self, card: &str) -> Does<()> {
+    async fn lands(&mut self, card: &str, key: &str, goal: &Value) -> Does<()> {
         let start = Instant::now();
-        self.until(LONG, |editor, _, _| {
-            let landed = start.elapsed() > RESTS && editor.worker.confirmed(card);
+        self.engine(|editor, _| {
+            let reached = editor
+                .value_of(card, key)
+                .is_some_and(|now| same(now, goal));
+            let landed = if reached {
+                editor.worker.applied(card)
+            } else {
+                start.elapsed() > RESTS && editor.worker.confirmed(card)
+            };
             landed.then_some(())
         })
-        .await?;
-        Ok(())
+        .await
     }
 
     async fn aim(&mut self, card: &str, key: &str, to: &Value) -> Does<Option<(Aimed, Aim)>> {
@@ -1289,25 +1967,25 @@ impl Player {
         let Some(aim) = aim else {
             return Ok(None);
         };
-        let end = Instant::now() + LONG;
-        loop {
-            self.frame().await?;
-            match aim.answer.try_recv() {
-                Ok(Ok(Aimed {
-                    refused: Some(why), ..
-                }))
-                | Ok(Err(why)) => return fails(why),
-                Ok(Ok(aimed)) => return Ok(Some((aimed, aim))),
-                Err(TryRecvError::Empty) if Instant::now() < end => {}
-                Err(_) => return fails(SLOW),
-            }
+        let aimed = self.answer(&aim.answer).await?.map_err(Stop::Fails)?;
+        if let Some(why) = aimed.refused {
+            return fails(why);
         }
+        Ok(Some((aimed, aim)))
+    }
+
+    async fn reach_exact(
+        &mut self,
+        size: f32,
+        target: impl Fn(&Editor) -> Option<Pos>,
+    ) -> Does<()> {
+        self.beat(Beat::Glance).await?;
+        self.glide(size.min(SOCKET), How::Drag, |editor, _| target(editor))
+            .await
     }
 
     async fn pull(&mut self, card: &str, key: &str, to: &Value, hold: Hold) -> Does<()> {
-        self.beat(Beat::Glance).await?;
-        self.glide(hold.size.min(SOCKET), How::Drag, |_, _| Some(hold.press))
-            .await?;
+        self.reach_exact(hold.size, |_| Some(hold.press)).await?;
         if !hold.grasp.drags() {
             self.beat(Beat::Aim).await?;
             self.down(hold.grasp.mouse()).await?;
@@ -1324,9 +2002,11 @@ impl Player {
         })? {
             return fails("It slipped out of the hand.");
         }
+        self.mark = Some(Mark::Part(card.to_owned(), hold.grasp.clone()));
         self.press(MouseButton::Left).await?;
-        if way.magnitude() > 0. && way.magnitude() < TREMBLE {
-            let far = way * (2. * TREMBLE / way.magnitude()) as f32;
+        let start = if way.magnitude() > 0. { way } else { fine };
+        if start.magnitude() > 0. && start.magnitude() < TREMBLE {
+            let far = start * (2. * TREMBLE / start.magnitude()) as f32;
             self.glide(SOCKET, How::Drag, |_, _| Some(at + far)).await?;
         }
         self.glide(SOCKET, How::Drag, |_, _| Some(at + way)).await?;
@@ -1359,25 +2039,43 @@ impl Player {
         self.glide(size, How::Press, |editor, _| {
             Some(editor.grasp_seat(card, grasp)?.center())
         })
-        .await
+        .await?;
+        self.mark = Some(Mark::Part(card.to_owned(), grasp.clone()));
+        Ok(())
     }
 
     async fn press_button(&mut self, card: &str, grasp: &Grasp, sign: Sign) -> Does<()> {
-        self.reach_part(card, grasp).await?;
-        self.beat(Beat::Aim).await?;
+        let at = self.at()?;
+        let ready = self.desk(|editor, window, cx| {
+            editor.face_at(card, at, grasp.mouse(), window, cx)
+                && editor
+                    .grasp_seat(card, grasp)
+                    .is_some_and(|seat| seat.contains(&at))
+        })?;
+        if !ready {
+            return fails("The button is covered or has moved.");
+        }
+        self.begin_press(grasp.mouse())?;
+        if !self.desk(|editor, _, _| editor.aimed.pressed.as_ref() == Some(grasp))? {
+            return fails("The button didn't receive the press.");
+        }
         self.pass(sign)?;
-        self.down(grasp.mouse()).await?;
+        self.beat(Beat::Press).await?;
         self.pause(HOLD).await?;
         self.release()
     }
 
     async fn press_setting(&mut self, card: &str, grasp: &Grasp, to: &Value) -> Does<()> {
         self.reach_part(card, grasp).await?;
-        if matches!(grasp, Grasp::Field { .. }) {
+        if let Grasp::Field { key, path, .. } = grasp {
             self.click().await?;
-            self.until(SOON, |editor, _, _| {
+            self.until(SOON, "The field didn't open.", |editor, _, _| {
                 let entry = editor.controls.entry.as_ref()?;
-                (entry.target.target().node == *card).then_some(())
+                let super::super::controls::Input::Field(field) = &entry.target else {
+                    return None;
+                };
+                (field.target.node == *card && field.target.key == *key && field.path == *path)
+                    .then_some(())
             })
             .await?;
             self.beat(Beat::Glance).await?;
@@ -1414,6 +2112,10 @@ impl Player {
             .await;
         self.light = false;
         there?;
+        let here = self.at()?;
+        if !self.desk(|editor, window, cx| editor.canvas_at(here, window, cx))? {
+            return fails(format!("Something covers {}.", at.name()));
+        }
         self.seat(|seat| {
             seat.pointer.on = Some(at.clone());
             seat.pointer.since = Instant::now();
@@ -1422,8 +2124,7 @@ impl Player {
     }
 }
 
-fn roomy(at: Pos, size: f32, free: impl Fn(&Pos) -> bool) -> bool {
-    let far = 0.2 * size;
+fn roomy(at: Pos, far: f32, free: impl Fn(&Pos) -> bool) -> bool {
     let around = [-far, 0., far];
     around
         .iter()
@@ -1431,8 +2132,83 @@ fn roomy(at: Pos, size: f32, free: impl Fn(&Pos) -> bool) -> bool {
 }
 
 impl Editor {
+    fn dragging_on(&self, id: &str) -> bool {
+        self.worker.snapshot.interfaces.contains_key(id)
+            && self
+                .drag
+                .as_ref()
+                .and_then(Drag::control)
+                .is_some_and(|held| held.node == id)
+    }
+
+    fn meets(
+        &self,
+        mark: &Mark,
+        at: Pos,
+        button: MouseButton,
+        window: &Window,
+        cx: &gpui::App,
+    ) -> bool {
+        let near = |seat: Option<Pos>, size: f32| {
+            seat.is_some_and(|seat| (seat - at).magnitude() < f64::from(size))
+        };
+        match mark {
+            Mark::Card(id) => self.face_at(id, at, MouseButton::Right, window, cx),
+            Mark::Slotted(id) => near(self.slot_grip(id), HEADER / 2.),
+            Mark::Part(card, grasp) => {
+                (self.popup.is_some() || self.face_at(card, at, button, window, cx))
+                    && self
+                        .grasp_seat(card, grasp)
+                        .is_some_and(|seat| seat.contains(&at))
+            }
+            Mark::Socket(own) => {
+                let under = self.target_at(at, Some(MouseButton::Right));
+                self.canvas_at(at, window, cx)
+                    && under.is_some_and(|(_, socket)| socket.as_ref() == Some(own))
+            }
+            Mark::Cable(wire) => {
+                self.canvas_at(at, window, cx)
+                    && self.target_at(at, Some(MouseButton::Right)).is_none()
+                    && self.wire_at(at) == Some(wire)
+            }
+            Mark::Tile(kind) => near(self.tile_seat(kind), TILE / 2.),
+            Mark::Petal(menu, word) => {
+                self.menu_is(menu) && near(self.petal_seat(word, cx).map(|seat| seat.0), PETAL / 2.)
+            }
+            Mark::Project(_) | Mark::Folder(_) | Mark::Tab(..) => false,
+        }
+    }
+
+    fn face_at(
+        &self,
+        card: &str,
+        at: Pos,
+        button: MouseButton,
+        window: &Window,
+        cx: &gpui::App,
+    ) -> bool {
+        self.canvas_at(at, window, cx)
+            && matches!(self.target_at(at, Some(button)), Some((id, None)) if id == card)
+    }
+
+    fn hits_socket(&self, at: Pos, end: &Endpoint, input: bool) -> bool {
+        let hit = if input {
+            self.node_at(at)
+        } else if self.wire_source.is_none() {
+            self.target_at(at, Some(MouseButton::Left))
+        } else {
+            return false;
+        };
+        matches!(hit, Some((_, Some(own))) if own.input == input && own.endpoint == *end)
+    }
+
     pub(super) fn socket_seen(&self, end: &Endpoint, input: bool) -> Option<Pos> {
-        Some(self.camera.project(self.socket_point(end, input)?))
+        let seat = if self.pose(&end.node)?.visible {
+            self.socket_point(end, input)?
+        } else {
+            self.rail_port(end, input)?.0.at
+        };
+        Some(self.camera.project(seat))
     }
 
     pub(in crate::editor) fn spot_seen(&self, spot: &Spot) -> Option<Pos> {
@@ -1449,65 +2225,53 @@ impl Editor {
         }
     }
 
-    fn card_grip(&self, id: &str, window: &Window) -> Option<Pos> {
+    fn card_grip(&self, id: &str, window: &Window, cx: &gpui::App) -> Option<Pos> {
         const ALONG: [f32; 5] = [0.5, 0.35, 0.65, 0.2, 0.8];
-        let view = placement::window(window.viewport_size());
+        let view = placement::window(self.canvas_size(window));
         let card = self.card_seen(id)?;
-        let header = self.layouts.get(id)?.header;
-        let head = Bounds::new(
-            card.origin + header.origin * self.camera.scale(),
-            self.camera.project_size(header.size),
-        );
+        let head = self.screen_pose(id)?.bounds(self.shown(id)?.header);
         let on = |room: Bounds<Pixels>, x: f32, y: f32| {
             room.origin + gpui::point(room.size.width * x, room.size.height * y)
         };
         let own = |at: &Pos| {
             let under = self.target_at(*at, Some(MouseButton::Right));
             view.contains(at)
-                && at.y > px(BAR)
+                && self.canvas_at(*at, window, cx)
                 && under.is_some_and(|(card, socket)| card == id && socket.is_none())
         };
         let heads = ALONG.into_iter().map(|x| on(head, x, 0.5));
         let grid = (1..12).flat_map(|y| (1..12).map(move |x| (x as f32 / 12., y as f32 / 12.)));
         let mut spots = heads.chain(grid.map(|(x, y)| on(card, x, y)));
-        spots.find(|at| roomy(*at, HEADER, own))
+        spots.find(|at| roomy(*at, 0.2 * HEADER, own))
     }
 
-    fn cable_grip(&self, wire: &Connection, window: &Window) -> Option<Pos> {
-        let view = placement::window(window.viewport_size());
+    fn cable_grip(&self, wire: &Connection, window: &Window, cx: &gpui::App) -> Option<Pos> {
+        let view = placement::window(self.canvas_size(window));
         let mut spots = self.wire_spots(wire).into_iter();
         spots.find(|at| {
             view.contains(at)
-                && at.y > px(BAR)
+                && self.canvas_at(*at, window, cx)
                 && self.target_at(*at, Some(MouseButton::Right)).is_none()
                 && self.wire_at(*at) == Some(wire)
         })
     }
 
-    fn free_paper(
-        &self,
-        middle: Pos,
-        bare: impl Fn(&Pos) -> bool,
-        window: &Window,
-        cx: &gpui::App,
-    ) -> Option<Pos> {
-        let view = placement::window(window.viewport_size());
-        let free = |at: &Pos| {
-            view.contains(at)
-                && bare(at)
-                && at.y > px(BAR)
-                && self.target_at(*at, Some(MouseButton::Right)).is_none()
-                && self.wire_at(*at).is_none()
-                && !self.on_player(*at, cx)
-        };
-        let rings = (0..24).flat_map(|ring| {
-            let far = 24. * ring as f32;
-            (0..12).map(move |turn| {
-                let way = turn as f32 * std::f32::consts::TAU / 12.;
-                middle + pos(way.cos() * far, way.sin() * far)
-            })
-        });
-        let mut spots = rings.filter(|at| roomy(*at, PAPER, free));
-        spots.next()
+    fn bare_at(&self, at: Pos, window: &Window, cx: &gpui::App) -> bool {
+        self.target_at(at, Some(MouseButton::Right)).is_none()
+            && self.wire_at(at).is_none()
+            && self.canvas_at(at, window, cx)
     }
+}
+
+fn free_paper(middle: Pos, margin: f32, free: impl Fn(&Pos) -> bool) -> Option<Pos> {
+    let rings = (1..24).flat_map(|ring| {
+        let far = 24. * ring as f32;
+        (0..12).map(move |turn| {
+            let way = turn as f32 * std::f32::consts::TAU / 12.;
+            middle + pos(way.cos() * far, way.sin() * far)
+        })
+    });
+    std::iter::once(middle)
+        .chain(rings)
+        .find(|at| roomy(*at, margin, &free))
 }

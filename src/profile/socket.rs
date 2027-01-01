@@ -137,6 +137,7 @@ fn answer(stream: TcpStream, word: u64, hello: &Hello, ask: &impl Fn(Ask)) -> io
     let Some(session) = owner.start() else {
         return send(reader.get_mut(), &None::<Report>);
     };
+    let began = std::time::Instant::now();
     ask(Ask::Watch);
     thread::sleep(Duration::from_secs_f64(seconds));
     let recording = session.finish();
@@ -145,6 +146,7 @@ fn answer(stream: TcpStream, word: u64, hello: &Hello, ask: &impl Fn(Ask)) -> io
     let report = Report {
         editor: hello.clone(),
         recording,
+        touch: crate::touch::numbers(began),
         state: reply.recv_timeout(PATIENCE).ok(),
     };
     send(reader.get_mut(), &Some(report))

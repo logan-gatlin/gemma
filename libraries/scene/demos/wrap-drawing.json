@@ -3,7 +3,7 @@
   "nodes": {
     "over": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "inputs": { "image": "rasterize.image", "under": "plain.image" },
       "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
@@ -26,8 +26,8 @@
         "brightness": 0.706
       }
     },
-    "cel": {
-      "kind": "@gemma/graphics#cel",
+    "rasterize": {
+      "kind": "@gemma/graphics#rasterize",
       "inputs": { "drawing0": "pose.drawing" },
       "values": { "size": [1020, 680] }
     },

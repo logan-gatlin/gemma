@@ -4,7 +4,6 @@ use std::cell::RefCell;
 
 const FINE: usize = 8;
 const OUT: f32 = 40.;
-const LIT: u32 = 0xc5d8ea;
 pub(in crate::editor) const EDGE: f32 = BAR - 9.;
 pub(super) const LEAN: f32 = 12.;
 const ROUND: f32 = 9.;
@@ -188,8 +187,6 @@ pub(super) fn behind([from, till]: [f32; 2], window: &mut Window) {
 pub(super) fn lip([from, till]: [f32; 2], top: f32, window: &mut Window) {
     let room = Bounds::from_corners(pos(from, top - 4.), pos(till, top));
     shade(room, 0.24, window);
-    let edge = Bounds::from_corners(pos(from, top), pos(till, top + 1.));
-    window.paint_quad(fill(edge, rgb(LIT)));
 }
 
 pub(super) fn calls(at: Pos, clear: f32, window: &mut Window) {

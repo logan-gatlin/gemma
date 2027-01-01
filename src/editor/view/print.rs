@@ -44,7 +44,7 @@ enum Ink {
     Fitted(Fit),
     Stepped(Steps),
     Scene(Arc<Drawing>),
-    Image(Arc<RenderImage>),
+    Image(Arc<RenderImage>, &'static ObjectFit),
     Symbol(&'static str),
     Words(SharedString, Tints),
 }
@@ -139,8 +139,17 @@ pub(super) fn scene(scene: &Arc<Drawing>) -> Part<gpui::Canvas<()>> {
     part(element, || Ink::Scene(ink))
 }
 
+pub(super) fn picture(image: &Arc<RenderImage>) -> Part<gpui::Img> {
+    use gpui::StyledImage;
+    part(gpui::img(image.clone()).object_fit(ObjectFit::Fill), || {
+        Ink::Image(image.clone(), &ObjectFit::Fill)
+    })
+}
+
 pub(super) fn image(image: &Arc<RenderImage>) -> Part<gpui::Img> {
-    part(gpui::img(image.clone()), || Ink::Image(image.clone()))
+    part(gpui::img(image.clone()), || {
+        Ink::Image(image.clone(), &ObjectFit::Contain)
+    })
 }
 
 pub(super) fn words(text: impl Into<SharedString>, tints: Tints) -> AnyElement {
@@ -318,7 +327,7 @@ enum Matter {
     Fitted(Fit),
     Stepped(Steps),
     Scene(Arc<Drawing>, TextStyleRefinement),
-    Image(Arc<RenderImage>),
+    Image(Arc<RenderImage>, &'static ObjectFit),
     Symbol(&'static str),
 }
 
@@ -358,13 +367,13 @@ fn lay(
         Ink::Fitted(fit) => Matter::Fitted(fit.clone()),
         Ink::Stepped(steps) => Matter::Stepped(steps.clone()),
         Ink::Scene(scene) => Matter::Scene(scene.clone(), text),
-        Ink::Image(image) => {
+        Ink::Image(image, fit) => {
             if style.size.width == Length::Auto || style.size.height == Length::Auto {
                 return None;
             }
             let size = image.size(0);
             style.aspect_ratio = Some(size.width.0 as f32 / size.height.0 as f32);
-            Matter::Image(image.clone())
+            Matter::Image(image.clone(), fit)
         }
         Ink::Symbol(file) => Matter::Symbol(file),
         Ink::Words(..) => return None,
@@ -456,8 +465,8 @@ impl Press {
                     scene.draw(bounds, &mut self.sheet.pen(clip, legend, opacity, window));
                 });
             }
-            Matter::Image(image) => {
-                let bounds = ObjectFit::Contain.get_bounds(bounds, image.size(0));
+            Matter::Image(image, fit) => {
+                let bounds = fit.get_bounds(bounds, image.size(0));
                 let corners = style
                     .corner_radii
                     .to_pixels(window.rem_size())

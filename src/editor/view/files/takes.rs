@@ -12,7 +12,7 @@ use gemma::{Endpoint, Shape};
 use std::sync::{Arc, LazyLock};
 
 pub(in crate::editor) const SAVE: &str = "@gemma/data#save";
-const CEL: &str = "@gemma/graphics#cel";
+const RASTERIZE: &str = "@gemma/graphics#rasterize";
 const SHEET: &str = "image";
 const LAYER: &str = "drawing";
 
@@ -25,7 +25,7 @@ pub(in crate::editor) enum Laid {
 impl Laid {
     pub fn kind(self) -> &'static str {
         match self {
-            Self::Picture(_) => CEL,
+            Self::Picture(_) => RASTERIZE,
             Self::Sound => SAVE,
         }
     }
@@ -47,11 +47,15 @@ impl Editor {
         let fitting: Vec<_> = fitting.map(|(row, (port, _))| (row, port)).collect();
         let aimed = fitting.iter().find(|(_, port)| hit == Some(port.as_str()));
         let near = || {
-            let distance = |row| (local - layout.ports.offset(false, row)).magnitude();
             fitting
                 .iter()
-                .filter(|(row, _)| distance(*row) < f64::from(0.5 * PORT_STEP))
-                .min_by(|a, b| distance(a.0).total_cmp(&distance(b.0)))
+                .filter_map(|output| {
+                    let seat = layout.ports.seat(false, output.0)?;
+                    Some((output, (local - seat.at).magnitude()))
+                })
+                .filter(|(_, distance)| *distance < f64::from(0.5 * PORT_STEP))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(output, _)| output)
         };
         let (_, port) = aimed.or_else(near).or(fitting.first())?;
         let name = (fitting.len() > 1).then(|| spec.label(false, port).to_owned());
@@ -101,8 +105,12 @@ impl Editor {
     }
 
     pub(in crate::editor::view) fn drawing_given(&self, card: &str) -> Option<Endpoint> {
-        let cel = self.worker.library.get(CEL).filter(|cel| cel.listed)?;
-        let layer = &cel.interface.groups.get(LAYER)?.shape;
+        let kind = self
+            .worker
+            .library
+            .get(RASTERIZE)
+            .filter(|kind| kind.listed)?;
+        let layer = &kind.interface.groups.get(LAYER)?.shape;
         let spec = self.worker.snapshot.interfaces.get(card)?;
         let mut outputs = spec.outputs.iter();
         let (port, _) = outputs.find(|(_, shape)| seats(layer, shape))?;
@@ -121,8 +129,8 @@ impl Editor {
             layers.count() == 1
         };
         let wire = wires.find(|wire| {
-            let cel = self.node_kind(&wire.to.node) == Some(CEL);
-            wire.from == *drawing && cel && alone(&wire.to.node)
+            let sheet = self.node_kind(&wire.to.node) == Some(RASTERIZE);
+            wire.from == *drawing && sheet && alone(&wire.to.node)
         })?;
         Some(sheet(&wire.to.node))
     }
@@ -271,9 +279,9 @@ impl Editor {
     }
 }
 
-fn sheet(cel: &str) -> Endpoint {
+fn sheet(node: &str) -> Endpoint {
     Endpoint {
-        node: cel.to_owned(),
+        node: node.to_owned(),
         port: SHEET.into(),
     }
 }

@@ -1,9 +1,13 @@
 use super::{
     super::{BAR, Editor, Pos, placement, pos},
     names::{Side, alike, parts, shown},
-    step::{Fact, told, whole},
+    step::{Fact, Spot, told, whole},
 };
-use crate::editor::surface::{Area, Drag, Press, Primitive};
+use crate::editor::{
+    controls::Field,
+    display::{Display, Language},
+    surface::{Area, Drag, Press, Primitive, Resize},
+};
 use gemma::Aimed;
 use gpui::{Bounds, MouseButton, Pixels, Window, px};
 use serde_json::{Value, json};
@@ -20,6 +24,7 @@ pub enum Grasp {
         numeric: bool,
         rules: Value,
     },
+    Page(String, Language),
     Choice(String, Value),
     File {
         key: String,
@@ -31,6 +36,7 @@ pub enum Grasp {
         place: String,
         label: String,
         right: bool,
+        resize: Option<Resize>,
         sets: Vec<String>,
     },
     Knob {
@@ -136,6 +142,26 @@ pub fn texts(part: &Primitive) -> impl Iterator<Item = String> + '_ {
     part.text.iter().cloned().chain(drawn)
 }
 
+fn exact_numbers(value: &Value) -> Result<(), String> {
+    match value {
+        Value::Array(items) => items.iter().try_for_each(exact_numbers),
+        Value::Object(items) => items.values().try_for_each(exact_numbers),
+        Value::Number(n) => {
+            if let Some(integer) = n
+                .as_i64()
+                .map(i128::from)
+                .or_else(|| n.as_u64().map(i128::from))
+                && let Some(real) = n.as_f64()
+                && integer != real as i128
+            {
+                return Err(format!("{integer} would be rounded to {}.", real as i128));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 pub fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
@@ -148,6 +174,18 @@ pub fn same(a: &Value, b: &Value) -> bool {
                     .all(|(k, v)| b.get(k).is_some_and(|own| same(v, own)))
         }
         _ => a == b,
+    }
+}
+
+fn level(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| level(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => a
+            .iter()
+            .all(|(key, part)| b.get(key).is_none_or(|own| level(part, own))),
+        _ => true,
     }
 }
 
@@ -219,9 +257,16 @@ impl Grasp {
         }
     }
 
+    pub(super) fn on(display: &Display) -> Vec<Self> {
+        let mut grasps = vec![];
+        display.visit(&mut |part| grasps.extend(Self::of(part)));
+        grasps
+    }
+
     pub fn sets(&self, key: &str) -> bool {
         match self {
             Self::Field { key: own, .. }
+            | Self::Page(own, _)
             | Self::Choice(own, _)
             | Self::File { key: own, .. }
             | Self::Open(own)
@@ -236,16 +281,25 @@ impl Grasp {
     pub fn turns(&self, key: &str) -> bool {
         match self {
             Self::Button { sets, .. } => sets.iter().any(|own| own == key),
-            Self::Field { .. } | Self::Choice(..) | Self::File { .. } | Self::Open(_) => false,
+            Self::Field { .. }
+            | Self::Page(..)
+            | Self::Choice(..)
+            | Self::File { .. }
+            | Self::Open(_) => false,
             _ => self.sets(key),
         }
     }
 
     pub fn drags(&self) -> bool {
-        matches!(
-            self,
-            Self::Knob { .. } | Self::Slide { .. } | Self::Scrub { .. } | Self::Turn { .. }
-        )
+        match self {
+            Self::Field { rules, .. } => Field::draggable(rules),
+            Self::Knob { .. } | Self::Slide { .. } | Self::Scrub { .. } | Self::Turn { .. } => true,
+            _ => false,
+        }
+    }
+
+    pub fn drags_part(&self, what: &Spot) -> bool {
+        self.drags() && (what.part.is_none() || self.sets(what.key()))
     }
 
     pub fn choice(&self) -> Option<&Value> {
@@ -272,6 +326,7 @@ impl Grasp {
             Self::File { folder: true, .. } => "folder",
             Self::File { .. } => "file",
             Self::Open(_) => "picker",
+            Self::Page(_, language) => language.name(),
             Self::Scrub { .. } => "knob",
             Self::Slide { .. } => "slider",
             Self::Turn { .. } | Self::Knob { .. } => "drag",
@@ -279,15 +334,29 @@ impl Grasp {
         }
     }
 
+    fn prefix(&self) -> Option<&str> {
+        let prefix = self.rules()?["address"].as_str()?;
+        prefix.ends_with(':').then_some(prefix)
+    }
+
     pub fn typed(&self, to: &Value) -> String {
+        if matches!(self, Self::Field { rules, .. } if rules["json"] == true) {
+            return to.to_string();
+        }
         let profile = match self {
             Self::Field { rules, .. } => rules["profile"].as_str().unwrap_or_default(),
             _ => "",
         };
         match (to, profile, to.as_f64()) {
-            (Value::String(text), ..) => text.clone(),
+            (Value::String(text), ..) => self
+                .prefix()
+                .and_then(|prefix| text.strip_prefix(prefix))
+                .map_or_else(
+                    || text.clone(),
+                    |name| gemma::address::unescape(name).into_owned(),
+                ),
             (Value::Null, ..) => String::new(),
-            (Value::Array(parts), ..) => {
+            (Value::Array(parts), ..) if parts.len() == 4 => {
                 let n = if parts[3].as_f64() == Some(1.) { 3 } else { 4 };
                 let digits = parts[..n]
                     .iter()
@@ -300,13 +369,24 @@ impl Grasp {
                     .collect::<String>();
                 format!("#{digits}")
             }
-            (_, "percentage", Some(n)) => whole(&json!((n * 1e12).round() / 1e10)),
+            (_, "percentage", Some(n)) => {
+                let scaled = n * 100.;
+                if scaled.is_finite() && format!("{scaled}e-2").parse() == Ok(n) {
+                    scaled.to_string()
+                } else {
+                    format!("{n}e2")
+                }
+            }
             (_, "duration", Some(_)) => format!("{}s", whole(to)),
             _ => whole(to),
         }
     }
 
     pub fn of(part: &Primitive) -> impl Iterator<Item = Self> {
+        let page = part
+            .words
+            .as_ref()
+            .map(|words| Self::Page(words.binding.clone(), words.language));
         let field = part.edit.as_ref().map(|edit| {
             let rules = edit.rules.as_ref();
             Self::Field {
@@ -330,6 +410,10 @@ impl Grasp {
                 place,
                 label,
                 right,
+                resize: match &part.press {
+                    Some(Press::Hand { resize, .. }) if !right => resize.clone(),
+                    _ => None,
+                },
                 sets: sets.to_vec(),
             }
         };
@@ -374,29 +458,29 @@ impl Grasp {
             )),
             _ => None,
         };
-        let drag = part.drag.as_ref().and_then(|drag| match drag {
-            Drag::Hand { name, sets, .. } => Some(Self::Knob {
+        let drag = part.drag.as_ref().map(|drag| match drag {
+            Drag::Hand { name, sets, .. } => Self::Knob {
                 place: place(name),
                 sets: sets.clone(),
-            }),
+            },
             Drag::Slide {
                 binding,
                 path,
                 rules,
-            } => Some(Self::Slide {
+            } => Self::Slide {
                 key: binding.clone(),
                 path: path.clone(),
                 rules: rules.clone(),
-            }),
-            Drag::Scrub { binding, rules } => Some(Self::Scrub {
+            },
+            Drag::Scrub { binding, rules } => Self::Scrub {
                 key: binding.clone(),
                 rules: rules.clone(),
-            }),
-            Drag::Action { name, data, .. } => Some(Self::Turn {
-                key: data["binding"].as_str()?.into(),
+            },
+            Drag::Action { name, data, .. } => Self::Turn {
+                key: data["binding"].as_str().unwrap_or_default().into(),
                 action: name.clone(),
                 data: data.clone(),
-            }),
+            },
         });
         let right = match &part.right_press {
             Some(Press::Hand { name, sets, .. }) => Some(button(place(name), sets, true)),
@@ -405,17 +489,49 @@ impl Grasp {
             }
             _ => None,
         };
-        field.into_iter().chain(press).chain(drag).chain(right)
+        page.into_iter()
+            .chain(field)
+            .chain(press)
+            .chain(drag)
+            .chain(right)
     }
+}
+
+fn range(grips: &[&Grasp], limits: Option<&Value>) -> (f64, f64) {
+    let bounds = |rules: &Value| {
+        (
+            rules["min"].as_f64().unwrap_or(f64::NEG_INFINITY),
+            rules["max"].as_f64().unwrap_or(f64::INFINITY),
+        )
+    };
+    let hard = bounds(limits.unwrap_or(&Value::Null));
+    let mut spans = grips.iter().filter_map(|g| g.rules()).map(bounds);
+    let Some(first) = spans.next() else {
+        return hard;
+    };
+    let (lo, hi) = spans.fold(first, |(a, b), (c, d)| (a.min(c), b.max(d)));
+    (lo.max(hard.0), hi.min(hard.1))
+}
+
+fn check_number(grips: &[&Grasp], rules: Option<&Value>, to: &Value) -> Result<(), String> {
+    let Some(n) = to.as_f64() else { return Ok(()) };
+    let (lo, hi) = range(grips, rules);
+    if !(lo..=hi).contains(&n) {
+        return Err(format!(
+            "{} is outside the limits{}.",
+            told(to),
+            limits(grips, rules)
+        ));
+    }
+    Ok(())
 }
 
 pub fn limits(grips: &[&Grasp], limits: Option<&Value>) -> String {
     let mut notes = vec![];
+    let control = grips.iter().find_map(|grip| grip.rules());
     let rules = |key: &str| {
-        grips
-            .iter()
-            .filter_map(|g| g.rules())
-            .find_map(|v| v.get(key))
+        control
+            .and_then(|v| v.get(key))
             .or_else(|| limits?.get(key))
     };
     let kind = grips
@@ -426,10 +542,11 @@ pub fn limits(grips: &[&Grasp], limits: Option<&Value>) -> String {
     if rules("color").and_then(Value::as_bool) == Some(true) {
         notes.push("RGBA or hex".into());
     }
-    match (rules("min"), rules("max")) {
-        (Some(lo), Some(hi)) => notes.push(format!("{}–{}", whole(lo), whole(hi))),
-        (Some(lo), _) => notes.push(format!("min {}", whole(lo))),
-        (_, Some(hi)) => notes.push(format!("max {}", whole(hi))),
+    let (lo, hi) = range(grips, limits);
+    match (lo.is_finite(), hi.is_finite()) {
+        (true, true) => notes.push(format!("{lo}–{hi}")),
+        (true, _) => notes.push(format!("min {lo}")),
+        (_, true) => notes.push(format!("max {hi}")),
         _ => {}
     }
     if let Some(step) = rules("step") {
@@ -463,9 +580,7 @@ pub fn limits(grips: &[&Grasp], limits: Option<&Value>) -> String {
 impl Editor {
     pub(super) fn grasps(&self, card: &str) -> Option<Vec<Grasp>> {
         let display = self.worker.previews.displays.get(card)?;
-        let mut grasps = vec![];
-        display.visit(&mut |part| grasps.extend(Grasp::of(part)));
-        Some(grasps)
+        Some(Grasp::on(display))
     }
 
     pub(super) fn aim_hand(
@@ -497,12 +612,15 @@ impl Editor {
         let scale = if popup.is_some() {
             1.
         } else {
-            self.camera.scale()
+            self.camera.scale() * self.card_scale(card)
         };
-        let mut view = placement::window(window.viewport_size());
+        let mut view = placement::window(self.canvas_size(window));
         let under = (px(BAR) - view.top()).max(px(0.));
         view.origin.y += under;
         view.size.height -= under;
+        let within = |inner: &Handle, outer: &Handle| {
+            inner.bounds != outer.bounds && inner.bounds.intersect(&outer.bounds) == inner.bounds
+        };
         let (mut handles, mut told) = (vec![], vec![]);
         for (at, seat) in seats.iter().enumerate().rev() {
             if !seat.grasp.turns(key) {
@@ -517,8 +635,14 @@ impl Editor {
                 let under = || self.target_at(*spot, Some(seat.grasp.mouse()));
                 view.contains(spot)
                     && seat.holds(*spot, scale)
-                    && !seats[at + 1..].iter().any(|over| {
-                        over.grasp.mouse() == seat.grasp.mouse() && over.holds(*spot, scale)
+                    && !seats.iter().enumerate().any(|(i, other)| {
+                        other.grasp.mouse() == seat.grasp.mouse()
+                            && other.holds(*spot, scale)
+                            && match (within(seat, other), within(other, seat)) {
+                                (true, _) => false,
+                                (_, true) => true,
+                                _ => i > at,
+                            }
                     })
                     && (popup.is_some()
                         || under().is_some_and(|(id, socket)| id == card && socket.is_none()))
@@ -585,17 +709,70 @@ impl Editor {
         })
     }
 
+    pub(super) fn grows(&self, card: &str, key: &str, to: &Value) -> bool {
+        self.value_of(card, key)
+            .is_some_and(|held| !level(held, to))
+            && self
+                .grasps(card)
+                .is_some_and(|grasps| grasps.iter().any(|grasp| grasp.turns(key)))
+    }
+
     pub(super) fn cell(&self, card: &str, key: &str, to: &Value) -> Option<(Grasp, Value)> {
-        let spec = self.worker.snapshot.interfaces.get(card)?;
-        let held = spec.written(key)?;
-        self.grasps(card)?.into_iter().find_map(|grasp| {
-            let Grasp::Field { key: own, path, .. } = &grasp else {
+        let held = self.value_of(card, key)?;
+        let grasps = self.grasps(card)?;
+        let buttons = grasps.iter().rev().filter_map(|grasp| {
+            let Grasp::Button {
+                resize: Some(resize),
+                ..
+            } = grasp
+            else {
                 return None;
             };
-            let (now, goal) = (held.pointer(path)?, to.pointer(path)?);
-            let plain = goal.is_number() || goal.is_string();
-            let open = own == key && !path.is_empty() && plain && !same(now, goal);
-            open.then(|| (grasp.clone(), goal.clone()))
+            if resize.key != key {
+                return None;
+            }
+            let before = held.pointer(&resize.path)?.as_array()?;
+            let after = to.pointer(&resize.path)?.as_array()?;
+            let priority = match resize.remove {
+                None if before.len() < after.len() => 1,
+                Some(i) if before.len() > after.len() => {
+                    let row = before.get(i)?;
+                    if let Some(id) = row.get("id")
+                        && after.iter().any(|item| item.get("id") == Some(id))
+                    {
+                        return None;
+                    }
+                    if after.contains(row) { 2 } else { 0 }
+                }
+                _ => return None,
+            };
+            Some((priority, grasp))
+        });
+        if let Some((_, button)) = buttons.min_by_key(|(priority, _)| *priority) {
+            return Some((button.clone(), Value::Null));
+        }
+        grasps.into_iter().find_map(|grasp| {
+            let Grasp::Field {
+                key: own,
+                path,
+                rules,
+                ..
+            } = &grasp
+            else {
+                return None;
+            };
+            let goal = to.pointer(path)?;
+            if own != key
+                || path.is_empty()
+                || !(goal.is_number() || goal.is_string() || rules["json"] == true)
+                || check_number(&[], Some(rules), goal).is_err()
+            {
+                return None;
+            }
+            match held.pointer(path) {
+                Some(now) if same(now, goal) => None,
+                _ => Some((grasp, goal.clone())),
+            }
         })
     }
 
@@ -607,6 +784,13 @@ impl Editor {
             .and_then(|data| data.get("current"))
             .or_else(|| display.and_then(|display| display.driven.get(key)))
             .or_else(|| spec.written(key))
+            .or_else(|| spec.locals.get(key))
+            .or_else(|| {
+                spec.signature
+                    .fields
+                    .contains_key(key)
+                    .then_some(&Value::Null)
+            })
     }
 
     pub(super) fn fed_by(&self, card: &str, key: &str, port: &str) -> bool {
@@ -618,6 +802,7 @@ impl Editor {
     }
 
     pub(super) fn goal(&self, card: &str, key: &str, to: &Value) -> Result<Value, String> {
+        exact_numbers(to)?;
         let limits = self
             .worker
             .previews
@@ -633,6 +818,9 @@ impl Editor {
             .any(|wire| wire.to.node == card && self.fed_by(card, key, &wire.to.port))
         {
             return Err("A cable sets it. Take the cable off first.".into());
+        }
+        if to.is_null() && limits.is_some_and(|rules| rules["optional"] == true) {
+            return Ok(Value::Null);
         }
         if limits.is_some_and(|rules| rules["color"] == true) {
             return rgba(to)
@@ -651,13 +839,24 @@ impl Editor {
                 }),
                 _ => true,
             };
-            if !(fits || to.is_null() && rules["optional"] == true) {
+            if !fits {
                 return Err(format!(
                     "{} does not fit this {} setting.",
                     told(to),
                     rules["type"].as_str().unwrap_or_default()
                 ));
             }
+        }
+        if let Some(name) = to.as_str().filter(|name| !name.is_empty())
+            && let Some(grasps) = self.grasps(card)
+            && let Some(prefix) = grasps
+                .iter()
+                .filter(|g| g.sets(key))
+                .find_map(Grasp::prefix)
+            && !name.starts_with(prefix)
+            && !name.contains("://")
+        {
+            return Ok(gemma::address::of(prefix, name.trim()).into());
         }
         Ok(to.clone())
     }
@@ -674,21 +873,19 @@ impl Editor {
         }
         let grasps = self.grasps(card).ok_or("The card is not drawn yet.")?;
         let own = || grasps.iter().filter(|grasp| grasp.sets(key));
-        if let Some(n) = to.as_f64() {
-            let limits = there.and_then(|display| display.limits.as_ref()?.get(key));
-            for rules in own().filter_map(Grasp::rules).chain(limits) {
-                if rules["min"].as_f64().is_some_and(|min| n < min)
-                    || rules["max"].as_f64().is_some_and(|max| n > max)
-                {
-                    return Err(format!(
-                        "{} is outside the limits{}.",
-                        told(to),
-                        self::limits(&own().collect::<Vec<_>>(), limits)
-                    ));
-                }
-            }
+        let limits = there.and_then(|display| display.limits.as_ref()?.get(key));
+        check_number(&own().collect::<Vec<_>>(), limits, to)?;
+        if to == "sound:"
+            && own().any(|grasp| grasp.prefix() == Some("sound:"))
+            && let Some(button) = grasps
+                .iter()
+                .find(|grasp| matches!(grasp, Grasp::Button { place, .. } if place == key))
+        {
+            return Ok(Some(button.clone()));
         }
-        if let Some(file) = own().find(|g| matches!(g, Grasp::File { .. })) {
+        if to != ""
+            && let Some(file) = own().find(|g| matches!(g, Grasp::File { .. }))
+        {
             if to
                 .as_str()
                 .and_then(super::super::workspace::local)
@@ -698,18 +895,26 @@ impl Editor {
             }
             return Ok(Some(file.clone()));
         }
+        if let Some(page) = own().find(|g| matches!(g, Grasp::Page(..))) {
+            return to
+                .is_string()
+                .then(|| Some(page.clone()))
+                .ok_or_else(|| "The page takes text.".into());
+        }
         let choices = || own().filter_map(Grasp::choice);
         if let Some(choice) = choices().find(|choice| same(choice, to)) {
             return Ok(Some(Grasp::Choice(key.into(), choice.clone())));
         }
         let cells = |grasp: &&Grasp| matches!(grasp, Grasp::Field { path, .. } if !path.is_empty());
         let plain = |grasp: &&Grasp| matches!(grasp, Grasp::Field { path, .. } if path.is_empty());
-        let color = there
-            .and_then(|display| display.limits.as_ref()?.get(key))
-            .is_some_and(|r| r["color"] == true);
-        let fits = color || !(to.is_boolean() || to.is_array() || to.is_object());
+        let color = limits.is_some_and(|r| r["color"] == true);
+        let fits = |field: &&Grasp| {
+            color
+                || !(to.is_boolean() || to.is_array() || to.is_object())
+                || matches!(field, Grasp::Field { rules, .. } if rules["json"] == true)
+        };
         let turns = grasps.iter().any(|grasp| grasp.turns(key)) || own().any(|own| cells(&own));
-        match own().find(plain).filter(|_| fits) {
+        match own().find(plain).filter(fits) {
             Some(Grasp::Field { numeric: true, .. }) if to.is_string() && !turns => {
                 Err(format!("It takes a number, not {}.", told(to)))
             }
@@ -773,6 +978,39 @@ impl Editor {
             return Some(knobs);
         }
         Some(buttons)
+    }
+
+    pub(super) fn drag_names(&self, card: &str) -> Option<String> {
+        let spec = self.worker.snapshot.interfaces.get(card)?;
+        let grasps = self.grasps(card)?;
+        let drags = grasps.iter().filter(|g| g.drags());
+        let keys = parts(spec, Side::Setting);
+        let unnamed = drags.clone().any(|g| !keys.iter().any(|key| g.sets(key)));
+        let names = keys
+            .into_iter()
+            .filter(|key| drags.clone().any(|g| g.sets(key)))
+            .map(|key| shown(spec, Side::Setting, key));
+        gemma::words::list(names.chain(unnamed.then(|| "the face".into())), 24)
+    }
+
+    pub(super) fn missed_drag(&self, card: &str, what: &Spot) -> String {
+        let name = &what.card.name;
+        match self.drag_names(card) {
+            Some(names) => format!(
+                "No drag starts there on {}. On {name} you can drag {names}.",
+                what.name()
+            ),
+            None => format!("Nothing on {name} can be dragged."),
+        }
+    }
+
+    pub(super) fn check_drag(&self, card: &str, what: &Spot) -> Result<(), String> {
+        let grasps = self.grasps(card).ok_or("The card is not drawn yet.")?;
+        grasps
+            .iter()
+            .any(|g| g.drags_part(what))
+            .then_some(())
+            .ok_or_else(|| self.missed_drag(card, what))
     }
 
     pub(super) fn button_names(&self, card: &str) -> Option<String> {

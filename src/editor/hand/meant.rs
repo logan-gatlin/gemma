@@ -65,6 +65,12 @@ impl Sight<'_> {
             return;
         };
         let mut own = self.editor.card_told(id, &card.name);
+        let code = super::step::CODE;
+        if keep(Side::Setting, code)
+            && let Some(fact) = self.fact(id, &(Side::Setting, code.into(), code.into()))
+        {
+            own.parts.insert((code.into(), Side::Setting), fact);
+        }
         if let Some(spec) = self.editor.worker.snapshot.interfaces.get(id) {
             for side in [Side::Setting, Side::Input, Side::Output] {
                 for key in parts(spec, side).into_iter().filter(|key| keep(side, key)) {
@@ -104,7 +110,16 @@ impl Sight<'_> {
             Some(Fact::new(open.unwrap_or_default(), &told))
         };
         match deed {
-            Deed::Place { .. } => meant.place = place(),
+            Deed::Place { into, .. } | Deed::Move { into, .. } => {
+                meant.place = place();
+                if let Some(slot) = into {
+                    self.note(&mut meant, &slot.host, |_, _| false);
+                }
+                if let Deed::Move { card, .. } = deed {
+                    meant.whole = true;
+                    self.note_whole(&mut meant, card);
+                }
+            }
             Deed::Drop { card, into } => {
                 meant.place = place();
                 meant.whole = true;
@@ -118,10 +133,17 @@ impl Sight<'_> {
                 self.note_part(&mut meant, to);
             }
             Deed::Set { what, .. } => self.note_part(&mut meant, what),
-            Deed::Press { card, .. } => {
+            Deed::Press { card, .. }
+            | Deed::Drag {
+                what: Spot { card, .. },
+                ..
+            } => {
                 self.note(&mut meant, card, |side, _| side == Side::Setting);
             }
-            Deed::Point { .. } | Deed::Menu(Menu { say: Some(_), .. }) => {}
+            Deed::Project(_)
+            | Deed::View(_)
+            | Deed::Point { .. }
+            | Deed::Menu(Menu { say: Some(_), .. }) => {}
             Deed::Menu(menu) => match &menu.of {
                 Of::Paper => meant.place = place(),
                 Of::Cards(cards) => {

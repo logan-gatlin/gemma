@@ -4,8 +4,9 @@ import { about } from "@gemma/graphics/pass.ts";
 import { longestOf, simplified, type Level } from "./coarse.ts";
 import { boxOf, geometryOf, isMesh, placedOf, recipeOf, type Geometry, type Solid } from "./copies.ts";
 import { divided, dotsOf } from "./dots.ts";
-import { fineOf, reliefOf, tiledReliefOf } from "./bumps.ts";
+import { fineOf, reliefOf, type Wrapping } from "./bumps.ts";
 import { linesOf } from "./lines.ts";
+import { globeStep } from "./recipe.ts";
 import { guessOf, isClosed, isFaint, surfaceOf, type Surfaced } from "./surface.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import type { Data, Inner } from "@gemma/graphics/pass.ts";
@@ -21,7 +22,7 @@ interface Body {
   readonly whole: Bounds | null; readonly box: Bounds | null; readonly faint: boolean; readonly clear: boolean;
 }
 export interface Part extends Body {
-  readonly shader: Shader; readonly art: Picture | null; readonly fine: Picture | Inner | null; readonly relief: Picture | Inner | null; readonly wrapped: boolean; readonly bare: boolean; readonly soft: boolean; readonly closed: boolean; readonly cut: boolean; readonly flat: boolean; readonly veiled: boolean;
+  readonly shader: Shader; readonly globe: boolean; readonly art: Picture | null; readonly fine: Picture | Inner | null; readonly relief: Picture | Inner | null; readonly wrapped: Wrapping; readonly bare: boolean; readonly soft: boolean; readonly closed: boolean; readonly cut: boolean; readonly flat: boolean; readonly veiled: boolean;
   readonly core: Vector3; readonly half: Vector3; readonly middle: Vector3; readonly reach: Vector3; readonly items: number[];
   faint: boolean; first: number; instances: number; longest?: number;
 }
@@ -30,7 +31,7 @@ export type Arranged = ReturnType<typeof arrange>;
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
 const clay = materials.from({ tint: rgba(0.84, 0.84, 0.82) }), white = materials.from(), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30;
 export const row = 32;
-export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, fine: 8, relief: 16 };
+export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, fine: 8, relief: 16, globe: 32 };
 
 export const lit = (n: number) => light.linear(max(0, n));
 
@@ -60,27 +61,32 @@ function bodyOf(geometry: Geometry, last: Geometry | null): Body & { closed?(): 
 }
 
 const pictureIn = (value: number | Picture | undefined) => typeof value === "object" ? value : undefined;
-const bumpsOf = (material: Partial<Material> = {}) => ({
-  fine: fineOf(material.normalMap, pictureIn(material.roughness)), relief: (material.repeat ? tiledReliefOf : reliefOf)(material.heightMap, pictureIn(material.metal)),
+const wrapping = (geometry: Geometry, material?: Material): Wrapping => isMesh(geometry) && globeStep(geometry) ? "across" : !!material?.repeat;
+const bumpsOf = (wrap: Wrapping, material: Partial<Material> = {}) => ({
+  fine: fineOf(wrap)(material.normalMap, pictureIn(material.roughness)), relief: reliefOf(wrap)(material.heightMap, pictureIn(material.metal)),
 });
-export const paintsOf = memo((material: Material) => {
-  const { fine, relief } = bumpsOf(material), { image, shader } = material;
+export const paintsOf = memo((thing: Solid) => {
+  const { geometry, material } = placedOf(thing);
+  if (!material) return [];
+  const { fine, relief } = bumpsOf(wrapping(geometry, material), material), { image, shader } = material;
   return [image, fine, relief, ...shader?.images.map(item => item?.picture) ?? []].filter(picture => !!picture);
 });
 function groupOf(groups: Map<Geometry, Part[]>, geometry: Geometry, last: Geometry | null, material: Material | undefined, usual: Shader, called: (index: number) => string, index: number) {
   let known = groups.get(geometry);
   if (!known) groups.set(geometry, known = []);
   const shader = material?.shader ?? usual, bare = material?.alpha === "Shadow" && isMesh(geometry), clear = !bare && !!material && material.tint[3] < 1;
-  const art = !bare && material?.image || null, soft = material?.alpha === "Blend", { fine, relief } = bumpsOf(bare ? undefined : material), wrapped = !!(art || fine || relief) && !!material?.repeat;
+  const art = !bare && material?.image || null, soft = material?.alpha === "Blend", wrapped = wrapping(geometry, material);
+  const { fine, relief } = bumpsOf(wrapped, bare ? undefined : material);
   let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.fine === fine && g.relief === relief && g.wrapped === wrapped && g.soft === soft && g.clear === clear && g.bare === bare);
   if (!group) {
     const body = bodyOf(geometry, last), { columns, each: flat = false, wires, whole, box } = body;
     if (!box || !whole) return null;
     if ((art || fine || relief) && wires) throw called(index) + " is lines, and lines take no picture.";
-    if ((art || fine || relief || /\.uv\b/.test(program(shader.source).bare)) && !columns.uv && !flat) throw called(index) + " needs UVs for its material.";
+    const mapped = !!(art || fine || relief) || /\.\s*uv\b/.test(program(shader.source).bare);
+    if (mapped && !columns.uv && !flat) throw called(index) + " needs UVs for its material.";
     const faint = clear || !bare && body.faint, blends = soft && (!!art || !flat);
     known.push(group = {
-      ...body, shader, art, fine, relief, wrapped, bare, soft: blends, faint, clear: clear || !bare && body.clear, closed: faint && !blends && !art && !flat && !!body.closed?.(), items: [], first: 0, instances: 0,
+      ...body, globe: mapped && wrapped === "across", shader, art, fine, relief, wrapped, bare, soft: blends, faint, clear: clear || !bare && body.clear, closed: faint && !blends && !art && !flat && !!body.closed?.(), items: [], first: 0, instances: 0,
       cut: !!art || faint || flat, veiled: faint || blends && !!art, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
       flat: !flat && !body.spots && !body.guessed && box.some(([low, high]) => low === high),
     });
@@ -103,12 +109,13 @@ function place(data: Float32Array, at: number, { x, y, z = up, origin }: Transfo
   return far < widest;
 }
 
-function finish(data: Float32Array, at: number, { soft, art, fine, relief, closed, columns, spots, each, line = [], middle, reach }: Part, material: Material | undefined, index: number) {
+function finish(data: Float32Array, at: number, { soft, art, fine, relief, closed, globe, columns, spots, each, line = [], middle, reach }: Part, material: Material | undefined, index: number) {
   const { tint, roughness, metal, height, repeat } = material ?? (columns.color || spots || each ? white : clay);
   data[at + 3] = index + 1;
   data[at + 7] = typeof roughness === "number" ? max(0.045, min(1, roughness)) : 1;
   data[at + 11] = typeof metal === "number" ? clamp(metal) : 1;
-  data[at + 15] = marks.soft * Number(soft) + marks.art * Number(!!art) + marks.closed * Number(closed) + marks.fine * Number(!!fine) + marks.relief * Number(!!relief);
+  data[at + 15] = marks.soft * Number(soft) + marks.art * Number(!!art) + marks.closed * Number(closed) + marks.fine * Number(!!fine) + marks.relief * Number(!!relief)
+    + marks.globe * Number(globe);
   data[at + 19] = clamp(tint[3]);
   for (let k = 0; k < 3; k++) {
     data[at + 16 + k] = lit(tint[k]);

@@ -68,6 +68,35 @@ pub struct Line {
 }
 
 impl Display {
+    pub(super) fn drop_images(&mut self) {
+        fn clear(root: &mut Root) {
+            if root.image.is_none() && root.children.is_empty() {
+                return;
+            }
+            let part = Arc::make_mut(&mut root.0);
+            part.image = None;
+            for child in &mut part.children {
+                clear(child);
+            }
+        }
+        self.source = None;
+        if let Some(card) = &mut self.card {
+            clear(&mut card.root);
+            if let Some(face) = &mut card.face {
+                clear(face);
+            }
+        }
+        if let Some(layout) = &mut self.field_layout {
+            clear(layout);
+        }
+        if let Some(surface) = self.popup.as_mut().and_then(|popup| popup.surface.as_mut()) {
+            clear(&mut surface.root);
+        }
+        for line in &mut self.lines {
+            clear(&mut line.surface.root);
+        }
+    }
+
     pub fn line(&self, port: &str) -> Option<&Surface> {
         let line = self.lines.iter().find(|line| line.port == port)?;
         Some(&line.surface)
@@ -210,7 +239,7 @@ fn drawn(spec: SvgSpec) -> Result<Arc<gpui::RenderImage>, String> {
     if let Some(image) = image.upgrade() {
         return Ok(image);
     }
-    let (width, height) = (spec.width * 2, spec.height * 2);
+    let (width, height) = (spec.width, spec.height);
     let new = crate::icons::render(&spec.markup, 0xf1f4fa, width, height);
     let new = new.map_err(|error| format!("svg: {error}"))?;
     *image = Arc::downgrade(&new);
@@ -231,16 +260,11 @@ struct ImageSpec {
     #[serde(default)]
     markup: String,
     pixels: Option<ImagePixels>,
-    #[serde(default)]
     columns: u32,
-    #[serde(default)]
     rows: u32,
 }
 
 fn pixels(bytes: Vec<u8>, columns: u32, rows: u32) -> Result<Arc<gpui::RenderImage>, String> {
-    if !(1..=2048).contains(&columns) || !(1..=2048).contains(&rows) {
-        return Err("image: expected 1 to 2048 pixels on a side".into());
-    }
     let bgra = image::RgbaImage::from_raw(columns, rows, bytes)
         .filter(|image| image.as_raw().len() == 4 * columns as usize * rows as usize)
         .ok_or("image: the pixels do not fill it")?;
@@ -270,8 +294,12 @@ impl TryFrom<ImageSpec> for SvgImage {
 
     fn try_from(spec: ImageSpec) -> Result<Self, String> {
         let (width, height) = (spec.width, spec.height);
-        if !(1..=1024).contains(&width) || !(1..=1024).contains(&height) {
-            return Err("SVG dimensions must be between 1 and 1024".into());
+        if width == 0 || height == 0 {
+            return Err("image: expected a positive size".into());
+        }
+        let (columns, rows) = (spec.columns, spec.rows);
+        if !(1..=8192).contains(&columns) || !(1..=8192).contains(&rows) {
+            return Err("image: expected 1 to 8192 pixels on a side".into());
         }
         if let Some(source) = spec.pixels {
             use base64::{Engine as _, prelude::BASE64_STANDARD};
@@ -281,10 +309,11 @@ impl TryFrom<ImageSpec> for SvgImage {
                     .to_vec(),
                 ImagePixels::Inline(data) => {
                     let packed = BASE64_STANDARD.decode(data).map_err(|e| e.to_string())?;
-                    zstd::bulk::decompress(&packed, 4 * 2048 * 2048).map_err(|e| e.to_string())?
+                    zstd::bulk::decompress(&packed, 4 * columns as usize * rows as usize)
+                        .map_err(|e| e.to_string())?
                 }
             };
-            let texture = pixels(bytes, spec.columns, spec.rows)?;
+            let texture = pixels(bytes, columns, rows)?;
             return Ok(Self {
                 width,
                 height,
@@ -293,8 +322,8 @@ impl TryFrom<ImageSpec> for SvgImage {
         }
         let texture = drawn(SvgSpec {
             markup: spec.markup,
-            width,
-            height,
+            width: columns,
+            height: rows,
         })?;
         Ok(Self {
             width,

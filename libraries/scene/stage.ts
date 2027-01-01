@@ -1,10 +1,11 @@
 import { gp, transforms, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, loose, spaces, typeOf, vectors } from "@gemma/core/internal.ts";
+import { clamp, loose, plugged, spaces, typeOf, vectors } from "@gemma/core/internal.ts";
 import { blank, cooled, gripLook, handle, kept, pitch, plot, scaleFor, scaleHeight } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { moved, type Look, type Pen } from "@gemma/ui";
 import { orbit } from "./orbit.ts";
 import type { Placement } from "./placing.ts";
+import { trackball } from "./trackball.ts";
 
 type Hoop = readonly [Vector3, Vector3];
 type Given = Partial<Placement<Vector3>>;
@@ -103,6 +104,7 @@ export function stage({ position, rotation, scale, pivot }: Given, { transform, 
     band(false);
     cube(p, transform, at);
     band(true);
+    p.circle(...hub, ring, plugged("rotation") ? { onPress: false } : { fill: "handle", opacity: 0, cursor: "grab", onDrag: { rotation: trackball(rotation, ring) } });
     const spots = [hub], clear = (v: Vector2) => spots.every(s => distance(s, v) >= 17);
     const grips: (() => void)[] = [];
     const grip = (v: Vector2, onDrag: Look["onDrag"], dot = "bright", square = false) => {

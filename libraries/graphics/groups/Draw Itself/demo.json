@@ -8,7 +8,7 @@
     "over": {
       "kind": "shader",
       "inputs": {
-        "image": "cel.image",
+        "image": "rasterize.image",
         "under": "boat.image",
         "part": "fill.value"
       },
@@ -18,8 +18,8 @@
         "resize": true
       }
     },
-    "cel": {
-      "kind": "cel",
+    "rasterize": {
+      "kind": "rasterize",
       "inputs": {
         "drawing0": "draw-itself.Drawing"
       },

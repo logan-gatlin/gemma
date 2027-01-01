@@ -1,5 +1,5 @@
 use super::{HALTED, Interrupt, Response, STAYS, Shared};
-use crate::{bun_command, profiler, scripts::Scripts, words};
+use crate::{bun_command, profiler, scripts::Scripts, touch, words};
 use gemma_start::watch::{self, Closing};
 use serde_json::json;
 use std::{
@@ -163,6 +163,8 @@ impl Pipes {
                 line.pop();
                 if kind[0] == b'r' {
                     interrupt.ready();
+                } else if kind[0] == b'l' {
+                    interrupt.landed();
                 } else if kind[0] == b'p' {
                     if let Ok(script) = serde_json::from_slice(&line) {
                         profiler::merge(script);
@@ -231,6 +233,7 @@ impl Pipes {
                 format!("request: {}", String::from_utf8_lossy(name))
             })
         });
+        let _asking = touch::ask(owner, bytes);
         self.exchange(input, bytes, blocks)
     }
 
@@ -249,6 +252,7 @@ impl Pipes {
                 .recv()
                 .map_err(|_| io::ErrorKind::UnexpectedEof)?;
             match kind {
+                b'q' => touch::told(&line),
                 b's' => {
                     let path: PathBuf = serde_json::from_slice(&line)?;
                     self.theirs = Some(gemma_shared::open(&path)?);

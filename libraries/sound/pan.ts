@@ -1,6 +1,6 @@
 import { delta, type Vector2, type Sound, type Range, type Step } from "@gemma/core";
 import { glide, next, ramp, stereo, type Ramp } from "@gemma/core/blocks.ts";
-import { controlDrag, period, soundSpan } from "@gemma/core/internal.ts";
+import { controlling, period, soundSpan } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 
 const width = 264, height = 124, ear = { x: width / 2, y: height - 26, r: 19 }, reach = 82;
@@ -29,7 +29,7 @@ function scene(position: number | undefined, sounding: boolean) {
     });
     p.path(`M${x - 5} ${y - r + 2}l5 -8l5 8Z`, "#8d979a");
     p.circle(x, y, r, ["#8d979a", "#4a5458"]);
-    const grip = { cursor: "ew-resize", onDrag: controlDrag("pan", ({ dx }) => ({ pan: dx ? Number((asin(moved(sin(angle), dx, 1 / reach, { min: -1, max: 1, stops: [0] })) * 2 / PI).toPrecision(5)) : position })) } satisfies Look;
+    const grip = { cursor: "ew-resize", onDrag: controlling("pan", ({ dx }) => ({ pan: dx ? Number((asin(moved(sin(angle), dx, 1 / reach, { min: -1, max: 1, stops: [0] })) * 2 / PI).toPrecision(5)) : position })) } satisfies Look;
     p.rect(0, 0, width, height, grip);
     p.circle(...at, 8, { fill: "handle", color: "hand", ...grip });
   }).ports({ input: "sound", output: "sound" });

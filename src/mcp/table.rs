@@ -27,6 +27,8 @@ pub struct Tool {
 pub enum Content {
     Text(String),
     Picture(Vec<u8>),
+    Image(std::sync::Arc<gpui::Image>),
+    File(std::path::PathBuf),
 }
 
 pub type Answer = Result<Vec<Content>, String>;
@@ -63,7 +65,7 @@ pub trait Table: Sized + 'static {
         cx: &mut Context<Self>,
     ) -> Result<(), String>;
 
-    fn recall(&mut self, batch: &str, cx: &mut Context<Self>);
+    fn recall(&mut self, batch: &str, window: &mut Window, cx: &mut Context<Self>);
 
     fn idle(&self, guest: usize) -> bool;
 

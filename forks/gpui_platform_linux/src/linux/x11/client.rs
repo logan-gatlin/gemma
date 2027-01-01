@@ -692,7 +692,7 @@ impl X11Client {
                                     events.push(last_keymap_change_event);
                                 }
 
-                                last_key_release = Some(event);
+                                events.extend(last_key_release.replace(event));
                             }
                             Event::KeyPress(key_press) => {
                                 if let Some(last_keymap_change_event) =
@@ -1179,6 +1179,7 @@ impl X11Client {
             }
             Event::KeyPress(event) => {
                 let window = self.get_window(event.event)?;
+                gpui::frame_observer::timestamp(event.time);
                 let mut state = self.0.borrow_mut();
 
                 let modifiers = modifiers_from_state(event.state);
@@ -1238,12 +1239,14 @@ impl X11Client {
                 drop(state);
                 window.handle_input(PlatformInput::KeyDown(gpui::KeyDownEvent {
                     keystroke,
+                    code: Some(event.detail.into()),
                     is_held: false,
                     prefer_character_input: false,
                 }));
             }
             Event::KeyRelease(event) => {
                 let window = self.get_window(event.event)?;
+                gpui::frame_observer::timestamp(event.time);
                 let mut state = self.0.borrow_mut();
 
                 let modifiers = modifiers_from_state(event.state);
@@ -1262,10 +1265,14 @@ impl X11Client {
                     keystroke
                 };
                 drop(state);
-                window.handle_input(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }));
+                window.handle_input(PlatformInput::KeyUp(gpui::KeyUpEvent {
+                    keystroke,
+                    code: Some(event.detail.into()),
+                }));
             }
             Event::XinputButtonPress(event) => {
                 let window = self.get_window(event.event)?;
+                gpui::frame_observer::timestamp(event.time);
                 let mut state = self.0.borrow_mut();
                 state.restore_cursor_after_hide();
 
@@ -1346,6 +1353,7 @@ impl X11Client {
             }
             Event::XinputButtonRelease(event) => {
                 let window = self.get_window(event.event)?;
+                gpui::frame_observer::timestamp(event.time);
                 let mut state = self.0.borrow_mut();
                 let modifiers = modifiers_from_xinput_info(event.mods);
                 state.modifiers = modifiers;
@@ -1371,6 +1379,7 @@ impl X11Client {
             }
             Event::XinputMotion(event) => {
                 let window = self.get_window(event.event)?;
+                gpui::frame_observer::timestamp(event.time);
                 let mut state = self.0.borrow_mut();
                 state.restore_cursor_after_hide();
                 if window.is_blocked() {

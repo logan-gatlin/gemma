@@ -125,6 +125,13 @@ impl Targets {
         found.map(|i| &self.items[i])
     }
 
+    pub(super) fn left_control(&self, at: Pos) -> Option<HitboxId> {
+        match self.at(at, Some(MouseButton::Left))?.kind {
+            Kind::Control(id, ..) => Some(id),
+            _ => None,
+        }
+    }
+
     fn port(&self, at: Pos, button: Option<MouseButton>) -> Option<(bool, usize, f32)> {
         let item = self.at(at, button)?;
         let Kind::Port(input, index) = item.kind else {
@@ -193,7 +200,7 @@ impl Editor {
                 if dropping
                     && input
                     && snapshot.parents.contains_key(id)
-                    && snapshot.graph.clipped(&snapshot.interfaces, id, port)
+                    && snapshot.graph.clipped(&snapshot.interfaces, id, port, true)
                 {
                     continue;
                 }

@@ -1,6 +1,6 @@
 import { isSound } from "./streams.ts";
 import { fileFilters, light, plural, sound as soundType, texture } from "../libraries/core/internal.ts";
-import type { Kind, Mesh, Picture, Sound } from "../libraries/core/index.ts";
+import type { Kind, Mesh, Picture, Sound, Vector2 } from "../libraries/core/index.ts";
 import type { Drawing } from "../libraries/graphics/drawing.ts";
 import type { Options, Progress } from "./simulation.ts";
 import type { Canvas, Config, Draft, Entry, Fail, FrameRate, Given, Handoff, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Sight, Simulation, Source, State, Step } from "./types.ts";
@@ -147,6 +147,19 @@ export default (given: Given) => {
     return { handle, ticket: hang(handle, onto) };
   }
 
+  function sizes() {
+    const { samples, observed = samples } = graph.live.state;
+    return [...graph.live.plan.keys()].flatMap(id => Object.entries(observed.get(id)?.value ?? {}).flatMap(([port, value]): object[] => {
+      if (isPicture(value)) {
+        const { width, height, format } = pictures.shapeOf(value);
+        return [{ node: id, port, picture: [width, height, format] }];
+      }
+      if (lists.isTable(value)) return value.length > 1 ? [{ node: id, port, items: value.length }] : [];
+      const built = value && typeof value === "object" ? values.about.get(value) : undefined;
+      return built && "vertices" in built ? [{ node: id, port, vertices: built.vertices, triangles: Math.floor(built.vertices / 3) }] : [];
+    }));
+  }
+
   function faults() {
     const { samples, observed = samples } = graph.live.state;
     return Object.fromEntries([...graph.live.plan.keys()].map(id => [id, observed.get(id)?.error ?? faultOf(id)]).filter(([, fault]) => fault));
@@ -232,7 +245,7 @@ export default (given: Given) => {
   }
 
   const Simulation = make.simulation({
-    isPicture, failedIn: pictures.failedIn, evaluate, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, each, before: step => radio.before(step), away: ({ entry: { owner } }) => !graph.compiled && groups.away(owner), arrange: (steps, tick) => addresses.arrange(steps, tick), stale: files => radio.stale(files), outdated: files => addresses.outdated(files), tidy, troubleOf, clocks, watch, Retold,
+    isPicture, failedIn: pictures.failedIn, evaluate, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, each, before: step => radio.before(step), away: ({ entry: { owner } }) => !graph.compiled && groups.away(owner), arrange: (steps, tick) => addresses.arrange(steps, tick), stale: files => radio.stale(files), behind: (step, files) => radio.behind(step, files), outdated: files => addresses.outdated(files), tidy, troubleOf, clocks, watch, Retold,
     live: () => graph.live.plan, waiting: () => background.running(), loading: () => film.loading() || sound.loading(), reading: () => sound.loading() ? sound.reading() : film.reading(),
     detached(id, maker, message) {
       if (graph.compiled?.required?.has(id) ?? true) return false;
@@ -315,6 +328,7 @@ export default (given: Given) => {
   }
 
   async function shutdown() {
+    inspect?.clear();
     doors.close();
     addresses.cancelRequests();
     sound.reset();
@@ -767,6 +781,7 @@ export default (given: Given) => {
     live.state = state;
     if (options.seek && progress.reached && groups.enabled()) groups.install(true);
     if (live !== graph.live) {
+      inspect?.clear();
       graph.live = new Simulation(graph.live.plan, graph.live.hz, live);
       progress.io_changed = true;
       progress.look = 0;
@@ -994,17 +1009,19 @@ export default (given: Given) => {
     groups.wake(id);
   }
 
+  const makeInspector = () => given.inspector?.({ wall: clocks.wall, graph, lists, values, media, steps, radio, seen, faultOf });
+  let inspect: ReturnType<typeof makeInspector>;
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, readWarnings, works, Simulation, groups, radio });
-  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, previewSnapshot, forgetRows, uiAction, aim, describe } = cards;
+  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, previewSnapshot, landed, forgetRows, uiAction, aim, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
       ...tools, reported: cards.reported, connection: addresses.connection, densityOfPage: addresses.density, frameRate: () => { clocks.note(); return graph.compiled ? filmRate[0] / filmRate[1] : pace.rate() ?? 60; }, monitor: () => schemes.entered("screen:", pages.monitor(watch.node?.id ?? "") ?? "") || undefined, delta: clocks.delta,
-      take: (kind: Kind, value: unknown, path: string) => values.checkedValue(kind, values.readOnce(value), path), fromCard, lateTexture, lateMesh, fromRecord: (kind: Kind, value: unknown, path: string) => fromRecord(kind, value, path, false), pixelsAs, columnOf, glance: (value: Picture) => pictures.glance(forDisplay(value)), shrink: (...given: Parameters<typeof pictures.shrink>) => pictures.shrink(...given), print: (bytes: Uint8Array) => new Print(pictures.swapped(bytes)), mediaError: (value: Picture) => mediaError(forDisplay(value)), mediaIn, forDisplay, nodeError, nodeWaits, about: (value: unknown) => lists.isTable(value) ? lists.short(value) : values.about.get(value as object), isPicture, known: pictures.known, real: pictures.real,
+      take: (kind: Kind, value: unknown, path: string) => values.checkedValue(kind, values.readOnce(value), path), fromCard, lateTexture, lateMesh, fromRecord: (kind: Kind, value: unknown, path: string) => fromRecord(kind, value, path, false), pixelsAs, columnOf, glance: (value: Picture) => pictures.glance(forDisplay(value)), print: (bytes: Uint8Array) => new Print(pictures.swapped(bytes)), mediaError: (value: Picture, room?: Vector2) => mediaError(forDisplay(value), room), mediaIn, forDisplay, nodeError, nodeWaits, about: (value: unknown) => lists.isTable(value) ? lists.short(value) : values.about.get(value as object), isPicture, known: pictures.known, real: pictures.real,
       glanceAmong: (value: Picture, count: number) => pictures.glance(forDisplay(value), pictures.roomFor(count)),
       previewAmong(value: Picture, count: number) {
         const handle = forDisplay(value), copy = media.formed(values.about.get(handle));
-        const view = () => pictures.viewOf(handle, false, pictures.roomFor(count));
+        const view = (room = pictures.roomFor(count), stretch = false, pixels = false) => pictures.viewOf(handle, pixels, room, stretch);
         buffers.set(copy, new pictures.Seen(view, null, false, false));
         return copy;
       },
@@ -1013,9 +1030,12 @@ export default (given: Given) => {
       played: () => watch.node?.draft?.play,
       reconnected: (name: string) => watch.node?.draft?.reconnected?.includes(name) ?? false,
       request: addresses.request,
-      view(handle: Picture) {
-        const view = pictures.viewOf(forDisplay(handle));
-        if (view) view.print ??= new Print(view.data as Uint8Array, view.number);
+      view(handle: Picture, room: Vector2) {
+        const view = pictures.viewOf(handle, false, room, true);
+        if (view && !view.print) {
+          view.print = new Print(pictures.print(view), view.number);
+          pictures.printed.set(view.print, new WeakRef(view));
+        }
         return view;
       },
       sketch(drawing: Drawing) {
@@ -1102,6 +1122,9 @@ export default (given: Given) => {
       case "picture": return picture(arg, config);
       case "pose": return pose(arg, config);
       case "photo": return photo(arg);
+      case "inspect":
+        inspect ??= makeInspector();
+        return inspect?.poll(arg, config);
       case "hang": return hang(arg, config, values, extra);
       case "rest": return graphics("pass.ts").rest();
       case "held": return graphics("pass.ts").budget.taken;
@@ -1110,6 +1133,7 @@ export default (given: Given) => {
         return value === undefined ? null : isPicture(value);
       }
       case "faults": return JSON.stringify(faults());
+      case "sizes": return JSON.stringify(sizes());
       case "feeds": return feeds(arg, config);
       case "traceValues": return traceValues();
       case "register":
@@ -1125,6 +1149,7 @@ export default (given: Given) => {
       case "previewPlan": {
         const plan = buildPlan(arg, config, graph.live.hz === values ? graph.live : undefined);
         forgetRows(plan);
+        inspect?.clear();
         Object.assign(graph.live, { plan, hz: values });
         return;
       }
@@ -1133,6 +1158,7 @@ export default (given: Given) => {
         film.reset();
         eyes.reset();
         forgetRows(new Map());
+        inspect?.clear();
         graph.live.plan = new Map();
         return;
       case "spare": return patiently(() => cards.spare(arg, config), "preview");
@@ -1141,6 +1167,7 @@ export default (given: Given) => {
         const playing = !arg.whole && !calm && (arg.view.rate || addresses.playing);
         return patiently(() => previewSnapshot(arg), playing ? "preview" : "calm");
       }
+      case "landed": return patiently(() => landed(arg), "preview");
       case "live": {
         exposed.clear();
         const prior = graph.live.hz === values ? graph.live : undefined;
@@ -1160,6 +1187,7 @@ export default (given: Given) => {
           if (current?.def.request !== def.request || current.def.local !== def.local || current.entry.owner !== entry.owner) addresses.leave(id);
         }
         changedByHand(prior?.plan, next.plan, config, away);
+        inspect?.clear();
         graph.live = next;
         groups.install(!prior, away);
         background.sync(graph.live.plan);
@@ -1188,6 +1216,7 @@ export default (given: Given) => {
         presses.length = 0;
         pressed = action = undefined;
         const { plan, hz } = graph.live;
+        inspect?.clear();
         graph.live = new Simulation(buildPlan([...plan.keys()], [...plan.values()].map(({ entry }) => entry)), hz);
         groups.install(true);
         background.sync();

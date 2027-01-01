@@ -894,7 +894,7 @@ impl Editor {
             _ => None,
         };
         let own = swap.filter(|own| self.kinds().tile(&own.kind) == kind);
-        let mut config = asked.chosen(&node.metadata.choices);
+        let mut config = asked.chosen(&node.metadata.name, &node.metadata.choices);
         config.retain(|key, value| {
             let own = own.and_then(|own| own.saved(key));
             own.or_else(|| node.metadata.config.get(key)) != Some(value)
@@ -1368,21 +1368,22 @@ impl Editor {
         });
     }
 
-    pub(in crate::editor) fn tile_seat(
-        &mut self,
-        kind: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<Pos> {
-        let key = self.kinds().tile(kind).to_owned();
-        let room = &mut self.showroom;
-        let at = room.plan.find(&key)?;
-        let now = Instant::now();
+    pub(in crate::editor) fn scroll_to_tile(&self, kind: &str) -> Option<(Pos, f32)> {
+        let room = &self.showroom;
+        let at = room.plan.find(self.kinds().tile(kind))?;
         let goal = room.plan.reveal(at, room.scroll.end(), &room.space);
-        if goal != room.scroll.end() {
-            room.scroll.leap(goal, room.most(), room.space.height);
-        }
-        if !room.scroll.landed(now) {
-            self.redraw(cx);
+        let middle = pos(
+            room.space.left() + room.space.room() / 2.,
+            BAR + room.space.height / 2.,
+        );
+        Some((middle, room.scroll.lines_to(goal)))
+    }
+
+    pub(in crate::editor) fn tile_seat(&self, kind: &str) -> Option<Pos> {
+        let room = &self.showroom;
+        let at = room.plan.find(self.kinds().tile(kind))?;
+        let now = Instant::now();
+        if room.scroll.moving(now) {
             return None;
         }
         let corner = pos(
@@ -1867,7 +1868,8 @@ impl Editor {
         });
         let hover = cx.listener(Self::hover);
         let button = button.when(open, |s| {
-            s.occlude()
+            s.child(bar::measured(self.aimed.leave.clone()))
+                .occlude()
                 .cursor_pointer()
                 .hover(|s| s.bg(paper::lit()))
                 .on_mouse_down(MouseButton::Left, press)

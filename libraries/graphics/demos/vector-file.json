@@ -11,7 +11,7 @@
         "resize": true
       }
     },
-    "paper": { "kind": "cel", "inputs": { "drawing0": "file.drawing" }, "values": { "size": [1020, 680] } },
+    "paper": { "kind": "rasterize", "inputs": { "drawing0": "file.drawing" }, "values": { "size": [1020, 680] } },
     "file": { "kind": "vector-file", "values": { "file": "libraries/graphics/demos/pinwheel.svg" } },
     "clock": { "kind": "@gemma/motion#clock" }
   }

@@ -1830,10 +1830,11 @@ impl PlatformWindow for X11Window {
             return;
         }
 
-        inner.requires_presentation = matches!(
-            renderer.draw_frame(scene, inner.requires_presentation),
-            DrawStatus::Failed
-        );
+        let status = renderer.draw_frame(scene, inner.requires_presentation);
+        inner.requires_presentation = matches!(status, DrawStatus::Failed);
+        if !inner.requires_presentation {
+            gpui::frame_observer::presented(matches!(status, DrawStatus::Presented));
+        }
 
         if renderer.needs_redraw() {
             inner.force_render_after_recovery = true;

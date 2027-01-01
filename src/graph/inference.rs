@@ -460,6 +460,46 @@ impl Interface {
             .or_else(|| ports.get(self.owner(input, key)?))
     }
 
+    fn widest(&self, input: bool, key: &str) -> Option<[Shape; 2]> {
+        let Some(port) = self.declaration(input, key) else {
+            return Some([Shape::Any, Shape::Any]);
+        };
+        let (mut free, mut conditional) = (false, false);
+        variables(&port.kind, &mut |_, test| {
+            free = true;
+            conditional |= test;
+        });
+        if conditional {
+            return Some([Shape::Any, Shape::Any]);
+        }
+        let bounds = self.signature.bounds();
+        let open = vec![Binding::default(); bounds.len()];
+        free.then(|| [open, bounds].map(|bindings| project(&port.kind, &bindings).0))
+    }
+
+    pub fn could_feed(&self, output: &str, taker: &Self, input: &str) -> bool {
+        let (given, wanted) = (self.widest(false, output), taker.widest(true, input));
+        if given.is_none() && wanted.is_none() {
+            return false;
+        }
+        let own = |spec: &Self, side: bool, key: &str| {
+            let (ports, groups) = match side {
+                true => (&spec.inputs, &spec.groups),
+                false => (&spec.outputs, &spec.output_groups),
+            };
+            let group = || groups.get(key).map(|group| &group.shape);
+            let shape = ports.get(key).or_else(group)?;
+            Some([shape.clone(), shape.clone()])
+        };
+        let given = given.or_else(|| own(self, false, output));
+        let wanted = wanted.or_else(|| own(taker, true, input));
+        wanted
+            .zip(given)
+            .is_none_or(|([open, bound], [given, most])| {
+                open.meets(&given, true) && bound.meets(&most, false)
+            })
+    }
+
     pub(crate) fn declared(&mut self, step: &Step, signature: Arc<NodeSignature>) {
         self.signature = signature;
         self.declare_slots(step);

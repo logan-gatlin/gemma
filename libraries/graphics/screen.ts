@@ -21,7 +21,7 @@ function dashes(x: number, y: number, w: number, h: number) {
   return [y, y + h].map(up => side(w, n => `${x + n} ${up}`)).join("") + [x, x + w].map(along => side(h, n => `${along} ${y + n}`)).join("");
 }
 
-type Row = {
+export type Row = {
   /** The picture to show. */
   image: Picture | undefined;
 };

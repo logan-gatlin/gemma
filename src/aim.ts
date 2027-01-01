@@ -5,7 +5,7 @@ export interface Reached extends Pulled { readonly off: number; readonly spill: 
 export type Try = (pulled: Pulled) => Pick<Reached, "off" | "spill">;
 export interface Room { readonly spots: readonly Vector2[]; readonly drags: boolean; readonly low: Vector2; readonly high: Vector2 }
 
-const strange = 1000, near = 1e-9, least = 1 / 512, turns = 12, starts = 3, still: Vector2 = [0, 0];
+const strange = 1e6, near = 1e-9, least = 1 / 512, turns = 12, starts = 3, still: Vector2 = [0, 0];
 
 const whole = (parts: readonly number[]) => Math.sqrt(parts.reduce((sum, part) => sum + part * part, 0));
 
@@ -33,8 +33,18 @@ function paired(few: readonly unknown[], many: readonly unknown[]) {
 export const cost = ({ off, spill }: Pick<Reached, "off" | "spill">) => Math.hypot(off, spill);
 const moved = ([x, y]: Vector2, turn: number, by: number): Vector2 => [x + by * Math.cos(2 * Math.PI * turn / turns), y + by * Math.sin(2 * Math.PI * turn / turns)];
 
+export function hope(attempt: Try, { spots: [press], drags }: Room): number {
+  const ways = drags ? [4, 16].flatMap(by => Array.from({ length: 8 }, (_, i) => moved(still, i * turns / 8, by))) : [still];
+  return Math.min(...ways.map(way => cost(attempt({ press, way, fine: still }))));
+}
+
 export function reach(attempt: Try, { spots, drags, low, high }: Room, was: number, late: () => boolean): Reached | undefined {
-  const tried = (pulled: Pulled): Reached => ({ ...pulled, ...attempt(pulled) });
+  let top: Reached | undefined;
+  const tried = (pulled: Pulled): Reached => {
+    const made = { ...pulled, ...attempt(pulled) };
+    if (!top || cost(made) < cost(top)) top = made;
+    return made;
+  };
   const inside = ({ press, way, fine }: Pulled) => [0, 1].every(side => {
     const at = press[side] + way[side] + fine[side];
     return at >= low[side] && at <= high[side];
@@ -59,7 +69,7 @@ export function reach(attempt: Try, { spots, drags, low, high }: Room, was: numb
     if (!best || cost(found) < cost(best)) best = found;
     if (!cost(best) || late()) break;
   }
-  return best && centred(best);
+  return top && centred(best && cost(best) <= cost(top) ? best : top);
 
   function descend(start: Reached): Reached {
     let own = start;

@@ -221,12 +221,12 @@ impl Graph {
         })
     }
 
-    pub fn clipped(&self, interfaces: &Interfaces, child: &str, port: &str) -> bool {
+    pub fn clipped(&self, interfaces: &Interfaces, child: &str, port: &str, input: bool) -> bool {
         let Some((host, field, binding)) = self.mounted(child) else {
             return false;
         };
         interfaces.get(host).is_some_and(|spec| {
-            spec.slot_clips(field, binding, true)
+            spec.slot_clips(field, binding, input)
                 .values()
                 .any(|name| name == port)
         })

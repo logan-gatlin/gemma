@@ -163,6 +163,8 @@ pub(super) enum Item {
     Ask(Want, String),
     AddNode,
     SelectAll,
+    Untangle(Option<Vec<String>>),
+    Chat,
     Transfer(Transfer),
     Channels,
     Wireless(Vec<Connection>),
@@ -202,8 +204,8 @@ pub(super) enum Item {
     Put(String),
     Take(String),
     Rename(Thing),
-    Copy(PathBuf),
-    Export(PathBuf),
+    Copy(crate::editor::projects::Target),
+    Export(crate::editor::projects::Target),
     Folder(PathBuf),
     Remove(Thing),
     Device(Target, String),
@@ -280,6 +282,8 @@ impl Item {
             Self::FindInProject | Self::FindSlow => (Art::Find, YELLOW, 3),
             Self::Trace(_) => (Art::Find, YELLOW, 2),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
+            Self::Chat => (Art::Words, ORANGE, 6),
+            Self::Untangle(_) => (Art::Tree, GREEN, 8),
             Self::SelectAll => (Art::Dots, YELLOW, 6),
             Self::Channels => (Art::Radio, CREAM, 5),
             Self::Wireless(_) => (Art::Radio, YELLOW, 6),
@@ -1230,7 +1234,10 @@ impl Editor {
                     .sometimes(self.open_group().is_some())
             },
             self.clock_choice(),
+            Choice::new(Item::Chat, "Chat"),
             Choice::new(Item::Channels, "Channels"),
+            Choice::new(Item::Untangle(None), "Untangle")
+                .sometimes(self.canvas_cards().nth(1).is_some()),
             Choice::new(Item::SelectAll, "Select all")
                 .keys("Ctrl+A")
                 .between(TOP, 2, self.selectable_cards().next().is_some()),
@@ -1366,6 +1373,10 @@ impl Editor {
             return;
         };
         let held = self.wire_source.is_some() && self.laid.is_some();
+        let folder = match self.choices().map(|choices| &choices.whose) {
+            Some(Whose::Thing(Thing::Project(project), _)) => Some(project.clone()),
+            _ => None,
+        };
         if !self.stays_after(&item) {
             self.shut_popup(window, cx);
         }
@@ -1408,6 +1419,8 @@ impl Editor {
             Item::AddNode => self.toggle_library(false, Some(at), window, cx),
             Item::Transfer(transfer) => self.transfer_cards(transfer, Some(at), view, cx),
             Item::SelectAll => self.select_all_cards(),
+            Item::Chat => cx.emit(TabEvent::Chat),
+            Item::Untangle(cards) => self.untangle(cards, cx),
             Item::Channels => self.open_channels(None, window, cx),
             Item::Wireless(wires) => self.make_wireless(wires, window.viewport_size()),
             Item::Insert(wire) => self.insert_node(wire, at, window, cx),
@@ -1475,6 +1488,19 @@ impl Editor {
             Item::Rename(thing) => self.rename_thing(thing, press, window, cx),
             Item::Copy(project) => self.copy_project(project, press, cx),
             Item::Export(project) => cx.emit(TabEvent::Exports(project)),
+            Item::Folder(path) if let Some(project) = folder => {
+                let check =
+                    crate::editor::disk::read(cx.background_executor(), move || project.check());
+                cx.spawn(async move |this, cx| {
+                    let checked = check.await;
+                    let _ = this.update(cx, |this, cx| match checked {
+                        Some(Ok(())) => cx.reveal_path(&path),
+                        Some(Err(error)) => this.refuse(error.to_string()),
+                        None => this.refuse(crate::editor::disk::SILENT),
+                    });
+                })
+                .detach();
+            }
             Item::Folder(path) => cx.reveal_path(&path),
             Item::Remove(thing) => self.throw_away(thing, press, cx),
             Item::Unavailable => {}

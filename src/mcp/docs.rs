@@ -763,7 +763,7 @@ pub fn schema() -> Value {
     })
 }
 
-pub const TOLD: &str = "The Gemma website explains how to write nodes in JavaScript, TypeScript or WGSL and how to lay out projects. Give `search` for the best part in full and links to others, `read` for a whole page or part, neither for the list of pages. Give the link that accompanies each part as a reference. For a specific node, look it up in the library or inspect its card for its actual fields and ports. For compiled classes, the execute row types declare the ports. The outer arrays are batches. A cable may carry a union if at least one member fits. Other rows give a warning.";
+pub const TOLD: &str = "Use `find` first for nodes to connect. These pages explain project layout and, for a missing operation, how to write a node in JavaScript, TypeScript or WGSL. Give `search` for the best part in full and links to others, `read` for a whole page or part, neither for the list of pages. Give the link that accompanies each part as a reference. For a specific node, look it up in the library or inspect its card for its actual fields and ports. For compiled classes, the execute row types declare the ports. The outer arrays are batches. A cable may carry a union if at least one member fits. Other rows give a warning.";
 
 pub fn answer(with: &Value) -> Result<String, String> {
     let given = |key: &str| {

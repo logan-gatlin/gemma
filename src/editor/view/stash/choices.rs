@@ -133,7 +133,7 @@ impl Editor {
                 return Some(Choice::new(Item::Order(errand, from), text).side(name));
             }
             let lay = Choice::new(Item::Lay(Laid::Picture(errand), drawing()?), text);
-            Some(lay.side(Some("Adds a Cel".into())))
+            Some(lay.side(Some("Adds Rasterize".into())))
         };
         let drawn = !save && (given.is_some() || drawing().is_some());
         let here = self.saving_film().filter(|_| {
@@ -231,6 +231,10 @@ impl Editor {
             });
         } else {
             list.push(Choice::new(Item::Group, "Group").keys("Ctrl+G"));
+            list.push(Choice::new(
+                Item::Untangle(Some(cards.to_vec())),
+                "Untangle",
+            ));
             let under = self.node_at(at).map(|(id, _)| id);
             let under = under.filter(|id| self.selected.contains(*id));
             let out = Item::Deselect(under.unwrap_or_default().to_owned());

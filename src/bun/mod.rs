@@ -55,14 +55,31 @@ struct State {
     starting: bool,
     unwatched: bool,
     ready: Option<Box<dyn Fn() + Send>>,
+    landed: Option<Box<dyn Fn() + Send>>,
     unheard: bool,
     validation: Option<Interrupt>,
     stuck: Option<usize>,
+    #[cfg(not(target_family = "wasm"))]
+    owner: gemma_shared::profiler::Owner,
+    #[cfg(not(target_family = "wasm"))]
+    steps: Vec<gemma_shared::touch::Name>,
 }
 
 impl State {
     fn halted(&self) -> bool {
         self.ended || self.job && self.cancelled
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn holds(&self) {
+        let code = self.beat.as_ref().map_or(0, |beat| beat.node as usize);
+        if let Some(code) = code.checked_sub(1)
+            && let Some(name) = self.steps.get(code / 2)
+        {
+            let stage = if code % 2 == 1 { "card" } else { "node" };
+            let holds = gemma_shared::touch::What::Holds(stage, *name);
+            gemma_shared::touch::beat_of(self.owner, holds);
+        }
     }
 }
 
@@ -162,6 +179,17 @@ impl Interrupt {
         state.ready = Some(Box::new(notify));
     }
 
+    pub fn on_landed(&self, notify: impl Fn() + Send + 'static) {
+        self.0.0.lock().unwrap().landed = Some(Box::new(notify));
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn landed(&self) {
+        if let Some(notify) = &self.0.0.lock().unwrap().landed {
+            notify();
+        }
+    }
+
     #[cfg(not(target_family = "wasm"))]
     fn ready(&self) {
         let mut state = self.0.0.lock().unwrap();
@@ -176,6 +204,11 @@ impl Interrupt {
         let result = work();
         self.0.0.lock().unwrap().job = false;
         result
+    }
+
+    pub fn finish<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
+        let state = self.0.0.lock().unwrap();
+        (!state.halted()).then(work)
     }
 
     pub fn cancel(&self) {
@@ -250,6 +283,8 @@ impl Interrupt {
                         state = wake.wait_timeout(state, limit / 16).unwrap().0;
                         continue;
                     }
+                    #[cfg(not(target_family = "wasm"))]
+                    state.holds();
                     let process = state.child.as_ref().map_or(0, Child::id);
                     let asking = state.asking;
                     let first = state.starved.is_none();
@@ -579,6 +614,10 @@ impl Bun {
 
     pub fn profile_as(&mut self, owner: gemma_shared::profiler::Owner) {
         self.owner = owner;
+        #[cfg(not(target_family = "wasm"))]
+        {
+            self.interrupt.0.0.lock().unwrap().owner = owner;
+        }
     }
 
     pub fn move_to(&mut self, from: &Path, to: &Path, copied: bool) -> Result<(), String> {
@@ -795,6 +834,14 @@ impl Bun {
             .map(|(_, plan)| plan.clone());
         let mut plan = Plan::new(steps, ticks, previous.as_deref());
         plan.away = away;
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let names = plan
+                .steps
+                .iter()
+                .map(|step| gemma_shared::touch::name(&step.id));
+            self.interrupt.0.0.lock().unwrap().steps = names.collect();
+        }
         self.call(&plan.request(operation, previous.as_deref()), &[])?;
         self.samples.forget(&plan, previous.as_deref());
         self.disabled.keep(&plan);

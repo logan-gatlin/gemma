@@ -1064,7 +1064,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     };
     let current: Calls | undefined, raw: readonly unknown[], base: Results, draft: Draft, frame: Frame;
     let clock: Clock, zero: Clock, outer: Draft, old: Sample | undefined, previous: Memory | null = null;
-    let tick = -1, value: Results | undefined, last: Results | undefined;
+    let tick = -1, value: Results | undefined, last: Results | undefined, elapsed: number | undefined;
     const wake = () => { draft.timed = 2; };
     const call = () => {
       if (!local) throw def.error;
@@ -1110,7 +1110,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (!copyId) {
         media.last = frame;
         calls.samples.set(id, {
-          inputs: last, raw, value: result, tick: clock.tick, previous, timeout: original.timeout, refused: rejected, answered: draft.answered, offered: draft.offered, timed: draft.timed, error: draft.fault ?? draft.error,
+          slot: { tick: clock.tick, elapsed }, inputs: last, raw, value: result, tick: clock.tick, previous, timeout: original.timeout, refused: rejected, answered: draft.answered, offered: draft.offered, timed: draft.timed, error: draft.fault ?? draft.error,
           fault: draft.fault, files: draft.effects?.files, passing: draft.effects?.passing, drawn: draft.effects?.drawn, report: draft.reported,
         });
         calls.changed?.add(id);
@@ -1154,6 +1154,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         const parent = watch.node, calls = parent?.draft?.calls;
         if (!parent || !calls) return fail(field, "execute is only available during a host call");
         if (current !== calls) prepare(calls, parent);
+        elapsed = undefined;
         value = undefined;
         draft.answered = false;
         try {
@@ -1215,11 +1216,15 @@ export default (api: Shared & Values & Kinds & Media) => {
             if (fault && sameValue(answer.inputs, last)) throw fault.error;
             value = answer.value;
             draft.answered = result.answered;
-          } else if (probe.on) {
-            const start = probe.now();
+          } else {
+            const start = probe.on ? probe.now() : 0, at = clocks.wall();
             try { value = clocks.within(when, call, wake); }
-            finally { probe.add("execute", original.id, start); }
-          } else value = clocks.within(when, call, wake);
+            finally {
+              elapsed = clocks.wall() - at;
+              if (start) probe.add("execute", original.id, start);
+              probe.ran("execute", original.id, elapsed);
+            }
+          }
           if (!draft.answered || !value) return;
           if (grouped) return value;
           if (quick && result) return { [result.key]: value[result.name] };
@@ -1228,7 +1233,7 @@ export default (api: Shared & Values & Kinds & Media) => {
           return bundle ? bundle(answer) : answer;
         } catch (error) {
           value = undefined;
-          draft.fault = trace(error);
+          media.lastError = draft.fault = trace(error);
           throw error;
         } finally {
           calls.values?.set(original.id, value);
@@ -1239,6 +1244,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     };
   }
 
+  const fieldReaders = new WeakSet<Function>();
   let serial = 0;
   function buildPlan(order: readonly string[], changed: readonly Entry[], previous?: { readonly plan: Plan }, heard?: (name: string) => void) {
     const entries = new Map(changed.map(entry => [entry.id, entry]));
@@ -1288,12 +1294,13 @@ export default (api: Shared & Values & Kinds & Media) => {
       const runner: Runner = { id, def, config, slots, wants: inputs, outputs, media, hands: handing({ def, wants: inputs, media }) };
       function run(values: Results, previous: Memory | null, draft: Draft) {
         if (def.background) return runNode(runner, values, previous, draft);
-        const start = probe.on ? probe.now() : 0;
+        const start = probe.on ? probe.now() : 0, at = clocks.wall();
         let result: Results;
         try {
           result = runNode(runner, values, previous, draft) as Results;
         } finally {
           if (start) probe.add("execute", id, start);
+          probe.ran("execute", id, clocks.wall() - at);
         }
         for (const port of held) pictures.hold(result[port]);
         return result;
@@ -1313,13 +1320,14 @@ export default (api: Shared & Values & Kinds & Media) => {
           if (value === local.initial[key]) value = snapshot(value, key);
           (local.changed ??= new Set()).add(key);
         }
+        const get = () => {
+          const runner = watch.node?.draft?.runner;
+          if (runner?.def.local === local) runner.hands.note(asked[key]);
+          return value;
+        };
+        fieldReaders.add(get);
         Object.defineProperty(local.node, key, {
-          enumerable: descriptor.enumerable, configurable: true,
-          get() {
-            const runner = watch.node?.draft?.runner;
-            if (runner?.def.local === local) runner.hands.note(asked[key]);
-            return value;
-          },
+          enumerable: descriptor.enumerable, configurable: true, get,
           set(next) {
             if (next !== value) (local.changed ??= new Set()).add(key);
             value = next;
@@ -1436,9 +1444,10 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (typeof key !== "string") return local.memory = true;
       if (Object.hasOwn(step.wants, key) || Object.hasOwn(step.def.names, key) || Object.hasOwn(step.def.signature.slots, key)) continue;
       const value = node[key];
+      if (value === undefined && !Object.hasOwn(initial, key)) continue;
       if (Object.hasOwn(local.defaults, key)) {
         if (Object.hasOwn(local.values, key) && sameValue(value, step.config[key])) continue;
-        if (value !== initial[key] && sameValue(value, local.defaults[key].value)) continue;
+        if (sameValue(value, local.defaults[key].value)) continue;
       }
       if (value !== initial[key] || !Object.hasOwn(initial, key) || value && typeof value === "object" && !Object.isFrozen(value)) return local.memory = true;
     }
@@ -1546,10 +1555,12 @@ export default (api: Shared & Values & Kinds & Media) => {
         outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
         if (required && (!draft.threw || tookTooLong(error) || draft.dependency || error instanceof Retold && error.failed)) throw strictly(step, draft.dependency ? new Retold(draft.dependency.message, draft.dependency.by) : error);
         const text = excuse(effectsOf(draft), error, clock);
+        if (text) media.lastError = text;
         if (strict && text && text !== old?.error) warned.push([step.id, text]);
         return { raw, inputs, tick, fault: text, place: troubleOf(error).place ?? draft.place, files: draft.effects?.files, report: draft.reported, timed: timeout ? timeout.timed : Math.max(timed, draft.timed ?? 0), value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects?.passing, drawn: old?.drawn,
           previous: troubleOf(error).passing === "gone" ? null : previous };
       } finally {
+        if (runs && !missing && !step.def.background) media.elapsed = clocks.wall() - frame.start;
         if (step.def.local) media.remembers = remembers(step);
         reads.end(whole);
         frame.draft = undefined;
@@ -1560,6 +1571,6 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   return {
     TRIES, hold, note, stuckAt, enter, leave, each, disable, retry, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, stopped, endTurn, runNode, localValues, tools,
-    resolveValues, buildPlan, detach, excuse, evaluate,
+    resolveValues, buildPlan, detach, excuse, evaluate, fieldReaders, remembers,
   };
 };

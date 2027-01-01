@@ -11,7 +11,7 @@ interface Stages { readonly over?: string; readonly ahead?: string | null; reado
 export interface Part<C = number> extends Stages {
   readonly code: number; readonly vertex: string; readonly constants?: Table<number>; readonly own?: number;
   readonly columns: readonly (C | null)[]; readonly levels?: readonly { readonly index: C; readonly count: number }[]; readonly spots?: C | null; readonly args?: C | null; readonly wires?: readonly (C | null)[] | null;
-  readonly images: readonly (number | null)[]; readonly wide?: boolean; readonly wrapped?: boolean; readonly each?: boolean; readonly copied?: boolean;
+  readonly images: readonly (number | null)[]; readonly wide?: boolean; readonly wrapped?: boolean | "across"; readonly each?: boolean; readonly copied?: boolean;
   readonly count: number; readonly instances: number; readonly runs: readonly Run[];
 }
 export interface Own<C = number> { readonly numbers: Float32Array; readonly images: readonly (number | null)[]; readonly lists: readonly C[] }
@@ -53,7 +53,7 @@ function makeKit({ device, flags }: Tools) {
   const kit = {
     view: layout({ visibility, buffer: { type: "uniform" } }, { visibility, ...read }, read, read,
       { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth", viewDimension: "2d-array" } }, { sampler: {} }, { texture: {} }, { texture: {} }, { texture: { sampleType: "unfilterable-float" } }),
-    skin: layout({ texture: {} }, ...Array.from({ length: 1 + wires }, () => ({ visibility: VERTEX, ...read })), { texture: {} }, { texture: {} }, { sampler: {} }),
+    skin: layout({ texture: {} }, ...Array.from({ length: 1 + wires }, () => ({ visibility: VERTEX, ...read })), { texture: {} }, { texture: {} }, { sampler: {} }, { sampler: {} }),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
     peels: layout({ buffer: { type: "uniform" } }, { texture: { sampleType: "depth", multisampled: true } }, { texture: { sampleType: "depth" } }, { texture: { sampleType: "depth" } }),
     level: layout({ texture: { sampleType: "depth" } }),
@@ -61,6 +61,7 @@ function makeKit({ device, flags }: Tools) {
     gather: layout({ buffer: { type: "uniform" } }, read, read, { texture: { sampleType: "depth", multisampled: true } }),
     smooth: layout({ texture: { sampleType: "unfilterable-float", multisampled: true } }, { texture: { sampleType: "depth", multisampled: true } }, { buffer: { type: "uniform" } }),
     samplers: [device.createSampler(fine), device.createSampler({ compare: "greater-equal", magFilter: "linear", minFilter: "linear" })],
+    across: device.createSampler({ ...fine, addressModeU: "repeat" }),
     tiled: device.createSampler({ ...fine, addressModeU: "repeat", addressModeV: "repeat" }),
     open: device.createTexture({ size: [1, 1], format, usage: use.TEXTURE_BINDING | use.RENDER_ATTACHMENT }).createView({ dimension: "2d-array" }),
     unpeeled: device.createTexture({ size: [1, 1], format, usage: use.TEXTURE_BINDING | use.RENDER_ATTACHMENT }).createView(),
@@ -174,11 +175,11 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
     return views;
   }
   async function skinOf({ images: [art, fine = null, relief = null], wrapped, spots, wires: given }: Part) {
-    const [first, ...more] = await viewsOf([art, fine, relief]);
+    const [first, ...more] = await viewsOf([art, fine, relief]), lookup = wrapped === "across" ? kit.across : kit.samplers[0];
     return group(kit.skin, [first, { buffer: spots ? stored(spots) : kit.still }, ...Array.from({ length: wires }, (_, i) => {
       const wire = given?.[i];
       return { buffer: wire ? stored(wire) : kit.ones };
-    }), ...more, wrapped ? kit.tiled : kit.samplers[0]]);
+    }), ...more, wrapped === true ? kit.tiled : lookup, lookup]);
   }
   const owns: GPUBindGroup[] = [];
   for (const own of job.own)

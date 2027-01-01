@@ -2169,12 +2169,19 @@ impl PlatformWindow for WaylandWindow {
             let callback = state.surface.frame(&state.globals.qh, state.surface.id());
             state.pending_frame_callback = Some(callback);
         }
+        if let Some(presentation) = &state.globals.presentation
+            && let Some(frame) = gpui::frame_observer::wanted()
+        {
+            presentation.feedback(&state.surface, &state.globals.qh, frame);
+        }
         match renderer.draw_frame(scene, force) {
             DrawStatus::Presented => {
+                gpui::frame_observer::presented(true);
                 state.presentation = PresentationState::Presented;
                 self.0.frame_loop.set(FrameLoop::AwaitingCallback);
             }
             DrawStatus::Unchanged => {
+                gpui::frame_observer::presented(false);
                 state.surface.commit();
                 self.0.frame_loop.set(FrameLoop::AwaitingCallback);
             }

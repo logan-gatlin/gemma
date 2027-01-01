@@ -210,6 +210,17 @@ async fn every_solid_is_closed_and_wound_outward_with_exact_seams() {
                     }
                 }
 
+                if shape == "Sphere" {
+                    assert_eq!(solid.ids(), [0]);
+                    assert_eq!(solid.faces.as_array().unwrap().len(), 1);
+                    let mut shared = BTreeMap::new();
+                    for v in &solid.vertices {
+                        assert!(v.uv.iter().all(|n| (0.0..=1.0).contains(n)));
+                        let sample = (v.normal, v.uv);
+                        assert_eq!(*shared.entry(v.bits()).or_insert(sample), sample, "{name}");
+                    }
+                    continue;
+                }
                 for face in 0..6 {
                     for edge in 0..4 {
                         let next = &solid.faces[face]["neighbors"][edge];
@@ -228,6 +239,13 @@ async fn every_solid_is_closed_and_wound_outward_with_exact_seams() {
             }
         }
     }
+}
+
+fn directions() -> [Vec3; 3] {
+    let unit = |v: Vec3| v.map(|n| n / length(v));
+    let front = unit([500., 400., 700.]);
+    let right = unit(cross([0., 1., 0.], front));
+    [right, cross(front, right), front]
 }
 
 #[tokio::test]
@@ -252,23 +270,17 @@ async fn normals_and_lengths_match_the_true_ellipsoid() {
                 v.normal
             );
         }
-        for id in 0..6 {
-            for axis in 0..2 {
-                let mut line: Vec<_> = ball
-                    .vertices
-                    .iter()
-                    .filter(|v| v.face == id && v.uv[1 - axis] == 0.5)
-                    .map(|v| ((v.uv[axis] * 32.) as i64, v.at()))
-                    .collect();
-                line.sort_by_key(|(i, _)| *i);
-                line.dedup_by_key(|(i, _)| *i);
-                let long: f64 = line.windows(2).map(|w| length(minus(w[1].1, w[0].1))).sum();
-                let told = ball.faces[id]["size"][axis].as_f64().unwrap();
-                assert!(
-                    (long / told - 1.).abs() < 1e-3,
-                    "{id}/{axis}: {long} {told}"
-                );
-            }
+        let [right, up, front] = directions();
+        for (axis, along) in [right, up].into_iter().enumerate() {
+            let point = |i: i32| {
+                let a = i as f64 * std::f64::consts::PI / 2048.;
+                [0, 1, 2].map(|k| half[k] * (front[k] * a.cos() + along[k] * a.sin()))
+            };
+            let long: f64 = (1..=(4096 >> axis))
+                .map(|i| length(minus(point(i), point(i - 1))))
+                .sum();
+            let told = ball.faces[0]["size"][axis].as_f64().unwrap();
+            assert!((long / told - 1.).abs() < 1e-4, "{axis}: {long} {told}");
         }
     }
 }
@@ -285,8 +297,6 @@ async fn faces_and_vertices_keep_their_identity() {
     };
     for settings in [
         json!({"divisions": 5, "width": 4, "height": 0.01}),
-        json!({"divisions": 5, "shape": "Sphere"}),
-        json!({"divisions": 5, "shape": "Sphere", "depth": 9}),
         json!({"divisions": 5, "height": 0}),
     ] {
         let other = made(&mut engine, settings);
@@ -301,15 +311,18 @@ async fn faces_and_vertices_keep_their_identity() {
     for (a, b) in cube.vertices.iter().zip(&ball.vertices) {
         assert!((0..3).all(|k| a.position[k] * b.position[k] >= 0.));
     }
-    let fine = made(&mut engine, json!({"divisions": 10, "shape": "Sphere"}));
-    let known: BTreeMap<_, _> = fine
-        .vertices
-        .iter()
-        .map(|v| ((v.face, v.uv.map(|n| (n * 10.).round() as i64)), v.at()))
-        .collect();
+    let oblong = made(
+        &mut engine,
+        json!({"divisions": 5, "shape": "Sphere", "depth": 9}),
+    );
+    assert_eq!(names(&ball), names(&oblong));
+    let [right, up, front] = directions();
     for v in &ball.vertices {
-        let twin = known[&(v.face, v.uv.map(|n| (n * 10.).round() as i64))];
-        assert!(close(v.at(), twin, 1e-7));
+        let [s, t] = v.uv;
+        let [a, b] = [(s - 0.5) * 2., t - 0.5].map(|n| n * std::f64::consts::PI);
+        let expected = [0, 1, 2]
+            .map(|k| b.cos() * (a.sin() * right[k] + a.cos() * front[k]) + b.sin() * up[k]);
+        assert!(close(v.normal, expected, 1e-6));
     }
     let sheet = made(
         &mut engine,
@@ -420,22 +433,26 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
             2 => [1. - t, 1.],
             _ => [0., 1. - t],
         };
-        let hinges = [
-            (0, 1, 1, 3),
-            (1, 1, 2, 3),
-            (2, 1, 3, 3),
-            (3, 1, 0, 3),
-            (0, 2, 4, 0),
-            (1, 2, 4, 1),
-            (2, 2, 4, 2),
-            (3, 2, 4, 3),
-            (0, 0, 5, 2),
-            (1, 0, 5, 1),
-            (2, 0, 5, 0),
-            (3, 0, 5, 3),
-        ];
+        let hinges = if shape == "Sphere" {
+            &[(0, 1, 0, 3)][..]
+        } else {
+            &[
+                (0, 1, 1, 3),
+                (1, 1, 2, 3),
+                (2, 1, 3, 3),
+                (3, 1, 0, 3),
+                (0, 2, 4, 0),
+                (1, 2, 4, 1),
+                (2, 2, 4, 2),
+                (3, 2, 4, 3),
+                (0, 0, 5, 2),
+                (1, 0, 5, 1),
+                (2, 0, 5, 0),
+                (3, 0, 5, 3),
+            ][..]
+        };
         let mut spots = Vec::new();
-        for (a, i, b, k) in hinges {
+        for &(a, i, b, k) in hinges {
             for t in [0., 0.13, 0.5, 0.77, 1.] {
                 let ([u, v], [s, t]) = (on(i, t), on(k, 1. - t));
                 spots.extend([[a as f64, u, v], [b as f64, s, t]]);
@@ -452,4 +469,28 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
             }
         }
     }
+    let points = probe(
+        json!({"shape":"Sphere","width":2,"height":2,"depth":2,"divisions":8}),
+        vec![
+            [0., 0.5, 0.5],
+            [0., 0.75, 0.5],
+            [0., 0., 0.5],
+            [0., 0.3, 1.],
+            [0., 0.9, 1.],
+            [0., 0.2, 0.],
+        ],
+    );
+    let [right, up, front] = directions();
+    let opposite = |v: Vec3| v.map(|n| -n);
+    for (point, expected) in
+        points
+            .iter()
+            .zip([front, right, opposite(front), up, up, opposite(up)])
+    {
+        assert!(close(point[0], expected, 0.015));
+        assert!(close(point[1], expected, 1e-6));
+    }
+    assert!(close(points[0][2], right, 1e-6));
+    assert!(close(points[0][3], up, 1e-6));
+    assert!(close(points[3][0], points[4][0], 1e-6));
 }

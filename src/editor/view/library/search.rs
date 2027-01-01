@@ -154,7 +154,10 @@ impl Search {
         self.words.iter().all(|word| name.contains(word))
     }
 
-    pub fn chosen(&self, choices: &IndexMap<String, Config>) -> Config {
+    pub fn chosen(&self, name: &str, choices: &IndexMap<String, Config>) -> Config {
+        if self.names(name) {
+            return Config::default();
+        }
         let count = self.words.len();
         let ends = (0..count).flat_map(|from| (from + 1..=count).map(move |to| from..to));
         let runs: Vec<_> = ends.map(|run| self.words[run].concat()).collect();
@@ -330,13 +333,15 @@ mod tests {
         let modes = modes.into_iter().collect();
         for (text, mode) in [
             ("color", Some("Color")),
+            ("Match Color", None),
+            ("match-color", None),
             ("a color burn", Some("Color Burn")),
             ("color bu", Some("Color Burn")),
             ("bright col", None),
             ("or", Some("OR")),
             ("<", Some("<")),
         ] {
-            let chosen = Search::new(text).chosen(&modes);
+            let chosen = Search::new(text).chosen("Match Color", &modes);
             assert_eq!(chosen.get("mode").and_then(|mode| mode.as_str()), mode);
         }
     }

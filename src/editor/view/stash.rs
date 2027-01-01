@@ -24,6 +24,7 @@ use std::{
 
 #[derive(Default)]
 pub(in crate::editor) struct Stash {
+    pub(in crate::editor) project: Option<super::files::Writing>,
     list: Vec<Arc<Saved>>,
     scan: Option<Task<()>>,
     due: bool,
@@ -38,7 +39,7 @@ pub(in crate::editor) struct Stash {
 pub(super) enum Thing {
     Node(String),
     Saved(Arc<Saved>),
-    Project(PathBuf),
+    Project(projects::Target),
 }
 
 impl Editor {
@@ -102,11 +103,11 @@ impl Editor {
                 Some((kind.metadata.name.clone(), path.clone()))
             }
             Thing::Saved(saved) => Some((saved.name.clone(), saved.path.clone())),
-            Thing::Project(path) => Some((projects::title(path), path.clone())),
+            Thing::Project(path) => Some((projects::title(path), path.path.clone())),
         }
     }
 
-    pub(super) fn owns(&self, kind: &str) -> bool {
+    pub(in crate::editor) fn owns(&self, kind: &str) -> bool {
         let project = &self.worker.snapshot.project;
         let kind = self.worker.library.get(kind);
         kind.is_some_and(|kind| editable(project, split(&kind.stem).0))
@@ -142,14 +143,16 @@ impl Editor {
             Thing::Project(path) => {
                 let gallery = self.gallery.clone();
                 if let Some(gallery) = &gallery {
-                    gallery.update(cx, |gallery, cx| gallery.throw(path.clone(), cx));
+                    gallery.update(cx, |gallery, cx| gallery.throw(path.path.clone(), cx));
                 }
                 let project = path.clone();
                 let work = cx.background_spawn(async move {
+                    path.check()?;
                     let name = projects::title(&path);
-                    Ok(Some(Note::in_trash(&name, home::remove(&path)?)))
+                    let note = Note::in_trash(&name, home::remove(&path)?);
+                    Ok((path.path, Some(note)))
                 });
-                self.follow_work(at, work, cx, move |done, cx| {
+                self.follow_project(at, work, cx, move |done, cx| {
                     if let Some(gallery) = gallery {
                         gallery.update(cx, |gallery, cx| gallery.thrown(&project, done, cx));
                     }
@@ -164,11 +167,17 @@ impl Editor {
         });
     }
 
-    pub(super) fn copy_project(&mut self, project: PathBuf, at: Pos, cx: &mut Context<Self>) {
-        self.work(at, cx, move || {
-            home::duplicate(&project)?;
-            Ok(None)
+    pub(super) fn copy_project(
+        &mut self,
+        project: projects::Target,
+        at: Pos,
+        cx: &mut Context<Self>,
+    ) {
+        let work = cx.background_spawn(async move {
+            project.check()?;
+            Ok((home::duplicate(&project)?, None))
         });
+        self.follow_project(at, work, cx, |_, _| {});
     }
 
     fn work(
@@ -178,30 +187,49 @@ impl Editor {
         work: impl FnOnce() -> Result<Option<Note>, Refusal> + Send + 'static,
     ) {
         let work = cx.background_spawn(async move { work() });
-        self.follow_work(at, work, cx, |_, _| {});
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| this.finish_work(at, result, cx));
+        })
+        .detach();
     }
 
-    fn follow_work(
-        &self,
+    fn follow_project(
+        &mut self,
         at: Pos,
-        work: Task<Result<Option<Note>, Refusal>>,
+        work: Task<Result<(PathBuf, Option<Note>), Refusal>>,
         cx: &mut Context<Self>,
         then: impl FnOnce(bool, &mut Context<Self>) + 'static,
     ) {
+        let writing = self.stash.project.insert(Default::default()).clone();
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 then(result.is_ok(), cx);
-                match result {
-                    Ok(Some(note)) => this.say(at, note, cx),
-                    Ok(None) => {}
-                    Err(refusal) => this.refuse_at(at, refusal.text()),
-                }
-                this.look_again(cx);
-                cx.notify();
+                let outcome = result
+                    .as_ref()
+                    .map(|(path, _)| path.clone())
+                    .map_err(|why| why.clone().text());
+                let _ = writing.set(outcome);
+                this.finish_work(at, result.map(|(_, note)| note), cx);
             });
         })
         .detach();
+    }
+
+    fn finish_work(
+        &mut self,
+        at: Pos,
+        result: Result<Option<Note>, Refusal>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(Some(note)) => self.say(at, note, cx),
+            Ok(None) => {}
+            Err(refusal) => self.refuse_at(at, refusal.text()),
+        }
+        self.look_again(cx);
+        cx.notify();
     }
 
     pub(super) fn may_remove(&self, project: &Path, cx: &gpui::App) -> bool {

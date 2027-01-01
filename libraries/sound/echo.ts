@@ -1,6 +1,6 @@
 import { type Sound, type Seconds, type Percent } from "@gemma/core";
 import { glide, next, ramp, stereo, type Ramp } from "@gemma/core/blocks.ts";
-import { controlDrag, period, soundSpan, plugged } from "@gemma/core/internal.ts";
+import { controlling, period, soundSpan, plugged } from "@gemma/core/internal.ts";
 import { incoming, settle, type Source } from "./samples.ts";
 import { canvas, field, moved, plate, steady, type Look } from "@gemma/ui";
 import { seconds, viewOf } from "./timeline.ts";
@@ -10,7 +10,7 @@ const shortest = 0.001, longest = 60, most = 0.98;
 
 function scope(time: number | undefined, feedback: number | undefined, sounding: boolean) {
   const color = sounding ? "cable" : "quiet", view = steady(viewOf(time ?? 0, 2));
-  const grip = { cursor: "grab", onDrag: controlDrag(["delay", "feedback"], ({ dx, dy }) => ({
+  const grip = { cursor: "grab", onDrag: controlling(["delay", "feedback"], ({ dx, dy }) => ({
     delay: time === undefined ? undefined : moved(time, dx, view / span, { min: shortest, max: Math.min(longest, view) }),
     feedback: feedback === undefined ? undefined : moved(feedback, -dy, 1 / tall, { min: 0, max: most }),
   })) } satisfies Look;

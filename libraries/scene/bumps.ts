@@ -4,13 +4,14 @@ import { foresee } from "@gemma/graphics/foresee.ts";
 import { alike, compute, holdsNumbers, isPicture, kindOf, later, toneOf, tonesOf } from "@gemma/graphics/pass.ts";
 
 type Slot = Picture | typeof empty;
+export type Wrapping = boolean | "across";
 const empty = Object.freeze({}), middle = 128 / 255, scale = 64;
 const tints = ["c.rgb", "displayRGB(c.rgb / max(c.a, 1e-5))"], colorOf = (picture: Picture) => kindOf(picture) === "r8" || holdsNumbers(kindOf(picture)) ? tints[0] : tints[1];
 
-const reading = (name: string, i: number, tone: string, tiled = false) => `@group(0) @binding(${i + 1}) var ${name}Picture: texture_2d<f32>;
+const reading = (name: string, i: number, tone: string, tiled: Wrapping) => `@group(0) @binding(${i + 1}) var ${name}Picture: texture_2d<f32>;
 fn ${name}At(p: vec2i) -> vec3f {
   let size = vec2i(textureDimensions(${name}Picture));
-  let c = textureLoad(${name}Picture, ${tiled ? "(p + size) % size" : "clamp(p, vec2i(0), size - 1)"}, 0);
+  let c = textureLoad(${name}Picture, ${tiled === "across" ? "vec2i((p.x + size.x) % size.x, clamp(p.y, 0, size.y - 1))" : tiled ? "(p + size) % size" : "clamp(p, vec2i(0), size - 1)"}, 0);
   return vec3f(${tone});
 }
 fn ${name}(place: vec2f) -> vec3f {
@@ -57,19 +58,19 @@ fn slopeAt(place: vec2f) -> vec3f {
 }`;
 type Tone = string | null;
 const all = (tone: Tone, tones: readonly Tone[]) => tone ? tones : [null];
-const fineCode = (fine: boolean, tint: Tone, tone: Tone) => codeOf(fine, [tint ? reading("facing", 0, tint) + "\n" + facing : "", tone ? reading("rough", tint ? 1 : 0, tone) : ""].join("\n"),
+const fineCode = (tiled: Wrapping, fine: boolean, tint: Tone, tone: Tone) => codeOf(fine, [tint ? reading("facing", 0, tint, tiled) + "\n" + facing : "", tone ? reading("rough", tint ? 1 : 0, tone, tiled) : ""].join("\n"),
   `saturate(vec4f(${tint ? "wayAt(place)" : `vec2f(${middle}), 1.0`}, ${tone ? "rough(place).x" : "1.0"}))`);
-function finely(normal: Slot, rough: Slot) {
+const finely = (tiled: Wrapping) => (normal: Slot, rough: Slot) => {
   const images = [normal, rough].filter(isPicture);
   return merging(images, () => {
     const fine = images.some(image => kindOf(image).endsWith("f")), tint = isPicture(normal) ? colorOf(normal) : null, tone = isPicture(rough) ? toneOf(rough) : null;
-    foresee(() => all(tint, tints).flatMap(tint => all(tone, tonesOf()).flatMap(tone => [true, false].map(fine => fineCode(fine, tint, tone)))));
-    return [fine, fineCode(fine, tint, tone)];
+    foresee(() => all(tint, tints).flatMap(tint => all(tone, tonesOf()).flatMap(tone => [true, false].map(fine => fineCode(tiled, fine, tint, tone)))));
+    return [fine, fineCode(tiled, fine, tint, tone)];
   });
-}
-const raisedCode = (tiled: boolean, exact: boolean, high: Tone, tone: Tone) => codeOf(!!high, [high ? reading("rising", 0, high, tiled) + "\n" + rising(exact) : "", tone ? reading("metal", high ? 1 : 0, tone) : ""].join("\n"),
+};
+const raisedCode = (tiled: Wrapping, exact: boolean, high: Tone, tone: Tone) => codeOf(!!high, [high ? reading("rising", 0, high, tiled) + "\n" + rising(exact) : "", tone ? reading("metal", high ? 1 : 0, tone, tiled === "across" && tiled) : ""].join("\n"),
   `vec4f(${high ? "slopeAt(place)" : "vec3f(0)"}, ${tone ? "saturate(metal(place).x)" : "1.0"})`);
-const raised = (tiled: boolean) => (height: Slot, metal: Slot) => {
+const raised = (tiled: Wrapping) => (height: Slot, metal: Slot) => {
   const images = [height, metal].filter(isPicture);
   return merging(images, () => {
     const high = isPicture(height) ? toneOf(height) : null, tone = isPicture(metal) ? toneOf(metal) : null;
@@ -81,7 +82,10 @@ const paired = <T>(make: (one: Slot, two: Slot) => T) => {
   const known = memo((one: Slot) => memo((two: Slot) => isPicture(one) || isPicture(two) ? make(one, two) : null));
   return (one: Slot = empty, two: Slot = empty) => known(one)(two);
 };
-export const fineOf = paired(finely), [reliefOf, tiledReliefOf] = [false, true].map(tiled => paired(raised(tiled)));
+const fine = paired(finely(false)), globeFine = paired(finely("across"));
+const relief = paired(raised(false)), globeRelief = paired(raised("across")), tiledRelief = paired(raised(true));
+export const fineOf = (wrap: Wrapping) => wrap === "across" ? globeFine : fine;
+export const reliefOf = (wrap: Wrapping) => wrap === "across" ? globeRelief : wrap ? tiledRelief : relief;
 
 export const bumping = (fine: number, relief: number) => `
 @group(1) @binding(8) var gemmaFine: texture_2d<f32>;
@@ -89,16 +93,18 @@ export const bumping = (fine: number, relief: number) => `
 struct GemmaBump { normal: vec3f, rough: f32, metal: f32, loose: f32 }
 fn gemmaBumped(p: GemmaPoint, plain: vec3f, toEye: vec3f, side: f32) -> GemmaBump {
   let t = gemmaThings[p.thing];
-  let dx = dpdx(p.middle) * vec2f(1, -1);
-  let dy = dpdy(p.middle) * vec2f(1, -1);
+  let uv = gemmaUV(p, p.mapping);
+  let middle = gemmaUV(p, p.middle);
+  let dx = gemmaStep(p, dpdx(middle)) * vec2f(1, -1);
+  let dy = gemmaStep(p, dpdy(middle)) * vec2f(1, -1);
   let px = dpdx(p.position);
   let py = dpdy(p.position);
-  let ux = dpdx(p.uv);
-  let uy = dpdy(p.uv);
+  let ux = gemmaStep(p, dpdx(uv));
+  let uy = gemmaStep(p, dpdy(uv));
   var made = GemmaBump(plain, 1.0, 1.0, 0.0);
   var lean = vec3f(0);
   if (gemmaIs(p, ${fine}u)) {
-    let fine = gemmaPainted(gemmaFine, p, p.uv, dx, dy);
+    let fine = gemmaPainted(gemmaFine, p, uv, dx, dy);
     let way = (255.0 * fine.xyz - 128.0) / 127.0;
     let turn = sign(ux.x * uy.y - ux.y * uy.x);
     let along = turn * (uy.y * px - ux.y * py);
@@ -110,7 +116,7 @@ fn gemmaBumped(p: GemmaPoint, plain: vec3f, toEye: vec3f, side: f32) -> GemmaBum
     made.rough = fine.w;
   }
   if (gemmaIs(p, ${relief}u)) {
-    let relief = gemmaPainted(gemmaRelief, p, p.uv, dx, dy);
+    let relief = gemmaPainted(gemmaRelief, p, uv, dx, dy);
     let one = cross(py, plain);
     let two = cross(plain, px);
     let area = dot(px, one);

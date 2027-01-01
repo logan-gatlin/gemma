@@ -6,7 +6,7 @@ use crate::editor::{
     controls::Target,
     disk::{PATIENCE, SILENT, apart, each},
     document::Refusal,
-    projects::USUAL,
+    projects::{self, USUAL},
     surface::Press,
     tabs::TabEvent,
     workspace::{MISSING, NO_PROJECT, Workspace},
@@ -50,7 +50,7 @@ pub(in crate::editor) struct Found {
 struct Item {
     path: PathBuf,
     folder: bool,
-    project: Option<PathBuf>,
+    project: Option<projects::Target>,
     dots: Option<bool>,
 }
 
@@ -72,7 +72,7 @@ impl Found {
         apart(|| Self::of(paths)).await.unwrap_or_default()
     }
 
-    fn project(&self) -> Option<&PathBuf> {
+    fn project(&self) -> Option<&projects::Target> {
         self.files.iter().find_map(|file| file.project.as_ref())
     }
 }
@@ -149,7 +149,7 @@ impl Item {
         Some(Self {
             path: path.to_owned(),
             folder,
-            project,
+            project: project.and_then(projects::Target::read),
             dots: only_dots(path),
         })
     }
@@ -194,7 +194,10 @@ impl Editor {
             .absolute()
             .size_full()
             .on_drag_move(
-                cx.listener(|this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
+                cx.listener(|this, e: &DragMoveEvent<ExternalPaths>, window, cx| {
+                    if e.event.position.x >= this.canvas_size(window).width {
+                        return this.let_haul_go(cx);
+                    }
                     if !this.hidden && !ways::lead(cx) {
                         let paths = e.drag(cx).0.to_vec();
                         this.haul_over(paths, e.event.position, cx);
@@ -489,7 +492,12 @@ mod tests {
         std::fs::write(&data, "{}").unwrap();
         std::fs::write(&project, r#"{"nodes":{}}"#).unwrap();
         let found = Found::of(vec![data.clone(), project.clone()]);
-        assert_eq!(found.project(), Some(&project));
+        let dragged = found.project().unwrap();
+        assert_eq!(dragged.path, project);
+        dragged.check().unwrap();
+        std::fs::rename(&project, root.path().join("old.json")).unwrap();
+        std::fs::write(&project, r#"{"nodes":{}}"#).unwrap();
+        assert!(dragged.check().is_err());
         assert_eq!(found.files[0].path, data);
     }
 

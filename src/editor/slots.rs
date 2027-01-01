@@ -107,7 +107,32 @@ impl Editor {
         snapshot.graph.fit_slot(&specs, host, field, binding)
     }
 
-    fn offer_ports(&self, specs: &mut gemma::Interfaces, id: &str) {
+    pub(super) fn offer_node(
+        &self,
+        graph: &mut gemma::Graph,
+        specs: &mut gemma::Interfaces,
+        child: &str,
+        kind: &str,
+        saved: Option<&Saved>,
+    ) -> Option<()> {
+        let spec = match saved {
+            Some(saved) => self.cast(saved)?.interface(false),
+            None => &self.worker.library.get(kind)?.interface,
+        };
+        graph.nodes.push(gemma::Node::new(child, kind));
+        if let Some(group) = self.open_group() {
+            graph
+                .groups
+                .iter_mut()
+                .find(|g| g.id == group)?
+                .members
+                .push(child.into());
+        }
+        specs.insert(child.into(), Arc::new(spec.clone()));
+        Some(())
+    }
+
+    pub(super) fn offer_ports(&self, specs: &mut gemma::Interfaces, id: &str) {
         if let Some(spec) = specs.get_mut(id) {
             let ports = self
                 .worker
@@ -217,23 +242,11 @@ impl Editor {
         let mut specs = snapshot.interfaces.clone();
         let supplied;
         let graph = if let Some((kind, saved)) = new {
-            let spec = match saved {
-                Some(saved) => self.cast(saved)?.interface(false),
-                None => &self.worker.library.get(kind)?.interface,
-            };
-            let child = children[0];
-            let mut graph = snapshot.graph.clone();
-            graph.nodes.push(gemma::Node::new(child, kind));
-            if let Some(group) = self.open_group() {
+            supplied = {
+                let mut graph = snapshot.graph.clone();
+                self.offer_node(&mut graph, &mut specs, children[0], kind, saved)?;
                 graph
-                    .groups
-                    .iter_mut()
-                    .find(|g| g.id == group)?
-                    .members
-                    .push(child.into());
-            }
-            specs.insert(child.into(), Arc::new(spec.clone()));
-            supplied = graph;
+            };
             &supplied
         } else {
             for child in children {
@@ -288,8 +301,8 @@ impl Editor {
         }
     }
 
-    pub(super) fn seek_slot(&mut self) {
-        let next = match &self.drag {
+    pub(super) fn next_dock(&self) -> Option<Dock> {
+        match &self.drag {
             Some(Drag::Move(carry)) if carry.moved && !carry.cards().any(|id| self.is_end(id)) => {
                 let cards: Vec<_> = carry.cards().map(String::as_str).collect();
                 self.dock_at(&cards, None)
@@ -299,8 +312,11 @@ impl Editor {
                 self.dock_at(&[&id], Some((kind, saved.as_deref())))
             }
             _ => None,
-        };
-        self.dock(next);
+        }
+    }
+
+    pub(super) fn seek_slot(&mut self) {
+        self.dock(self.next_dock());
     }
 
     pub(super) fn add_in_slot(&mut self, kind: &str, saved: Option<&Arc<Saved>>) -> bool {
@@ -412,6 +428,12 @@ fn within(at: Pos, center: Pos, scale: f32, shape: [f32; 4]) -> bool {
     let [w, h, x, y] = shape;
     let area = size(px((w * scale).max(x)), px((h * scale).max(y)));
     Bounds::centered_at(center, area).contains(&at)
+}
+
+impl Bay {
+    fn grip(&self, pose: Pose) -> Pos {
+        pose.bounds(self.seat).top_right() + pos(-35.5, 20.5) * (pose.scale * self.scale)
+    }
 }
 
 impl Jaw {
@@ -577,6 +599,22 @@ impl Editor {
         hit
     }
 
+    pub(super) fn slot_grip(&self, child: &str) -> Option<Pos> {
+        let host = self.worker.snapshot.parents.get(child)?;
+        let pose = self.screen_pose(host)?;
+        let bay = self
+            .shown(host)?
+            .bays
+            .iter()
+            .find(|bay| bay.mount.child.as_deref() == Some(child))?;
+        let at = if bay.mount.mode == MountMode::Grip {
+            pose.bounds(bay.seat).center()
+        } else {
+            bay.grip(pose)
+        };
+        (self.lift_at(at).as_deref() == Some(child) && self.slide_at(at).is_none()).then_some(at)
+    }
+
     fn lift_at(&self, p: Pos) -> Option<String> {
         for card in self.plan().cards.iter().rev() {
             let host = &self.order[card.card];
@@ -590,7 +628,7 @@ impl Editor {
                 };
                 let seat = pose.bounds(bay.seat);
                 let s = pose.scale * bay.scale;
-                let grip = seat.top_right() + pos(-35.5, 20.5) * s;
+                let grip = bay.grip(pose);
                 if bay.mount.mode == MountMode::Grip && seat.contains(&p)
                     || within(p, grip, s, [52., 32., 32., 22.])
                     || self

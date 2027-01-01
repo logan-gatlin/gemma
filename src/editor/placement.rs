@@ -7,6 +7,14 @@ const STRAY: f32 = 10. * GRID;
 const MARGIN: f32 = 16.;
 const HAIR: f32 = 0.01;
 
+pub(super) fn within(points: impl Iterator<Item = Pos>, by: Pos) -> Pos {
+    let limit = px(gemma::Sheet::REACH as f32);
+    points.fold(by, |by, at| {
+        let axis = |v: Pixels, d: Pixels| d.clamp(-limit - v, limit - v);
+        point(axis(at.x, by.x), axis(at.y, by.y))
+    })
+}
+
 pub(super) fn dragged(delta: Pos) -> bool {
     delta.x.abs().max(delta.y.abs()) > px(5.)
 }

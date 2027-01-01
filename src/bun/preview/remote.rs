@@ -39,6 +39,9 @@ struct Changes {
 }
 
 impl RemoteCards {
+    pub const LIMIT: usize = 2 << 20;
+    pub const BUDGET: usize = 96 << 10;
+
     pub fn gestures(
         &mut self,
         ids: &[String],

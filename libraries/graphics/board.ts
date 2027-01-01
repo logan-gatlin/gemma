@@ -1,5 +1,5 @@
 import { gp, type Box, type Drawing as Draw, type Handler, type Size, type Vector2, type Vector4, type View } from "@gemma/core";
-import { controlDrag, clamp, loose, rangeOf, stays } from "@gemma/core/internal.ts";
+import { controlling, clamp, loose, rangeOf, stays } from "@gemma/core/internal.ts";
 import { canvas, moved, roundUp, steady, travel, type Look, type Pen } from "@gemma/ui";
 import { data, lightness, markup, once, type Drawing, type Sheet } from "./drawing.ts";
 import { flatten, mapped, type Path } from "./knots.ts";
@@ -134,7 +134,7 @@ export function gripLook(hitRadius: number, look: Look, hitCenter?: Vector2) {
 }
 export function handle(p: Pen, [x, y]: Vector2, { r = 6.5, hitRadius = 11, port, cross, dot = "bright", ...hand }: Handle) {
   const keys = typeof port === "string" ? [port] : port ?? Object.keys(hand.onDrag || {});
-  if (port && typeof hand.onDrag === "function") hand.onDrag = controlDrag(keys, hand.onDrag);
+  if (port && typeof hand.onDrag === "function") hand.onDrag = controlling(keys, hand.onDrag);
   p.circle(x, y, r, gripLook(hitRadius, hand));
   const opacity = (hand.opacity ?? 1) * loose(...keys);
   if (cross) p.path(`M${x - r / 2} ${y}h${r}M${x} ${y - r / 2}v${r}`, { stroke: dot, width: 1.5, opacity });

@@ -190,6 +190,8 @@ pub struct Document {
     pub(super) held: Option<String>,
     pub(super) popup: Option<Target>,
     pub(super) faces: Arc<Value>,
+    pub(super) density: f32,
+    pub(super) touch: u64,
     pub(super) trying: bool,
     pub(super) checking: Option<Box<super::compare::Check>>,
 }
@@ -423,6 +425,8 @@ impl Document {
             held: None,
             popup: None,
             faces: Arc::default(),
+            density: 1.,
+            touch: 0,
             trying: false,
             checking: None,
         }
@@ -663,7 +667,7 @@ impl Document {
             if covers(false, from) {
                 return Some(GraphError::UnknownOutput(from.clone()));
             }
-            if covers(true, to) || candidate.clipped(next, &to.node, &to.port) {
+            if covers(true, to) || candidate.clipped(next, &to.node, &to.port, true) {
                 return Some(GraphError::UnknownInput(to.clone()));
             }
         }

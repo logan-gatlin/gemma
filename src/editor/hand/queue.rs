@@ -2,12 +2,13 @@ use super::{
     meant::Meant,
     names::Names,
     proof::{Proof, Sign},
-    step::{Deed, coming},
+    step::{Deed, Fact, coming},
 };
 use crate::mcp::Answer;
+use futures::channel::oneshot;
 use gemma::words;
 use gpui::EntityId;
-use std::collections::VecDeque;
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 const KEPT: usize = 50;
 
@@ -19,12 +20,16 @@ pub struct Step {
     pub news: Option<String>,
     pub proof: Option<Proof>,
     pub parts: Vec<String>,
+    pub stroke: Option<Vec<(String, Fact)>>,
     meant: Option<Meant>,
     now: Option<Meant>,
-    seen: Option<Meant>,
 }
 
 impl Step {
+    pub(super) fn writing(&self) -> Option<&str> {
+        self.proof.as_ref()?.writing()
+    }
+
     pub fn weigh(&mut self, now: Meant, trouble: Option<String>, own: bool) {
         let meant = self.meant.get_or_insert_with(|| now.clone());
         meant.adopt(&now, &self.deed.ids());
@@ -40,13 +45,6 @@ impl Step {
     pub fn travelled(&mut self, entry: u64) {
         if let Some(meant) = &mut self.meant {
             meant.travelled(entry);
-        }
-    }
-
-    fn agree(&mut self) {
-        if self.news.is_some() && self.seen == self.now {
-            self.meant.clone_from(&self.now);
-            self.news = None;
         }
     }
 
@@ -80,6 +78,10 @@ struct Ended {
 }
 
 impl Batch {
+    fn writing(&self) -> Option<&str> {
+        self.steps.iter().find_map(Step::writing)
+    }
+
     pub fn add(&mut self, at: usize, deed: Deed) {
         self.count += 1;
         let step = Step {
@@ -89,9 +91,9 @@ impl Batch {
             news: None,
             proof: None,
             parts: vec![],
+            stroke: None,
             meant: None,
             now: None,
-            seen: None,
         };
         self.steps.insert(at, step);
     }
@@ -105,6 +107,13 @@ impl Batch {
         let parts = self.steps.iter().flat_map(|step| &step.parts);
         let done: Vec<_> = self.done.iter().chain(parts).cloned().collect();
         match done.is_empty() {
+            true if self
+                .steps
+                .iter()
+                .any(|s| s.proof.is_some() || matches!(s.deed, Deed::Project(_))) =>
+            {
+                "Use `look` to check what changed.".into()
+            }
             true => "Nothing was changed.".into(),
             false => done.join("\n"),
         }
@@ -115,6 +124,7 @@ impl Batch {
 pub struct Queue {
     pub batches: Vec<Batch>,
     ended: VecDeque<Ended>,
+    listeners: Rc<RefCell<Vec<oneshot::Sender<()>>>>,
 }
 
 fn said(text: String) -> Answer {
@@ -122,6 +132,20 @@ fn said(text: String) -> Answer {
 }
 
 impl Queue {
+    pub fn listen(&self) -> oneshot::Receiver<()> {
+        let (send, receive) = oneshot::channel();
+        let mut listeners = self.listeners.borrow_mut();
+        listeners.retain(|s| !s.is_canceled());
+        listeners.push(send);
+        receive
+    }
+
+    pub fn wake(&self) {
+        for send in self.listeners.take() {
+            let _ = send.send(());
+        }
+    }
+
     pub fn all(&self, guest: usize) -> impl Iterator<Item = &Batch> {
         self.batches
             .iter()
@@ -171,8 +195,9 @@ impl Queue {
         self.own(owner).for_each(|step| step.deed.arrive(name, id));
     }
 
-    pub fn renew(&mut self, owner: Owner, names: &Names) {
-        self.own(owner).for_each(|step| step.deed.renew(names));
+    pub fn renew(&mut self, owner: Owner, names: &Names, editor: &super::Editor) {
+        self.own(owner)
+            .for_each(|step| step.deed.renew(names, editor));
         let steps = self.own(owner).filter(|step| step.proof.is_none());
         let made = steps.filter_map(|step| {
             let (base, name) = step.deed.makes()?;
@@ -203,11 +228,6 @@ impl Queue {
         self.steps(owner).any(|step| step.proof.is_some())
     }
 
-    pub fn agree(&mut self, owner: Owner) -> bool {
-        self.own(owner).for_each(Step::agree);
-        self.fits(owner)
-    }
-
     pub fn fits(&self, owner: Owner) -> bool {
         self.steps(owner).all(Step::fits)
     }
@@ -228,10 +248,15 @@ impl Queue {
     }
 
     pub fn fail(&mut self, step: &str, why: &str) {
-        let Some((at, _)) = self.seat(step) else {
+        self.fall(step, why, false);
+    }
+
+    pub fn fall(&mut self, step: &str, why: &str, late: bool) {
+        let Some((at, own)) = self.seat(step) else {
             return;
         };
         let batch = self.batches.remove(at);
+        let unsure = late && batch.steps[own].proof.is_some();
         let mut lines = batch.steps.iter().map(|step| step.deed.line());
         let first = lines.next().unwrap_or_default();
         let left: Vec<_> = lines.collect();
@@ -239,7 +264,13 @@ impl Queue {
             true => String::new(),
             false => format!("\nNot played: {}.", left.join("; ")),
         };
-        let told = format!("“{first}” didn't work: {why}\n{}{left}", batch.landed());
+        let told = match unsure {
+            true => format!(
+                "I couldn't tell whether “{first}” worked: {why} `look` before you send it again."
+            ),
+            false => format!("“{first}” didn't work: {why}"),
+        };
+        let told = format!("{told}\n{}{left}", batch.landed());
         self.end(&batch, Err(told));
     }
 
@@ -251,10 +282,22 @@ impl Queue {
         }
     }
 
-    pub fn stop(&mut self, matches: impl Fn(Owner) -> bool, why: &str) {
-        let stopped = self.batches.extract_if(.., |batch| matches(batch.owner));
+    pub fn stop(&mut self, matches: impl Fn(&Batch) -> bool, why: &str) {
+        let stopped = self.batches.extract_if(.., |batch| matches(batch));
         for batch in stopped.collect::<Vec<_>>() {
-            self.end(&batch, Err(format!("{why} {}", batch.landed())));
+            let left = batch
+                .steps
+                .iter()
+                .map(|step| step.deed.line())
+                .collect::<Vec<_>>();
+            self.end(
+                &batch,
+                Err(format!(
+                    "{why} {}\nUnfinished: {}.",
+                    batch.landed(),
+                    left.join("; ")
+                )),
+            );
         }
     }
 
@@ -270,12 +313,16 @@ impl Queue {
         }
         if own.steps.is_empty() {
             let batch = self.batches.remove(at);
-            let told = format!("It was called back. {}", batch.landed());
+            let told = format!(
+                "The request was cancelled, so Gemma took back the waiting steps. {}",
+                batch.landed()
+            );
             self.end(&batch, Err(told));
         }
     }
 
     fn end(&mut self, batch: &Batch, answer: Answer) {
+        self.wake();
         self.ended.push_back(Ended {
             batch: batch.id.clone(),
             guest: batch.owner.guest,
@@ -285,6 +332,16 @@ impl Queue {
         if self.ended.len() > KEPT {
             self.ended.pop_front();
         }
+    }
+
+    pub fn failure(&self, batch: &str) -> Option<String> {
+        self.ended
+            .iter()
+            .find(|own| own.batch == batch)?
+            .answer
+            .as_ref()
+            .err()
+            .cloned()
     }
 
     pub fn ended(&mut self, batch: &str) -> Option<Answer> {
@@ -307,7 +364,7 @@ impl Queue {
                     Ok(parts) => {
                         let texts = parts.iter().filter_map(|part| match part {
                             crate::mcp::Content::Text(text) => Some(text.as_str()),
-                            crate::mcp::Content::Picture(_) => None,
+                            _ => None,
                         });
                         format!("{} is done:\n{}", own.batch, texts.collect::<String>())
                     }
@@ -317,17 +374,11 @@ impl Queue {
             .collect()
     }
 
-    pub fn begun(&self, guest: usize) -> Vec<String> {
-        let parts = |batch: &Batch| batch.steps.iter().any(|step| !step.parts.is_empty());
-        let begun = self.all(guest);
-        let begun = begun.filter(|batch| !batch.done.is_empty() || parts(batch));
-        begun
-            .map(|batch| format!("Played of {} so far:\n{}", batch.id, batch.landed()))
-            .collect()
-    }
-
     pub fn progress(&self, batch: &str) -> Option<String> {
         let batch = self.batches.iter().find(|own| own.id == batch)?;
+        if let Some(text) = batch.writing() {
+            return Some(text.into());
+        }
         let done = batch.done.len();
         Some(format!(
             "Step {} of {}.",
@@ -336,9 +387,7 @@ impl Queue {
         ))
     }
 
-    pub fn show(&mut self, owner: Owner) -> String {
-        self.own(owner)
-            .for_each(|step| step.seen.clone_from(&step.now));
+    pub fn show(&self, owner: Owner) -> String {
         let mut text = String::new();
         for batch in self.all(owner.guest) {
             let elsewhere = if batch.owner == owner {
@@ -351,6 +400,9 @@ impl Queue {
                 text += &format!("  {} {}", step.id, step.deed.line());
                 if !step.parts.is_empty() {
                     text += &format!("  (so far: {})", step.parts.join(" "));
+                }
+                if step.stroke.is_some() {
+                    text += "  (so far: Started a drag.)";
                 }
                 if step.proof.is_some() {
                     text += "  (being played)";
@@ -369,7 +421,7 @@ impl Queue {
     }
 
     pub fn size(&self, guest: usize) -> String {
-        match self
+        let mut size = match self
             .all(guest)
             .map(|batch| batch.steps.len())
             .sum::<usize>()
@@ -377,7 +429,12 @@ impl Queue {
             0 => "Your queue is empty.".into(),
             1 => "1 step of yours is queued.".into(),
             count => format!("{} of yours are queued.", words::count(count, "step")),
+        };
+        if let Some(text) = self.all(guest).find_map(Batch::writing) {
+            size.push(' ');
+            size += text;
         }
+        size
     }
 }
 
@@ -420,13 +477,15 @@ mod tests {
     }
 
     #[test]
-    fn a_step_keeps_what_it_was_meant_for_until_its_own_ai_agrees() {
+    fn a_step_keeps_what_it_was_meant_for_across_checks() {
         let place = Deed::Place {
             kind: "number".into(),
+            stem: "number".into(),
             base: "Number".into(),
             name: "Number".into(),
             alias: None,
             beside: None,
+            into: None,
         };
         let card = Whom {
             name: "Number".into(),
@@ -458,16 +517,39 @@ mod tests {
             step.weigh(there(value), None, false);
         };
         weigh(&mut queue, "0");
-        assert!(queue.agree(owner(1)));
+        assert!(queue.fits(owner(1)));
         weigh(&mut queue, "7");
-        assert!(!queue.agree(owner(1)));
+        assert!(!queue.fits(owner(1)));
         assert!(queue.show(owner(1)).contains("Number.Value is 7, it was 0"));
         weigh(&mut queue, "7");
         assert!(!queue.fits(owner(1)));
         weigh(&mut queue, "8");
-        assert!(!queue.agree(owner(1)));
-        queue.show(owner(1));
-        assert!(queue.agree(owner(1)));
+        assert!(!queue.fits(owner(1)));
+        weigh(&mut queue, "0");
+        assert!(queue.fits(owner(1)));
+    }
+
+    #[test]
+    fn closing_a_project_only_keeps_the_step_that_closed_it() {
+        let steps = [Deed::Project(super::super::project::Project::Chosen(
+            super::super::project::Choice {
+                tab: Some(1),
+                path: "Untitled/workspace.json".into(),
+                real: "Untitled/workspace.json".into(),
+                stamp: None,
+                name: "Untitled".into(),
+            },
+            super::super::project::Job::Close,
+        ))];
+        let mut hand = super::super::Hand {
+            queue: queue(&[(1, &steps), (2, &steps)]),
+            under: Some("q1.1".into()),
+            ..Default::default()
+        };
+        hand.closed(owner(1).desk);
+        assert_eq!(hand.queue.next(owner(1)).unwrap().id, "q1.1");
+        assert!(hand.queue.next(owner(2)).is_none());
+        assert!(matches!(hand.queue.ended("q2"), Some(Err(_))));
     }
 
     #[test]
@@ -489,9 +571,9 @@ mod tests {
         assert!(queue.fits(owner(1)));
         queue.batches[0].done.push("Added Number.".into());
         queue.batches[0].steps[0].parts.push("Pointed.".into());
-        queue.pass("q1.1", Sign::Joined);
+        queue.pass("q1.1", Sign::Joined(Default::default()));
         let desk = owner(1).desk;
-        queue.stop(|owner| owner.desk == desk, "The project closed.");
+        queue.stop(|batch| batch.owner.desk == desk, "The project closed.");
         assert!(queue.next(owner(1)).is_none());
         assert_eq!(queue.all(1).next().unwrap().id, "q2");
         assert!(
@@ -522,7 +604,7 @@ mod tests {
             .weigh(there(&[3]), None, false);
         assert!(!queue.fits(owner(1)));
 
-        queue.pass("q1.2", Sign::Joined);
+        queue.pass("q1.2", Sign::Joined(Default::default()));
         queue.recall("q1");
         assert_eq!(queue.steps(owner(1)).count(), 1);
         assert!(queue.passed(owner(1)));

@@ -1,6 +1,6 @@
 import { type Vector2, type Sound, type Step, type Decibels, type Seconds } from "@gemma/core";
 import { convert, cut, latency, next, ramp, standard, stereo, type Conversion, type Ramp } from "@gemma/core/blocks.ts";
-import { controlDrag, soundSpan } from "@gemma/core/internal.ts";
+import { controlling, soundSpan } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 import { settle } from "./samples.ts";
 
@@ -15,7 +15,7 @@ function curve(depth: number | undefined, attack: number | undefined, release: n
     p.rect(0, 0, width, height, "glass");
     if (depth === undefined || attack === undefined || release === undefined) return void p.show(null, 0, 0, width, height);
     const y = top + range * depth / deepest;
-    const grip = { cursor: "ns-resize", onDrag: controlDrag("depth", ({ dy }) => ({ depth: moved(depth, dy, deepest / range, { min: 0, max: deepest }) })) } satisfies Look;
+    const grip = { cursor: "ns-resize", onDrag: controlling("depth", ({ dy }) => ({ depth: moved(depth, dy, deepest / range, { min: 0, max: deepest }) })) } satisfies Look;
     p.rect(0, 0, width, height, grip);
     for (let i = 0; i <= 4; i++) {
       const line = top + range * i / 4;
@@ -37,7 +37,7 @@ function curve(depth: number | undefined, attack: number | undefined, release: n
     }
     p.circle(center, y, 8, { fill: "handle", color: "hand", ...grip });
     function knob(key: string, time: number, x: number, sign: number) {
-      const slide = { cursor: "ew-resize", onDrag: controlDrag(key, ({ dx }) => ({ [key]: dx ? Number((base * Math.expm1(scale * moved(fraction(time), dx * sign, 1 / reach, { min: 0, max: 1 }))).toPrecision(4)) : time })) } satisfies Look;
+      const slide = { cursor: "ew-resize", onDrag: controlling(key, ({ dx }) => ({ [key]: dx ? Number((base * Math.expm1(scale * moved(fraction(time), dx * sign, 1 / reach, { min: 0, max: 1 }))).toPrecision(4)) : time })) } satisfies Look;
       p.rect(x - 13, 2, 26, 31, slide);
       p.circle(x, top, 7, { fill: "handle", color: "hand", ...slide });
       p.show(time, sign < 0 ? min(x, center - 86) : max(x, center + 86), height - 14, undefined, undefined, { unit: "s", size: 11, color: "quiet", align: sign < 0 ? "start" : "end" });

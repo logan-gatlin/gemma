@@ -12,7 +12,7 @@ interface Data {
   id?: string;
   style?: Style;
   text?: string;
-  image?: Size & ({ readonly markup: string } | { readonly columns: number; readonly rows: number; readonly pixels: Print });
+  image?: Size & ({ readonly markup: string; readonly columns?: number; readonly rows?: number } | { readonly columns: number; readonly rows: number; readonly pixels: Print });
   canvas?: Size & { readonly commands: readonly Command[]; readonly open?: number; readonly clip?: Numbers };
   anchors?: (Ends & Brought)[];
   port?: { readonly name: string; readonly input: boolean; readonly toward: Toward };
@@ -397,10 +397,10 @@ class Element implements Box {
     return this.overflowHidden().style({ text: { white_space: "Nowrap", text_overflow: { Truncate: "…" } } });
   }
   #held(data: Data, at: string) {
-    const { hands, wired, known, serial, guest } = currentCard(), ports = portsIn(controlsOf(this.hands?.drag));
+    const { hands, wired, known, serial, guest } = currentCard();
     for (const [way, sets] of Object.entries(this.hands ?? {}) as [Way, Sets][]) {
       const cell = way === "press" && data.edit?.next;
-      const names = Object.keys(sets), name = `$gemma.hand ${cell ? "cell" : way} ${at} ${serial}`, unknown = names.find(name => !known(name));
+      const names = Object.keys(sets), steers = controlsOf(sets).filter(known), ports = names.length ? [] : portsIn(steers), name = `$gemma.hand ${cell ? "cell" : way} ${at} ${serial}`, unknown = names.find(name => !known(name));
       if (unknown !== undefined) throw Error("unknown setting " + unknown);
       names.forEach(name => currentCard().shown.add(name));
       if (names.length && names.every(wired)) {
@@ -411,10 +411,11 @@ class Element implements Box {
         continue;
       }
       hands.set(name, sets);
+      const changes = guest ? steers : names;
       if (way === "press" && data.edit) {
         const { binding, path, rules, ...edit } = data.edit, value = valueAt(currentCard().value(binding), path);
         data.edit = given({ ...edit, binding, path, action: name, text: rules && !rules.words ? undefined : edit.text ?? data.text ?? value, rules: rules && !rules.words ? { from: value as number, ...rules } : rules });
-      } else data[way] = given({ type: "hand", name, sets: guest ? names.filter(name => !wired(name)) : undefined, area: this.area });
+      } else data[way] = given({ type: "hand", name, sets: guest || changes.length ? changes.filter(name => !wired(name)) : undefined, resize: guest && way === "press" ? Reflect.get(sets, Symbol.for("gemma.resize")) : undefined, area: this.area });
       if (way === "drag" && ports.length && ports.every(wired)) data.style = { ...data.style, mouse_cursor: "PointingHand" };
     }
   }
@@ -433,6 +434,11 @@ class Element implements Box {
     return tone === ground.tone && inked === !!ground.inked ? this.#filled(data, width, height, depth, at) : standing({ tone, inked }, () => this.#filled(data, width, height, depth, at));
   }
   #filled(data: Data, width: number | undefined, height: number | undefined, depth: number, at: string): Data {
+    if (data.image && "markup" in data.image) {
+      const { markup, width, height } = data.image;
+      const [columns, rows] = pictureRoom(width, height);
+      data.image = { markup, width, height, columns, rows };
+    }
     if (this.button) buttons.set(data, this.button);
     if (data.words) currentCard().shown.add(data.words.binding);
     if (data.edit) currentCard().shown.add(data.edit.binding);
@@ -516,10 +522,8 @@ class Drawing implements Paper {
     this.path(stripes.map(stripe => gp.trail(stripe.map(([a, b]) => [x + a, y + b]), true)).join(""), { fill: dark });
   }
   image(picture: PictureSource, x: number, y: number, width: number, height: number, { opacity = 1 }: { readonly opacity?: number } = {}) {
-    const near = Math.max(1, 64 / Math.max(width, height));
-    const [w, h] = [width, height].map(n => Math.max(1, Math.min(1024, Math.round(n * near))));
     this.layers.push(this.commands,
-      gp.image(picture, { width: w, height: h }).absolute().left(x).top(y).size(width, height).opacity(opacity));
+      printedImage(picture, width, height, x, y).absolute().left(x).top(y).opacity(opacity));
     this.commands = [];
   }
 }
@@ -527,40 +531,22 @@ class Drawing implements Paper {
 const world = (name: string): unknown => Reflect.get(globalThis, Symbol.for("gemma." + name));
 const media = () => world("media") as Media;
 
-function tinted(numbers: ArrayLike<number>, step: number) {
-  const { display } = media().light, out = new Uint8Array(4 * numbers.length / step);
-  const length = (i: number) => step === 2 ? Math.hypot(numbers[i], numbers[i + 1]) : Math.abs(numbers[i]);
-  let most = 1;
-  for (let i = 0; i < numbers.length; i += step) if (length(i) > most && length(i) < Infinity) most = length(i);
-  const top = gp.roundUp(most);
-  for (let i = 0, at = 0; i < numbers.length; i += step, at += 4) {
-    const long = length(i), share = Math.min(1, long / top) || 0, x = numbers[i] / long, y = step === 2 ? numbers[i + 1] / long : 0;
-    const tint = step === 2 ? [x, 0.866 * y - 0.5 * x, -0.866 * y - 0.5 * x].map(n => (0.5 + 0.5 * n) ** 2) : x < 0 ? [0.05, 0.25, 1] : [1, 1, 1];
-    for (let k = 0; k < 3; k++) out[at + k] = share && 255 * display(share * tint[k]) + 0.5;
-    out[at + 3] = 255;
-  }
-  return out;
+function pictureRoom(width: number, height: number, x = 0, y = 0): Vector2 {
+  const density = Math.min(currentCard().density, 8192 / Math.max(width, height));
+  const pixel = (n: number) => Math.ceil(n * density - 0.5 - 1 / 64);
+  return [Math.max(1, pixel(x + width) - pixel(x)), Math.max(1, pixel(y + height) - pixel(y))];
 }
 
-interface Small { readonly columns: number; readonly rows: number; readonly pixels: Print }
-const shrunk = new WeakMap<Picture, { readonly wanted: string; readonly small: Small }>();
-function shrink(image: Picture, columns: number, rows: number) {
-  const known = shrunk.get(image), wanted = columns + " " + rows;
-  if (known?.wanted === wanted) return known.small;
-  const engine = media(), view = engine.view(image);
-  if (!view) return null;
-  const { width, height, format } = view, close = width < 1.5 * columns && height < 1.5 * rows;
-  if (close) [columns, rows] = [width, height];
-  let pixels = view.print;
-  if (!close || format !== "bgra8") {
-    const seen = engine.glance(image), kind = format === "r32f" || format === "rg32f" ? format : "rgba8";
-    if (!seen) return null;
-    const { data } = engine.shrink({ ...seen, format: kind }, engine.pixelsAs(seen, kind), columns, rows);
-    pixels = engine.print(kind === "rgba8" ? data : tinted(data, kind === "rg32f" ? 2 : 1));
-  }
-  const small = { columns, rows, pixels, ...view.video && { video: true } };
-  shrunk.set(image, { wanted, small });
-  return small;
+function printedImage(picture: PictureSource, width: number, height: number, x = 0, y = 0) {
+  const engine = media(), image = engine.forDisplay(picture), room = pictureRoom(width, height, x, y);
+  const data = { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) };
+  const drawn = currentCard().prepare(limit => {
+    const scale = limit ? Math.min(1, Math.sqrt(limit / (room[0] * room[1]))) : 1;
+    const view = engine.view(image, [room[0] * scale, room[1] * scale]);
+    if (view) Object.assign(data, { columns: view.width, rows: view.height, pixels: view.print });
+    return !!view;
+  });
+  return new Element(drawn ? { image: data as Data["image"] } : {}).size(width, height);
 }
 
 const gp = Object.freeze({
@@ -595,16 +581,9 @@ const gp = Object.freeze({
     return new Element({ image: { markup, width, height } }).size(width, height);
   },
   image(picture, { width, height }: Size): Element {
-    const image = media().forDisplay(picture);
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
       throw RangeError("Image dimensions must be integers from 1 to 1024");
-    const data = { width, height };
-    const drawn = currentCard().prepare(() => {
-      const small = shrink(image, Math.min(image.width, 2 * width), Math.min(image.height, 2 * height));
-      if (small) Object.assign(data, small);
-      return !!small;
-    });
-    return new Element(drawn ? { image: data as Size & Small } : {}).size(width, height);
+    return printedImage(picture, width, height);
   },
   canvas(paint: Painting["paint"], { width, height }: Partial<Size> = {}): Element {
     if (typeof paint !== "function") throw TypeError("Expected a canvas painter");

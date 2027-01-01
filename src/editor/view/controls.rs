@@ -5,6 +5,7 @@ use super::*;
 use crate::editor::controls::{ControlDrag, Entry, Field, Gesture, Laid, Move, Sweep, Target};
 use crate::editor::digits::Digits;
 use crate::editor::display::{CodeError, Display, LongText, Surface, legible};
+use crate::editor::hand::Grasp;
 use crate::editor::pull::{Draw, Scrub};
 use crate::editor::surface::Area;
 use gpui::ContentMask;
@@ -19,6 +20,7 @@ pub(super) fn draggable(
     element: Div,
     gesture: Gesture,
     area: Option<&Area>,
+    pressed: Option<Grasp>,
     scale: f32,
     cx: &mut Context<Editor>,
 ) -> Div {
@@ -51,6 +53,9 @@ pub(super) fn draggable(
             cx.stop_propagation();
         }
         let bounds = rect.get();
+        if this.aimed.is(&gesture.target().node) {
+            this.aimed.pressed = pressed.clone();
+        }
         window.prevent_default();
         if let Gesture::Slide { field, .. } = &gesture
             && this.press_slide(field, e.click_count == 2)

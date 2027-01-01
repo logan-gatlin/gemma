@@ -15,7 +15,7 @@ export type Stored = keyof typeof storage;
 export interface Item<T extends Thing = Thing> { readonly key: string; readonly bytes: number; readonly thing: T; fresh: boolean; round: number }
 export interface Slot { readonly cells: Int32Array; readonly note: Uint8Array; readonly data: Uint8Array; readonly place?: Place & { readonly last?: { readonly at: number; readonly value: number } } }
 export interface Fault { readonly message: string; readonly program?: number; readonly id?: number; readonly whole?: string }
-interface Sheet { item: Item<GPUTexture>; before?: Item<GPUTexture>; readonly binding?: undefined; readonly fault?: undefined }
+interface Sheet { item: Item<GPUTexture>; small?: Item<GPUTexture>; before?: Item<GPUTexture>; readonly binding?: undefined; readonly fault?: undefined }
 interface List { readonly item: Item<GPUBuffer>; readonly before?: undefined; readonly binding: GPUBufferBinding; readonly fault?: undefined }
 interface Broken { readonly item?: undefined; readonly before?: undefined; readonly binding?: undefined; readonly fault: Fault }
 
@@ -24,7 +24,7 @@ export interface Row { readonly id: number; readonly name: string; readonly leng
 type Limit = readonly [flag: Int32Array, changed?: Int32Array];
 export interface Passing { readonly limit?: Limit; readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly buffers: readonly Float32Array[] }
 export interface Working { readonly code: string; readonly entry: string; readonly buffers: readonly Float32Array[]; readonly mipmaps: boolean; readonly smooth: boolean }
-export interface Counting { readonly code: string; readonly entry: string; readonly groups: number; readonly numbers: Float32Array; readonly tables: readonly number[]; readonly smooth: boolean; readonly split?: { readonly loads: number; readonly most: number } }
+export interface Counting { readonly code: string; readonly entry: string; readonly groups: number; readonly numbers: Float32Array; readonly tables: readonly number[]; readonly smooth: boolean | "across"; readonly split?: { readonly loads: number; readonly most: number } }
 export interface Placing { readonly program: number; readonly inputs: readonly (number | null)[]; readonly needs: readonly number[]; readonly past: number | null; readonly once?: boolean; drop?: readonly number[] }
 export type Painting = Size & { readonly targets: readonly Goal[] };
 export type Filling = Counting & { readonly targets: readonly Row[] };
@@ -39,7 +39,7 @@ export interface Canvas {
   device?: GPUDevice;
 }
 export interface Spill { readonly id: number; readonly slot: Slot }
-export type Ask = Spill & Shape & { readonly onto?: Canvas; readonly once?: boolean };
+export type Ask = Spill & Shape & { readonly onto?: Canvas; readonly once?: boolean; readonly purpose?: "measure" | "draw" };
 export interface Order {
   readonly drop: readonly number[]; readonly spills: readonly Spill[]; readonly uploads: readonly Upload[]; readonly jobs: readonly Job[]; readonly reads: readonly Ask[];
   readonly mipmaps: ReadonlySet<number>; readonly last: readonly number[]; readonly ended: readonly number[]; readonly patient: boolean;
@@ -62,14 +62,14 @@ export interface Batch {
 type Kept = Sheet | List | Broken;
 type Known<T extends Works> = { readonly made: T; readonly fault?: undefined } | { readonly made?: undefined; readonly fault: string };
 export type Tools = ReturnType<typeof toolsOf>;
-interface Conversion { readonly level?: number; readonly height?: number; readonly top?: number }
+interface Conversion { readonly level?: number; readonly height?: number; readonly top?: number; readonly vector?: boolean; readonly peak?: GPUTexture }
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB, large = 16 * MB;
 const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
 const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm-srgb": 4, r8unorm: 1, r16float: 2, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxSampledTexturesPerShaderStage", "maxStorageBuffersPerShaderStage"] as const;
 const features = ["float32-filterable", "texture-component-swizzle"] as const;
 const programs = new Map<string, Promise<Known<Works>>>(), users = new Map<string, number>(), loose = new Set<string>(), always = new Set<string>(), clients = new Set<Client>(), free: Item[] = [];
-let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, longest = 0, fits = 0, slots = 0;
+let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, across!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, longest = 0, fits = 0, slots = 0;
 let keys = always, allocated = 0, passing = 0, until = 0, waits = 0, builds = 0, over = false, round = 0, resting: Timer | undefined, taken: Item[] = [], turn: Promise<unknown> = Promise.resolve();
 
 function live() {
@@ -78,7 +78,24 @@ function live() {
 }
 
 const opening = `${corner}@group(0) @binding(0) var source: texture_2d<f32>;
-@group(0) @binding(1) var<uniform> room: vec3f;
+@group(0) @binding(1) var<uniform> room: vec4f;
+@group(0) @binding(2) var filtering: sampler;
+@group(0) @binding(3) var peak: texture_2d<f32>;
+fn strength(value: vec2f) -> f32 {
+  return select(abs(value.x), length(value), room.w != 0.0);
+}
+fn ink(value: vec2f, top: f32) -> vec3f {
+  let size = strength(value);
+  if (!(size > 0.0)) { return vec3f(); }
+  let share = min(1.0, size / top);
+  if (room.w == 0.0) {
+    return share * select(vec3f(1.0), vec3f(0.05, 0.25, 1.0), value.x < 0.0);
+  }
+  if (bitcast<u32>(size) >= 0x7f800000u) { return vec3f(); }
+  let v = value / size;
+  let tint = vec3f(0.5) + vec3f(0.5, -0.25, -0.25) * v.x + vec3f(0.0, 0.433, -0.433) * v.y;
+  return share * tint * tint;
+}
 @fragment fn gemmaPixel(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let p = vec2u(at.xy) + vec2u(0, u32(room.z));
   let size = textureDimensions(source);
@@ -86,7 +103,7 @@ const opening = `${corner}@group(0) @binding(0) var source: texture_2d<f32>;
   `;
 const apart = (format: string) => `fn apart(c: vec4f) -> vec4f {
   ${format.startsWith("bgra") ? "if (c.a < 0.5 / 255.0) { return vec4f(); }" : ""}
-  return vec4f(c.rgb / max(c.a, 1e-5), c.a);
+  ${format === "rgba16float" ? "return c;" : "return vec4f(c.rgb / max(c.a, 1e-5), c.a);"}
 }
 const bright = vec3f(0.2126, 0.7152, 0.0722);
 fn shown(l: vec3f) -> vec3f { return select(1.055 * pow(l, vec3f(1.0 / 2.4)) - 0.055, 12.92 * l, l <= vec3f(0.0031308)); }
@@ -102,16 +119,69 @@ const tools = {
   halve: `let q = 2u * p; let r = min(q + 1u, size - 1u);
   return 0.25 * (textureLoad(source, q, 0) + textureLoad(source, vec2u(q.x, r.y), 0)
     + textureLoad(source, vec2u(r.x, q.y), 0) + textureLoad(source, r, 0)); }`,
+  sample: "return textureLoad(source, (2u * p + 1u) * size / (2u * small), 0); }",
+  scatter: `let jitter = (p.x * vec2u(149, 97) + p.y * vec2u(53, 181)) & vec2u(255);
+  return apart(textureLoad(source, (256u * p + jitter) * size / (256u * small), 0)); }`,
+  peak: `var most = 1.0;
+  let start = 8u * p;
+  let end = min(size, start + 8u);
+  for (var y = start.y; y < end.y; y++) {
+    for (var x = start.x; x < end.x; x++) {
+      let n = strength(textureLoad(source, vec2u(x, y), 0).xy);
+      if (bitcast<u32>(n) < 0x7f800000u) { most = max(most, n); }
+    }
+  }
+  if (all(small == vec2u(1))) {
+    var unit = 1.0;
+    while (unit * 10.0 <= most) { unit *= 10.0; }
+    if (most <= unit) { return vec4f(unit); }
+    if (most <= 2.0 * unit) { return vec4f(2.0 * unit); }
+    if (most <= 5.0 * unit) { return vec4f(5.0 * unit); }
+    return vec4f(10.0 * unit);
+  }
+  return vec4f(most); }`,
+  colors: `let top = textureLoad(peak, vec2u(), 0).x;
+  let start = p * size / small;
+  let end = ((p + 1u) * size + small - 1u) / small;
+  var c = vec3f();
+  for (var y = start.y; y < end.y; y++) {
+    let h = min((y + 1u) * small.y, (p.y + 1u) * size.y) - max(y * small.y, p.y * size.y);
+    for (var x = start.x; x < end.x; x++) {
+      let w = min((x + 1u) * small.x, (p.x + 1u) * size.x) - max(x * small.x, p.x * size.x);
+      c += ink(textureLoad(source, vec2u(x, y), 0).xy, top) * (f32(w) * f32(h));
+    }
+  }
+  return vec4f(c / (f32(size.x) * f32(size.y)), 1.0); }`,
   shrink: `let start = p * size / small;
-  let end = max(start + 1u, (p + 1u) * size / small);
-  var c = vec4f(0);
-  for (var y = start.y; y < end.y; y++) { for (var x = start.x; x < end.x; x++) { c += textureLoad(source, vec2u(x, y), 0); } }
-  return apart(c / f32((end.x - start.x) * (end.y - start.y))); }`,
+  let end = ((p + 1u) * size + small - 1u) / small;
+  let low = vec2f(p * size - start * small) / room.xy;
+  let high = vec2f(end * small - (p + 1u) * size) / room.xy;
+  let unit = 1.0 / vec2f(size);
+  var c = vec4f();
+  if (all(size % (2u * small) == vec2u(0))) {
+    for (var y = start.y + 1u; y < end.y; y += 2u) {
+      for (var x = start.x + 1u; x < end.x; x += 2u) {
+        c += textureSampleLevel(source, filtering, vec2f(f32(x), f32(y)) * unit, 0.0);
+      }
+    }
+    return apart(c * (4.0 * room.x * room.y / (f32(size.x) * f32(size.y))));
+  }
+  for (var y = start.y; y < end.y; y += 2u) {
+    let b = clamp(f32(end.y - y) - 1.0 - high.y, 0.0, 1.0);
+    let h = 1.0 - select(0.0, low.y, y == start.y) - select(0.0, high.y, y + 1u == end.y) + b;
+    let v = (f32(y) + 0.5 + b / h) * unit.y;
+    for (var x = start.x; x < end.x; x += 2u) {
+      let a = clamp(f32(end.x - x) - 1.0 - high.x, 0.0, 1.0);
+      let w = 1.0 - select(0.0, low.x, x == start.x) - select(0.0, high.x, x + 1u == end.x) + a;
+      let u = (f32(x) + 0.5 + a / w) * unit.x;
+      c += textureSampleLevel(source, filtering, vec2f(u, v), 0.0) * (w * h);
+    }
+  }
+  return apart(c * (room.x * room.y / (f32(size.x) * f32(size.y)))); }`,
   hang: `let c = apart(textureLoad(source, p, 0));
   let own = saturate(c.rgb);
   let ends = shown(saturate(vec3f(1.0 - c.a, c.a, dot(own, bright))));
   return mix(1.0 - ends.x, ends.y, ends.z) * vec4f(shown(own), 1); }`,
-  pick: "return textureLoad(source, (2u * p + 1u) * size / (2u * small), 0); }",
   film: `let tall = 2u * small.y / 3u;
   if (p.y < tall) { return vec4f((16.0 + 219.0 * dot(paint(p), bright)) / 255.0); }
   let q = vec2u(p.x & ~1u, 2u * (p.y - tall));
@@ -208,7 +278,9 @@ async function open() {
         Atomics.add(signals, LOST, 1);
       }
     });
-    smoothly = opened.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
+    const linear: GPUSamplerDescriptor = { magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" };
+    smoothly = opened.createSampler(linear);
+    across = opened.createSampler({ ...linear, addressModeU: "repeat" });
     blank = (await surface(1, 1, storage.rgba8)).thing;
   } catch (error) {
     kind = -1;
@@ -423,6 +495,8 @@ const tool = (name: keyof typeof tools, format: GPUTextureFormat) => known(name 
   const { FRAGMENT } = flags.GPUShaderStage, device = live();
   const layout = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: FRAGMENT, texture: {} }, { binding: 1, visibility: FRAGMENT, buffer: { type: "uniform" } },
+    ...name === "shrink" ? [{ binding: 2, visibility: FRAGMENT, sampler: {} }] : [],
+    ...name === "colors" ? [{ binding: 3, visibility: FRAGMENT, texture: {} }] : [],
   ] });
   const module = device.createShaderModule({ code: toolCode(format, tools[name]) });
   return device.createRenderPipelineAsync({
@@ -470,10 +544,10 @@ function bind<P extends GPUPipelineBase>(run: Pick<GPUBindingCommandsMixin, "set
 
 const painting = (view: GPUTextureView) => ({ colorAttachments: [{ view, loadOp: "clear", storeOp: "store" } as const] });
 
-async function convert(batch: Batch, name: keyof typeof tools, from: GPUTexture, to: GPUTexture, { level = 0, height = to.height, top = 0 }: Conversion = {}) {
-  const made = await ready(tool(name, to.format)), room = await numbers(batch, Float32Array.of(to.width, height, top, 0));
+async function convert(batch: Batch, name: keyof typeof tools, from: GPUTexture, to: GPUTexture, { level = 0, height = to.height, top = 0, vector = false, peak }: Conversion = {}) {
+  const made = await ready(tool(name, to.format)), room = await numbers(batch, Float32Array.of(to.width, height, top, Number(vector)));
   const run = batch.encoder.beginRenderPass(painting(face(to, level)));
-  bind(run, made, [look(from, Math.max(0, level - 1)), room]);
+  bind(run, made, [look(from, Math.max(0, level - 1)), room, ...peak ? [null, look(peak)] : name === "shrink" ? [smoothly] : []]);
   run.draw(3);
   run.end();
 }
@@ -482,7 +556,7 @@ const bound = ({ thing }: Item<GPUBuffer>, { length }: { readonly length: number
 
 function forget({ pictures }: Client, id: number) {
   const picture = pictures.get(id);
-  if (picture) give(picture.item);
+  if (picture) give(picture.item, picture.item && !picture.binding ? picture.small : undefined);
   if (picture?.before) freed(picture);
   pictures.delete(id);
 }
@@ -590,6 +664,7 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
   if ("parts" in job) {
     const { width, height, layers, past } = job, old = past ? flat(pictures.get(past))?.item : undefined;
     if (past && old) {
+      give(flat(pictures.get(past))?.small);
       pictures.delete(past);
       taken.push(old);
     }
@@ -625,7 +700,7 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
       if (split) job.numbers[1] = first;
       if (first) cut(batch);
       const values = await numbers(batch, job.numbers), run = batch.encoder.beginComputePass();
-      bind(run, made, [values, ...(job.smooth ? [smoothly] : []), ...views, ...tables, ...lists.map(({ binding }) => binding)]);
+      bind(run, made, [values, ...(job.smooth ? [job.smooth === "across" ? across : smoothly] : []), ...views, ...tables, ...lists.map(({ binding }) => binding)]);
       run.dispatchWorkgroups(groups);
       run.end();
       first += groups;
@@ -769,7 +844,7 @@ async function hang(batch: Batch, { thing }: Item<GPUTexture>, onto: Canvas, slo
   };
 }
 
-async function read(batch: Batch, { pictures }: Client, { id, slot, width, height, format, onto }: Ask): Promise<Finish> {
+async function read(batch: Batch, { pictures }: Client, { id, slot, width, height, format, onto, purpose }: Ask): Promise<Finish> {
   if (over) throw full;
   const picture = pictures.get(id);
   if (!picture) return () => settle(slot, -4);
@@ -781,12 +856,34 @@ async function read(batch: Batch, { pictures }: Client, { id, slot, width, heigh
   const { thing } = picture.item, whole = thing.width === width && thing.height === height;
   const exact = format.endsWith("f");
   if (whole && exact && thing.format === storage[format]) return copy(batch, thing, slot);
-  const film = format === "nv12", name = film ? "film" : exact ? "pick" : format === "rgbx8" ? "lay" : whole ? "part" : "shrink";
+  const film = format === "nv12", numbers = format === "r32f" || format === "rg32f";
+  const vector = thing.format === "rg32float", colors = purpose === "draw" && (vector || thing.format === "r32float");
+  const name = film ? "film" : format === "rgbx8" ? "lay" : colors ? "colors" : whole ? "part" : numbers ? "sample" : purpose === "measure" ? "scatter" : "shrink";
+  let source = thing, peak: GPUTexture | undefined;
+  if (colors) {
+    do {
+      const from: GPUTexture = peak ?? thing;
+      const next = await surface(Math.ceil(from.width / 8), Math.ceil(from.height / 8), "r32float");
+      batch.spent.push(next);
+      peak = next.thing;
+      await convert(batch, "peak", from, peak, { vector: from === thing && vector });
+    } while (peak.width > 1 || peak.height > 1);
+  }
+  const longest = Math.max(thing.width, thing.height);
+  if (name === "shrink" && !exact && longest >= 2560 && Math.max(width, height) <= 320) {
+    if (!picture.small) {
+      const side = (n: number) => Math.max(1, Math.round(n * 640 / longest));
+      const base = await surface(side(thing.width), side(thing.height), "rgba16float");
+      await convert(batch, "shrink", thing, base.thing);
+      picture.small = base;
+    }
+    source = picture.small.thing;
+  }
   const goal = { width, height: film ? 1.5 * height : height, format: storage[format] }, line = depths[goal.format] * width, rows = portioned(lined(line), goal.height);
   const small = await surface(width, rows, goal.format);
   batch.spent.push(small);
   const strip = async (top: number) => {
-    await convert(batch, name, thing, small.thing, { height: goal.height, top });
+    await convert(batch, name, source, small.thing, { height: goal.height, top, vector, peak });
     return { texture: small.thing };
   };
   if (rows < goal.height) return inPortions(batch, goal, slot, line, rows, strip);
@@ -798,7 +895,7 @@ async function spill(batch: Batch, { pictures, spills }: Client, { id, slot }: S
   const picture = pictures.get(id);
   pictures.delete(id);
   if (!picture?.item) return () => settle(slot, -4);
-  batch.spent.push(picture.item);
+  batch.spent.push(picture.item, picture.binding ? undefined : picture.small);
   const finish = await (picture.binding ? copyList(batch, picture.item.thing, slot) : copy(batch, picture.item.thing, slot));
   return () => { spills.set(id, finish().then(() => spills.delete(id))); };
 }
@@ -845,6 +942,7 @@ function undo(batch: Batch, { pictures }: Client, start = 0) {
   batch.pages = batch.pages.filter(({ item }) => !items.has(item));
   for (const [key, thing] of batch.shared) if (things.has(thing)) batch.shared.delete(key);
   for (const [id, picture] of pictures) {
+    if (picture.item && !picture.binding && picture.small && items.has(picture.small)) picture.small = undefined;
     if (!picture.item || !items.has(picture.item)) continue;
     if (picture.before && !items.has(picture.before)) Object.assign(picture, { item: picture.before, before: undefined });
     else pictures.delete(id);

@@ -7,7 +7,7 @@
     "over": {
       "kind": "shader",
       "inputs": {
-        "image": "cel.image",
+        "image": "rasterize.image",
         "under": "dancer.image"
       },
       "values": {
@@ -16,8 +16,8 @@
         "resize": true
       }
     },
-    "cel": {
-      "kind": "cel",
+    "rasterize": {
+      "kind": "rasterize",
       "inputs": {
         "drawing0": "paint.drawing"
       },

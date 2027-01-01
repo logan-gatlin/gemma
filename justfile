@@ -42,6 +42,10 @@ run: editor
     if "${alone[@]}" true 2>/dev/null; then exec "${alone[@]}" target/editor/gemma; fi
     exec target/editor/gemma
 
+slow *args:
+    #!/usr/bin/env bash
+    exec target/editor/gemma slow "$@"
+
 profile *args: editor
     #!/usr/bin/env bash
     exec target/editor/gemma profile "$@"

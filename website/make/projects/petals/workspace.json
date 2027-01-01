@@ -1,8 +1,8 @@
 {
   "view": { "zoom": 0.74338084, "center": [383, 199] },
   "nodes": {
-    "cel-1": {
-      "kind": "@gemma/graphics#cel",
+    "rasterize-1": {
+      "kind": "@gemma/graphics#rasterize",
       "at": [798, 258],
       "inputs": { "drawing0": "instance-2.copies" },
       "values": { "size": [1000, 760] }

@@ -79,6 +79,7 @@ fn a_pin_walks_over_every_edge_and_back_without_a_step() {
         for (const settings of [{}, { width: 2, depth: 0.5 }, { shape: "Sphere" }, { shape: "Sphere", height: 1.6 }]) {
             const { mesh, faces } = solid(settings), find = surfacePoints(mesh);
             for (const { id, corners, neighbors } of faces) for (const [edge, next] of neighbors.entries()) for (const t of [0, 0.2, 0.5, 0.9]) {
+                if (!next) continue;
                 const inside = beside(faces, id, edge, t, -step), beyond = beside(faces, id, edge, t, step);
                 const back = beside(faces, next.face, next.edge, 1 - t, step);
                 if (t && [inside.face, beyond.face, back.face].join() !== [id, next.face, id].join()) throw Error("another face");
@@ -99,9 +100,13 @@ fn a_pin_walks_over_every_edge_and_back_without_a_step() {
         const { faces } = solid({ width: 2, height: 0.7 }), rounds = [0, 1, -1, 25000].map(n => locate(faces, { face: 2, u: 0.3 + 3 * n, v: 0.6 }));
         const corner = locate(solid().faces, { face: 0, u: 1.5, v: 1.5 }), told = ({ face, u, v, turn }) => [face, u, v, ...turn];
         const box = solid(), pinned = pose(box.mesh, locate(box.faces, { face: 1, u: 1, v: 0.25 }), 90);
-        return { checked, jump, turn, bend, drift, pinned, rounds: rounds.map(told), corner: told(corner) };"#,
+        const globe = solid({ shape: "Sphere" }).faces, sheet = unfold(globe);
+        const wrapped = attach(globe, disc(0.1), { face: 0, u: 1, v: 0.5 });
+        const map = [sheet.outlines.length, sheet.folds.length, sheet.size[0] / sheet.size[1], wrapped.length, rings(wrapped[0]).length];
+        return { checked, jump, turn, bend, drift, pinned, rounds: rounds.map(told), corner: told(corner), map };"#,
     );
-    assert_eq!(result["checked"], 4 * 6 * 4 * 4);
+    assert_eq!(result["checked"], 2 * (6 * 4 + 2) * 4);
+    assert_eq!(result["map"], json!([1, 0, 2, 1, 2]));
     close(vec3(&result["pinned"]["origin"]), [0.5, -0.25, -0.5], 1e-6);
     close(vec3(&result["pinned"]["x"]), [0., 1., 0.], 1e-6);
     for (key, most) in [

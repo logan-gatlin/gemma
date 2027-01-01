@@ -1,5 +1,5 @@
 import { gp, type Kind, type Pull, type Table, type Step, type Range } from "@gemma/core";
-import { internal, cellEdit, clamp, isColor, isRecord, kindOf, kindsOf, memo, played, playPress, rises, take } from "@gemma/core/internal.ts";
+import { internal, cellEdit, clamp, controlling, isColor, isRecord, kindOf, kindsOf, memo, played, playPress, resize, rises, take } from "@gemma/core/internal.ts";
 import { canvas, plate, type Pen } from "@gemma/ui";
 import { tintAt } from "./records.ts";
 import { cell } from "./sheet.ts";
@@ -172,17 +172,17 @@ export default class Looks<T extends Record<string, unknown>> {
         p.rect(4, y, end - 4, 37, { radius: 5, fill: active ? valid ? "#1d493c" : "#4a2725" : slot ? ["#38464d", "#263036"] : "#20292d", lift: slot && !active ? 1 : 0 });
         if (!slot) {
           p.show("+", 31, y, end - 62, 37, { size: 22, color: draw ? "bright" : "faint" });
-          if (draw) p.rect(4, y, end - 4, 37, { cursor: "pointer", onPress: () => store(i) });
+          if (draw) p.rect(4, y, end - 4, 37, { cursor: "pointer", onPress: resize("slots", "", null, () => store(i)) });
         } else {
-          p.show(i, 4, y, 30, 37, { color, size: 14, cursor: "ns-resize", onDrag: ({ dy }) => ({
+          p.show(i, 4, y, 30, 37, { color, size: 14, cursor: "ns-resize", onDrag: controlling("slots", ({ dy }) => ({
             slots: slots.toSpliced(i, 1).toSpliced(clamp(i + Math.round(dy / pitch), 0, count - 1), 0, slot),
-          }) });
+          })) });
           if (valid) {
             draw(slot, y + 18);
             p.rect(34, y, pad - 34, 37, { cursor: "pointer", onPress: playPress(slot.id) });
           } else p.show(wrong === undefined ? "—" : `!  ${wrong}`, 34, y, pad - 40, 37, { color: "fault", size: 14 });
           p.rect(pad + 4, y + 1, width - pad - 35, 35, "paper");
-          p.show("×", width - 31, y, 30, 37, { color: "quiet", size: 18, onPress: () => ({ slots: slots.toSpliced(i, 1) }) });
+          p.show("×", width - 31, y, 30, 37, { color: "quiet", size: 18, onPress: resize("slots", "", i, () => ({ slots: slots.toSpliced(i, 1) })) });
         }
         if (over) p.rect(3, y - 1, width - 6, 39, { radius: 5, fill: "#89f4c324", stroke: green, width: 2 });
       }

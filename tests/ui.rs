@@ -901,6 +901,80 @@ fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_get_colo
 }
 
 #[test]
+fn a_glance_keeps_the_depths_and_directions_in_the_picture() {
+    let mut engine = editor();
+    engine.fixture("map", r#"export default class {
+        static test = 'out depth:texture flow:texture';
+        execute() {
+            const width = 1281, height = 1;
+            const depth = Float32Array.from({ length: width }, (_, i) => i % 2 ? 700 : 100000);
+            const flow = Float32Array.from({ length: 2 * width }, (_, i) => [1, -2, -3, 4][i % 4]);
+            return { depth: { width, height, data: depth }, flow: { width, height, data: flow } };
+        }
+        display(_, result) {
+            if (!result) return gp.div();
+            const { depth, flow } = result;
+            const face = gp.image(depth, { width: 256, height: 1 });
+            const a = glance(depth), b = glance(flow);
+            const ok = a && b && a.width < depth.width && b.width < flow.width &&
+                a.data.includes(700) && a.data.includes(100000) && a.data.every(n => n === 700 || n === 100000) &&
+                b.data.every((x, i, v) => i % 2 || x === 1 && v[i + 1] === -2 || x === -3 && v[i + 1] === 4);
+            return gp.div().children([face, gp.text(ok ? "original values" : "invented values")]);
+        }
+    }"#).unwrap();
+    let mut live = engine.live(&single("map")).unwrap();
+    live.step().unwrap();
+    let frame = arrived(&mut live, &mut gemma::Presenter::default(), &["n".into()]);
+    let shown = common::face(&frame, "n");
+    assert!(shown.to_string().contains("original values"), "{shown}");
+}
+
+#[test]
+fn fine_lines_on_a_card_keep_their_coverage_as_the_view_changes() {
+    let mut engine = editor();
+    engine.fixture("lines", r#"export default class {
+        static test = 'out image:texture';
+        execute() {
+            const data = Uint8Array.from({length: 15 * 3 * 4}, (_, i) =>
+                i % 4 === 3 || [0, 6, 14].includes(Math.floor(i / 4) % 15) ? 255 : 0);
+            return { image: { width: 15, height: 3, data } };
+        }
+        display(_, result) { return result ? gp.image(result.image, { width: 3, height: 1 }) : gp.div(); }
+    }"#).unwrap();
+    let mut live = engine.live(&single("lines")).unwrap();
+    live.step().unwrap();
+    let mut painter = gemma::Presenter::default();
+    let mut basis = gemma::Basis::default();
+    let mut draw = |density| {
+        let view = gemma::PreviewView {
+            density: Some(density),
+            ..Default::default()
+        };
+        let frame = live.prepare_changes(["n".into()].into(), None, false, view, basis.ticket())(
+            &mut painter,
+        )
+        .unwrap();
+        assert!(basis.update(frame.basis));
+        frame
+            .prints
+            .iter()
+            .next()
+            .unwrap()
+            .1
+            .iter()
+            .step_by(4)
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(draw(1.), [124; 3]);
+    assert_eq!(draw(2.), [170, 0, 170, 0, 0, 170].repeat(2));
+    assert_eq!(
+        draw(6.),
+        [255, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 255].repeat(3)
+    );
+}
+
+#[test]
 fn a_new_picture_comes_with_its_pixels_beside_the_same_old_one() {
     let mut engine = editor();
     let source = r#"export default class {
@@ -929,6 +1003,80 @@ fn a_new_picture_comes_with_its_pixels_beside_the_same_old_one() {
         let image = part.map_or(image.clone(), |part| serde_json::from_str(part).unwrap());
         let pixels = image["pixels"].as_u64().unwrap();
         assert_eq!(frame.prints[&pixels][0], [1, level][usize::from(level > 1)]);
+    }
+}
+
+#[test]
+fn a_still_card_finishes_the_last_picture_after_edits_and_reload() {
+    let mut engine = editor();
+    let source = r#"export default class {
+        level = 1;
+        offset = [0, 0];
+        preview;
+        static test = 'fields level:number offset:vector2; in level; out light:number';
+        execute({ level }) { return { light: level + (this.preview ?? this.offset)[0] }; }
+        display(_, { light }) {
+            let waiting = true;
+            return gp.image({ width: 1, height: 1, data() {
+                if (waiting) { waiting = false; throw { passing: "late" }; }
+                return Uint8Array.of(light, light, light, 255);
+            } }, { width: 1, height: 1 }).onDrag(({ dx, held }) => {
+                this.preview = held ? [dx, 0] : undefined;
+                return { level: dx };
+            });
+        }
+    }"#;
+    engine.fixture("still", source).unwrap();
+    engine
+        .fixture(
+            "revised",
+            source.replace("light: level", "light: level + 1"),
+        )
+        .unwrap();
+    let mut graph = single("still");
+    let mut live = engine.live(&graph).unwrap();
+    let ids = Arc::<[String]>::from(["n".into()]);
+    let mut painter = gemma::Presenter::default();
+    let mut basis = gemma::Basis::default();
+    let mut draw = |live: &mut gemma::LiveGraph| {
+        let view = Default::default();
+        let next = live.prepare_changes(ids.clone(), None, false, view, basis.ticket());
+        let frame = next(&mut painter).unwrap();
+        assert!(basis.update(frame.basis.clone()));
+        frame
+    };
+    let mut drag = String::new();
+    for (kind, movement, expected) in [
+        ("still", None, Some(1)),
+        ("still", Some((2, true)), None),
+        ("still", Some((3, false)), Some(3)),
+        ("revised", None, Some(4)),
+    ] {
+        graph.nodes[0].kind = kind.into();
+        if let Some((dx, held)) = movement {
+            let event = json!({"gesture":"drag","dx":dx,"begin":held,"held":held});
+            let edits = live.ui_action("n", &drag, &event).unwrap();
+            graph.nodes[0].config.extend(edits.values);
+        }
+        live.update(&graph).unwrap();
+        live.refresh_at(&ids, Duration::ZERO).unwrap();
+        assert!(draw(&mut live).late);
+        let Some(expected) = expected else { continue };
+        let mut frames = std::iter::repeat_with(|| draw(&mut live)).take(3);
+        let frame = frames.find(|frame| !frame.late).unwrap();
+        assert!(frame.displays.contains_key("n"), "missing level {expected}");
+        let shown = common::face(&frame, "n");
+        drag = shown["card"]["root"]["drag"]["name"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let image = &shown["card"]["root"]["image"];
+        let part = image.as_u64().map(|part| frame.parts[&part].get());
+        let image = part.map_or(image.clone(), |part| serde_json::from_str(part).unwrap());
+        let pixels = image["pixels"].as_u64().unwrap();
+        assert_eq!(frame.prints[&pixels][0], expected);
+        let idle = draw(&mut live);
+        assert!(!idle.late && idle.displays.is_empty());
     }
 }
 
@@ -2513,4 +2661,75 @@ fn an_alarm_shows_every_digit_of_a_long_time() {
     for (at, face) in faces.iter().enumerate() {
         assert!(!faces[..at].contains(face));
     }
+}
+fn playing_picture(live: &mut gemma::LiveGraph, change: bool) -> gemma::PreviewFrame {
+    let mut painter = gemma::Presenter::default();
+    let mut basis = gemma::Basis::default();
+    let mut first = true;
+    live.step().unwrap();
+    until(|| {
+        let view = gemma::PreviewView {
+            rate: Some(1.),
+            ..Default::default()
+        };
+        let draw = live.prepare_changes(["n".into()].into(), None, false, view, basis.ticket());
+        let frame = draw(&mut painter).unwrap();
+        assert!(basis.update(frame.basis.clone()));
+        if !frame.late {
+            return Ok(frame);
+        }
+        live.play_to(Duration::ZERO).unwrap();
+        if first && change {
+            live.step().unwrap();
+        }
+        first = false;
+        Err("late")
+    })
+}
+
+#[test]
+fn a_new_still_gets_its_turn_while_the_previous_picture_is_pending() {
+    let mut engine = editor();
+    engine.fixture("pending", r#"let first = true;
+        export default class {
+            static test = 'out image:texture';
+            execute() {
+                if (!first) return { image: { width: 1, height: 1, data: Uint8Array.of(90,90,90,255) } };
+                first = false;
+                performance.now();
+                return { image: { width: 2048, height: 2048, data: new Uint8Array(2048*2048*4).fill(255) } };
+            }
+            display(_, result) { return gp.image(result.image, { width: 1, height: 1 }); }
+        }"#).unwrap();
+    let mut live = engine.live(&single("pending")).unwrap();
+    let frame = playing_picture(&mut live, true);
+    assert!(
+        frame
+            .prints
+            .iter()
+            .any(|(_, pixels)| **pixels == [90, 90, 90, 255]),
+        "{:?}",
+        frame.displays
+    );
+}
+
+#[test]
+fn a_picture_on_a_group_output_waits_for_its_pixels() {
+    let mut engine = editor();
+    engine.fixture("slow", r#"export default class {
+        static test = 'out image:texture';
+        execute() { return {image:{width:2048,height:2048,data:new Uint8Array(2048*2048*4).fill(255)}}; }
+        display() { return gp.div(); }
+    }"#).unwrap();
+    let graph = serde_json::from_value(
+        json!({"nodes":{"group":{"nodes":{"n":{"kind":"slow"}},"outputs":{"image":"n.image"}}}}),
+    )
+    .unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    let frame = playing_picture(&mut live, false);
+    assert!(
+        frame.prints.iter().any(|(_, pixels)| pixels[0] == 255),
+        "{:?}",
+        frame.displays
+    );
 }

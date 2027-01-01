@@ -16,6 +16,22 @@
       }
     }
   },
+  "monitor": {
+    "picture": {
+      "inputs": { "image": "photo.image" },
+      "nodes": { "photo": { "kind": "image", "values": { "file": "libraries/graphics/demos/photo.webp" } } }
+    },
+    "film": {
+      "inputs": { "image": "clip.image" },
+      "values": { "size": [480, 320] },
+      "nodes": { "clip": { "kind": "video", "values": { "file": "libraries/graphics/demos/clip.webm" } } }
+    },
+    "portrait": {
+      "inputs": { "image": "photo.image" },
+      "values": { "size": [320, 430] },
+      "nodes": { "photo": { "kind": "image", "values": { "file": "libraries/graphics/demos/photo.webp" } } }
+    }
+  },
   "loupe": {
     "compare": {
       "inputs": { "image": "photo.image", "other": "blur.image" },
@@ -176,8 +192,8 @@
   },
   "composite": {
     "nodes": {
-      "cel": {
-        "kind": "cel",
+      "rasterize": {
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -196,8 +212,8 @@
           "cornerRadius": 60
         }
       },
-      "cel-2": {
-        "kind": "cel",
+      "rasterize-2": {
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint-2.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -207,8 +223,8 @@
         "values": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
       },
       "shape-2": { "kind": "shape", "values": { "width": 1920, "height": 1080 } },
-      "cel-3": {
-        "kind": "cel",
+      "rasterize-3": {
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint-3.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -221,8 +237,8 @@
         "kind": "shape",
         "values": { "width": 620, "height": 620, "position": [-240, -90], "cornerRadius": 40 }
       },
-      "cel-4": {
-        "kind": "cel",
+      "rasterize-4": {
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint-4.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -235,8 +251,8 @@
         "kind": "shape",
         "values": { "shape": "Ellipse", "width": 640, "height": 640, "position": [260, 140] }
       },
-      "cel-5": {
-        "kind": "cel",
+      "rasterize-5": {
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint-5.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -251,28 +267,28 @@
       }
     },
     "one": {
-      "inputs": { "layer0": "cel.image", "background": "cel-2.image" },
+      "inputs": { "layer0": "rasterize.image", "background": "rasterize-2.image" },
       "values": { "opacity0": 0.8 }
     },
     "luminosity": {
-      "inputs": { "layer0": "cel.image", "background": "cel-2.image" },
+      "inputs": { "layer0": "rasterize.image", "background": "rasterize-2.image" },
       "values": { "modes": { "layer0": "Luminosity" } }
     },
     "three": {
       "inputs": {
-        "layer0": "cel.image",
-        "layer1": "cel-4.image",
-        "layer2": "cel-5.image",
-        "background": "cel-2.image"
+        "layer0": "rasterize.image",
+        "layer1": "rasterize-4.image",
+        "layer2": "rasterize-5.image",
+        "background": "rasterize-2.image"
       },
       "values": { "opacity1": 0.6, "opacity2": 0.35, "modes": { "layer1": "Multiply", "layer2": "Screen" } }
     },
     "moved": {
       "inputs": {
-        "layer0": "cel.image",
-        "layer1": "cel-4.image",
-        "layer2": "cel-5.image",
-        "background": "cel-2.image"
+        "layer0": "rasterize.image",
+        "layer1": "rasterize-4.image",
+        "layer2": "rasterize-5.image",
+        "background": "rasterize-2.image"
       },
       "values": {
         "order": ["layer0", "layer2", "layer1"],
@@ -282,17 +298,17 @@
     },
     "ten": {
       "inputs": {
-        "layer0": "cel.image",
-        "layer1": "cel-3.image",
-        "layer2": "cel-4.image",
-        "layer3": "cel-5.image",
-        "layer4": "cel.image",
-        "layer5": "cel-3.image",
-        "layer6": "cel-4.image",
-        "layer7": "cel-5.image",
-        "layer8": "cel.image",
-        "layer9": "cel-3.image",
-        "background": "cel-2.image"
+        "layer0": "rasterize.image",
+        "layer1": "rasterize-3.image",
+        "layer2": "rasterize-4.image",
+        "layer3": "rasterize-5.image",
+        "layer4": "rasterize.image",
+        "layer5": "rasterize-3.image",
+        "layer6": "rasterize-4.image",
+        "layer7": "rasterize-5.image",
+        "layer8": "rasterize.image",
+        "layer9": "rasterize-3.image",
+        "background": "rasterize-2.image"
       },
       "values": {
         "opacity1": 0.6,
@@ -305,10 +321,10 @@
     },
     "wired": {
       "inputs": {
-        "layer0": "cel.image",
-        "layer1": "cel-4.image",
+        "layer0": "rasterize.image",
+        "layer1": "rasterize-4.image",
         "opacity0": "opacity.value",
-        "background": "cel-2.image"
+        "background": "rasterize-2.image"
       },
       "values": { "modes": { "layer0": "Add" } },
       "nodes": { "opacity": { "kind": "@gemma/basics#number", "values": { "value": 0.75 } } }
@@ -320,11 +336,11 @@
       }
     },
     "list": {
-      "inputs": { "layer0": "pictures.value", "background": "cel-2.image" },
+      "inputs": { "layer0": "pictures.value", "background": "rasterize-2.image" },
       "nodes": {
         "pictures": {
           "kind": "@gemma/basics#list",
-          "inputs": { "in0": "cel-3.image", "in1": "cel-4.image", "in2": "cel.image" }
+          "inputs": { "in0": "rasterize-3.image", "in1": "rasterize-4.image", "in2": "rasterize.image" }
         }
       }
     },
@@ -332,13 +348,13 @@
       "inputs": {
         "layer0": "pictures.value",
         "opacity0": "weights.value",
-        "background": "cel-2.image"
+        "background": "rasterize-2.image"
       },
       "values": { "modes": { "layer0": "Add" } },
       "nodes": {
         "pictures": {
           "kind": "@gemma/basics#list",
-          "inputs": { "in0": "cel-3.image", "in1": "cel-4.image", "in2": "cel.image" }
+          "inputs": { "in0": "rasterize-3.image", "in1": "rasterize-4.image", "in2": "rasterize.image" }
         },
         "weights": {
           "kind": "@gemma/basics#list",
@@ -350,20 +366,20 @@
       "inputs": {
         "layer0": "pictures.value",
         "opacity0": "weights.value",
-        "background": "cel-2.image"
+        "background": "rasterize-2.image"
       },
       "error": "Opacity has 2 items, but Layer has 3",
       "nodes": {
         "pictures": {
           "kind": "@gemma/basics#list",
-          "inputs": { "in0": "cel-3.image", "in1": "cel-4.image", "in2": "cel.image" }
+          "inputs": { "in0": "rasterize-3.image", "in1": "rasterize-4.image", "in2": "rasterize.image" }
         },
         "weights": { "kind": "@gemma/basics#list", "values": { "in0": 0.75, "in1": 0.25 } }
       }
     },
     "clear": {
-      "inputs": { "layer0": "cel.image", "layer1": "nothing.item" },
-      "nodes": { "nothing": { "kind": "@gemma/basics#item", "inputs": { "list": "none.value" }, "values": { "index": 9 } }, "none": { "kind": "@gemma/basics#list", "inputs": { "in0": "cel-4.image" } } }
+      "inputs": { "layer0": "rasterize.image", "layer1": "nothing.item" },
+      "nodes": { "nothing": { "kind": "@gemma/basics#item", "inputs": { "list": "none.value" }, "values": { "index": 9 } }, "none": { "kind": "@gemma/basics#list", "inputs": { "in0": "rasterize-4.image" } } }
     }
   },
   "image": {
@@ -388,10 +404,10 @@
       "nodes": { "invert": { "kind": "@gemma/basics#toggle", "values": { "on": true } } }
     },
     "pictures": {
-      "inputs": { "image": "cel.image", "mask": "cel-2.image" },
+      "inputs": { "image": "rasterize.image", "mask": "rasterize-2.image" },
       "nodes": {
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [1440, 1080] }
         },
@@ -401,8 +417,8 @@
           "values": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "values": { "width": 1920, "height": 1080 } },
-        "cel-2": {
-          "kind": "cel",
+        "rasterize-2": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint-2.drawing" },
           "values": { "size": [1440, 1080] }
         },
@@ -658,9 +674,9 @@
       }
     },
     "letters": {
-      "inputs": { "image": "cel.image" },
+      "inputs": { "image": "rasterize.image" },
       "nodes": {
-        "cel": { "kind": "cel", "inputs": { "drawing0": "text.drawing" }, "values": { "size": [960, 540] } },
+        "rasterize": { "kind": "rasterize", "inputs": { "drawing0": "text.drawing" }, "values": { "size": [960, 540] } },
         "text": { "kind": "text-layout", "values": { "text": "Rag &\nBone", "size": 230, "weight": "Bold" } }
       }
     },
@@ -689,8 +705,8 @@
       }
     },
     "none": {
-      "inputs": { "image": "cel.image" },
-      "nodes": { "cel": { "kind": "cel", "values": { "size": [960, 540] } } }
+      "inputs": { "image": "rasterize.image" },
+      "nodes": { "rasterize": { "kind": "rasterize", "values": { "size": [960, 540] } } }
     },
     "wired": {
       "inputs": { "image": "hills.image", "threshold": "threshold.value" },
@@ -858,7 +874,7 @@
       }
     }
   },
-  "cel": {
+  "rasterize": {
     "layers": {
       "inputs": {
         "drawing0": "paint.drawing",
@@ -925,7 +941,7 @@
       "nodes": {
         "paint": { "kind": "paint" },
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint-2.drawing", "drawing1": "paint-3.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -1347,7 +1363,7 @@
   "shader": {
     "nodes": {
       "pentagon": {
-        "kind": "cel",
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -1419,7 +1435,7 @@
         "pointer": { "kind": "@gemma/devices#pointer" },
         "toward": { "kind": "color", "values": { "hue": 120, "saturation": 1, "brightness": 1 } },
         "pentagon-2": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint-2.drawing" },
           "values": { "size": [1440, 1080] }
         },
@@ -1503,7 +1519,7 @@
   "blur": {
     "nodes": {
       "pentagon": {
-        "kind": "cel",
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -1960,7 +1976,7 @@
   "levels": {
     "nodes": {
       "pentagon": {
-        "kind": "cel",
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -2300,7 +2316,7 @@
   "recolor": {
     "nodes": {
       "pentagon": {
-        "kind": "cel",
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint.drawing" },
         "values": { "size": [1440, 1080] }
       },
@@ -2414,7 +2430,7 @@
   "resize": {
     "nodes": {
       "sunset": {
-        "kind": "cel",
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
         "values": { "size": [1600, 900] }
       },
@@ -2474,7 +2490,7 @@
       "nodes": {
         "image-size": { "kind": "image-size", "inputs": { "image": "sunset-2.image" } },
         "sunset-2": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint-3.drawing", "drawing1": "paint-4.drawing" },
           "values": { "size": [800, 450] }
         },
@@ -2499,7 +2515,7 @@
   "screen": {
     "nodes": {
       "sunset": {
-        "kind": "cel",
+        "kind": "rasterize",
         "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
         "values": { "size": [1600, 900] }
       },
@@ -2544,7 +2560,7 @@
       "inputs": { "image": "sunset.image" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2561,7 +2577,7 @@
       "values": { "name": "camera:Stage", "on": true },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2574,11 +2590,11 @@
       }
     },
     "tall": {
-      "inputs": { "image": "cel.image" },
+      "inputs": { "image": "rasterize.image" },
       "values": { "name": "camera:The big picture for everyone in the video call tonight", "on": true },
       "nodes": {
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [900, 1600] }
         },
@@ -2614,25 +2630,25 @@
       "inputs": { "image": "sunset.image" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         }
       }
     },
     "tall": {
-      "inputs": { "image": "cel.image" },
+      "inputs": { "image": "rasterize.image" },
       "nodes": {
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [300, 1920] }
         }
       }
     },
     "long": {
-      "inputs": { "image": "cel.image" },
-      "nodes": { "cel": { "kind": "cel", "values": { "size": [8000, 1] } } }
+      "inputs": { "image": "rasterize.image" },
+      "nodes": { "rasterize": { "kind": "rasterize", "values": { "size": [8000, 1] } } }
     }
   },
   "transform-image": {
@@ -2651,7 +2667,7 @@
       "inputs": { "image": "sunset.image" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2670,7 +2686,7 @@
       },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2690,7 +2706,7 @@
       },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2710,7 +2726,7 @@
       },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2730,7 +2746,7 @@
       },
       "nodes": {
         "pentagon": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [1440, 1080] }
         },
@@ -2767,7 +2783,7 @@
       },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2786,7 +2802,7 @@
       },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2802,7 +2818,7 @@
       "inputs": { "image": "sunset.image", "transform": "transform.transform" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2822,7 +2838,7 @@
       "inputs": { "image": "sunset.image", "transform": "transform.transform" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -2847,7 +2863,7 @@
       },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3207,7 +3223,7 @@
       "inputs": { "image": "sunset.image", "map": "waves.image" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3224,7 +3240,7 @@
       "values": { "amount": [400, 400] },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3244,11 +3260,11 @@
       }
     },
     "gray": {
-      "inputs": { "image": "sunset.image", "map": "cel.image" },
+      "inputs": { "image": "sunset.image", "map": "rasterize.image" },
       "values": { "amount": [0, 220] },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3258,8 +3274,8 @@
           "values": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "values": { "width": 1600, "height": 900 } },
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3272,11 +3288,11 @@
       }
     },
     "cut": {
-      "inputs": { "image": "sunset.image", "map": "cel.image" },
+      "inputs": { "image": "sunset.image", "map": "rasterize.image" },
       "values": { "amount": [260, -120], "edges": "Clear" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3286,8 +3302,8 @@
           "values": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "values": { "width": 1600, "height": 900 } },
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3303,11 +3319,11 @@
       }
     },
     "clear": {
-      "inputs": { "image": "sunset.image", "map": "cel.image" },
+      "inputs": { "image": "sunset.image", "map": "rasterize.image" },
       "values": { "amount": [300, 200], "edges": "Clear" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3317,8 +3333,8 @@
           "values": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "values": { "width": 1600, "height": 900 } },
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3331,11 +3347,11 @@
       }
     },
     "repeated": {
-      "inputs": { "image": "sunset.image", "map": "cel.image" },
+      "inputs": { "image": "sunset.image", "map": "rasterize.image" },
       "values": { "amount": [600, 300], "edges": "Repeated" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3345,8 +3361,8 @@
           "values": { "fill0": [0.1, 0.25, 0.6, 1], "fill1": [0.85, 0.35, 0.5, 1], "thickness": 0 }
         },
         "shape": { "kind": "shape", "values": { "width": 1600, "height": 900 } },
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint-3.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3363,7 +3379,7 @@
       "values": { "amount": [600, 300], "edges": "Mirrored" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3380,7 +3396,7 @@
       "values": { "amount": [60, 60] },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3404,7 +3420,7 @@
       "values": { "amount": [0, 0] },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3420,7 +3436,7 @@
       "inputs": { "image": "sunset.image", "map": "waves.image", "amount": "amount.value" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3434,10 +3450,10 @@
       }
     },
     "tall": {
-      "inputs": { "image": "cel.image", "map": "waves.image" },
+      "inputs": { "image": "rasterize.image", "map": "waves.image" },
       "nodes": {
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [500, 1920] }
         },
@@ -3456,7 +3472,7 @@
       "inputs": { "image": "sunset.image" },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3473,7 +3489,7 @@
       "values": { "amount": [-1234567.891, 0.0001234] },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3491,7 +3507,7 @@
       "after": 0.45,
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -3594,7 +3610,7 @@
       }
     },
     "dark": {
-      "inputs": { "image": "circling.image", "map": "cel.image" },
+      "inputs": { "image": "circling.image", "map": "rasterize.image" },
       "after": 2,
       "nodes": {
         "circling": {
@@ -3606,8 +3622,8 @@
           }
         },
         "oscillator": { "kind": "@gemma/motion#oscillator", "values": { "rate": 1 } },
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [960, 540] }
         },
@@ -3620,7 +3636,7 @@
       }
     },
     "bright": {
-      "inputs": { "image": "circling.image", "map": "cel.image" },
+      "inputs": { "image": "circling.image", "map": "rasterize.image" },
       "after": 2,
       "nodes": {
         "circling": {
@@ -3632,8 +3648,8 @@
           }
         },
         "oscillator": { "kind": "@gemma/motion#oscillator", "values": { "rate": 1 } },
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [960, 540] }
         },
@@ -3646,11 +3662,11 @@
       }
     },
     "still": {
-      "inputs": { "image": "cel.image", "map": "ramp.image" },
+      "inputs": { "image": "rasterize.image", "map": "ramp.image" },
       "after": 2,
       "nodes": {
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [960, 540] }
         },
@@ -3710,10 +3726,10 @@
       }
     },
     "silent": {
-      "inputs": { "image": "cel.image" },
+      "inputs": { "image": "rasterize.image" },
       "nodes": {
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing" },
           "values": { "size": [960, 540] }
         },
@@ -3823,7 +3839,7 @@
       "values": { "color": [1, 0.8, 0.2, 1], "tolerance": 0.1, "softness": 0 },
       "nodes": {
         "sunset": {
-          "kind": "cel",
+          "kind": "rasterize",
           "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
           "values": { "size": [1600, 900] }
         },
@@ -4143,9 +4159,9 @@
       }
     },
     "resting": {
-      "inputs": { "image": "cel.image" },
+      "inputs": { "image": "rasterize.image" },
       "after": 1,
-      "nodes": { "cel": { "kind": "cel", "values": { "size": [1280, 720] } } }
+      "nodes": { "rasterize": { "kind": "rasterize", "values": { "size": [1280, 720] } } }
     }
   },
   "fluid": {
@@ -4243,9 +4259,9 @@
       }
     },
     "none": {
-      "inputs": { "image": "cel.image" },
+      "inputs": { "image": "rasterize.image" },
       "after": 1,
-      "nodes": { "cel": { "kind": "cel", "values": { "size": [1280, 720] } } }
+      "nodes": { "rasterize": { "kind": "rasterize", "values": { "size": [1280, 720] } } }
     },
     "tall": {
       "inputs": { "image": "spots.image" },

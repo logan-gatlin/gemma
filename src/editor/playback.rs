@@ -1,6 +1,6 @@
 use super::{speaker::Speaker, trace, windows::Windows};
 use crate::peers::{Ferry, Fleet, Lender, Update};
-use gemma::{Error, LiveGraph, Progress, devices::Devices, words};
+use gemma::{Error, LiveGraph, Progress, devices::Devices, touch, words};
 use std::{
     sync::{
         Arc,
@@ -718,6 +718,11 @@ impl Playback {
     }
 
     pub fn play(&mut self, live: &mut LiveGraph, at: Instant) -> Result<bool, String> {
+        if let Some(next) = self.progress.next.filter(|_| self.status.runs()) {
+            let late = (self.status.wall(at) - next) / self.status.rate;
+            let late = Duration::from_secs_f64(late.clamp(0., 60.));
+            touch::beat_of(self.owner, touch::What::Tick(late));
+        }
         self.advance(live, self.target(at))
     }
 }

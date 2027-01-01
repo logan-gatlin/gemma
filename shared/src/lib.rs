@@ -14,6 +14,8 @@ mod stage;
 mod stamp;
 #[cfg(any(unix, windows))]
 pub mod system;
+#[cfg(not(target_family = "wasm"))]
+pub mod touch;
 pub mod video;
 #[cfg(any(unix, windows))]
 pub use publish::{Sequence, Taken, numbered, publish, publish_beside, publish_folder, put};

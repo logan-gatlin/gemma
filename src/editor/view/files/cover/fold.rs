@@ -89,6 +89,12 @@ impl Fold {
         !self.page.ready() && (t >= OPEN || ready && t >= 0.22)
     }
 
+    pub fn covers(&self, plan: &Plan, stack: Stack, t: f32, at: Pos) -> bool {
+        let turn = self.turn(plan, stack, t);
+        let own = if t >= OPEN { turn.sheet } else { turn.back };
+        own.contains(&at)
+    }
+
     fn turn(&self, plan: &Plan, mut stack: Stack, t: f32) -> Turn {
         let head = self.head();
         let area = plan.view - size(px(0.), px(head));

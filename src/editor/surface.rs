@@ -208,8 +208,17 @@ pub enum Press {
         name: String,
         #[serde(default)]
         sets: Vec<String>,
+        resize: Option<Resize>,
         area: Option<Area>,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Resize {
+    pub key: String,
+    pub path: String,
+    pub remove: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

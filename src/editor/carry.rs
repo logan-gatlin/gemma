@@ -19,6 +19,10 @@ impl Carry {
         &self.grip
     }
 
+    pub fn offset(&self) -> Pos {
+        self.anchor - self.starts[&self.grip]
+    }
+
     pub fn cards(&self) -> impl Iterator<Item = &String> {
         self.starts.keys()
     }
@@ -280,7 +284,7 @@ impl Editor {
         true
     }
 
-    fn through_group(&self, carry: &Carry) -> Option<Edit> {
+    pub(super) fn group_under(&self, carry: &Carry) -> Option<(&gemma::NodeGroup, bool)> {
         let card = carry.grip();
         if carry.starts.len() != 1 || self.is_end(card) {
             return None;
@@ -293,7 +297,7 @@ impl Editor {
         };
         let inside = self.open_group().and_then(|id| snapshot.graph.group(id));
         let leaving = inside.filter(|group| on(&group.inlet()) || on(&group.outlet()));
-        let (group, into) = match leaving {
+        Some(match leaving {
             Some(group) => (group, false),
             None => (
                 snapshot
@@ -301,7 +305,13 @@ impl Editor {
                     .group(self.group_cards().find(|id| on(id))?)?,
                 true,
             ),
-        };
+        })
+    }
+
+    fn through_group(&self, carry: &Carry) -> Option<Edit> {
+        let (group, into) = self.group_under(carry)?;
+        let card = carry.grip();
+        let snapshot = &self.worker.snapshot;
         let (canvas, aim) = if into {
             (Some(group.id.as_str()), self.inside(group)?.center())
         } else {
@@ -359,6 +369,11 @@ impl Editor {
         }
         let others = self.others(self.open_group(), |id| carry.holds(id));
         let way = landing(&cards, &others, at - home);
+        let places = carry
+            .starts
+            .keys()
+            .filter_map(|id| self.positions.get(id).copied());
+        let way = placement::within(places, way);
         if way == Pos::default() {
             return;
         }

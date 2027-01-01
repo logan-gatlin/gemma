@@ -591,6 +591,47 @@ impl Graph {
         self.group_interfaces(routes, nodes, true)
     }
 
+    pub fn renewed_interfaces(
+        &self,
+        nodes: &Interfaces,
+        before: &Interfaces,
+        made: &Interfaces,
+    ) -> Option<Interfaces> {
+        let mut next = made.clone();
+        if before.len() != nodes.len() {
+            return None;
+        }
+        for ((id, old), (key, new)) in before.iter().zip(nodes) {
+            if id != key {
+                return None;
+            }
+            if Arc::ptr_eq(old, new) {
+                continue;
+            }
+            if old.inputs != new.inputs
+                || old.outputs != new.outputs
+                || old.roles != new.roles
+                || old.groups != new.groups
+            {
+                return None;
+            }
+            next.insert(id.clone(), new.clone());
+        }
+        for node in &self.nodes {
+            let (Some(own), Some(spec)) = (nodes.get(&node.id), next.get_mut(&node.id)) else {
+                continue;
+            };
+            match &node.name {
+                None if !Arc::ptr_eq(own, spec) => *spec = own.clone(),
+                Some(name) if spec.labels.title.as_ref() != Some(name) => {
+                    Arc::make_mut(spec).labels.title = Some(name.clone());
+                }
+                _ => {}
+            }
+        }
+        Some(next)
+    }
+
     pub(super) fn group_interfaces(
         &self,
         routes: &Routes,

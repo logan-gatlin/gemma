@@ -1,81 +1,54 @@
 use super::{
+    files::Errand,
     frame::{keys_width, on_rim},
     library::stock,
     menu::{Choice, Choices, Item, Page, Whose},
-    palette::{ASH, CREAM, CREASE, FADED, INK, SAYING, WORD, blend, ink},
+    palette::{CREAM, WORD, ink},
     popup::Face,
     *,
 };
 use crate::editor::{
     Socket, Tabs,
     controls::Input,
-    hand::{Batch, Grasp, Handle, Of, Seat, Side, Spot, alike, drift},
+    hand::{Grasp, Handle, MenuOf, Of, Seat, Side, Spot, alike, drift},
     motion,
     surface::Area,
     tabs::Deed,
 };
 use gpui::{App, PathBuilder, PlatformInput};
-use gpui_component::scroll::ScrollbarMode;
 use std::cell::RefCell;
 
-const TRACK: (f32, f32) = (32., 19.);
-const TURNS: f32 = 160.;
-const BEATS: Duration = Duration::from_millis(420);
-const CALLS: Duration = Duration::from_millis(2600);
-const BOTTOM: f32 = INSET + FIELD + FORM_GAP;
-const WIDE: f32 = 330.;
 const SAYS: f32 = 270.;
 const ARROW: [(f32, f32); 4] = [(0., 0.), (5.4, 17.), (8.9, 9.9), (16., 6.4)];
-
-pub(in crate::editor) struct HandList {
-    passage: Passage,
-    scroll: wall::Scroll,
-    panel: Gap,
-    content: Gap,
-    dragging: bool,
-}
-
-impl HandList {
-    pub fn new() -> Self {
-        Self {
-            passage: Passage::slips(),
-            scroll: wall::Scroll::new(),
-            panel: Gap::default(),
-            content: Gap::default(),
-            dragging: false,
-        }
-    }
-
-    fn most(&self) -> f32 {
-        f32::from(self.content.get().size.height - self.panel.get().size.height).max(0.)
-    }
-
-    pub fn takes(&mut self, event: &PlatformInput) -> bool {
-        let on = |at| self.panel.get().contains(&at);
-        match event {
-            PlatformInput::Scroll(e) => on(e.position),
-            PlatformInput::MouseDown(e) if e.button == MouseButton::Left => {
-                self.dragging = on(e.position);
-                self.dragging
-            }
-            PlatformInput::MouseMove(e) => self.dragging || on(e.position),
-            PlatformInput::MouseUp(e) if e.button == MouseButton::Left => {
-                std::mem::take(&mut self.dragging) || on(e.position)
-            }
-            _ => false,
-        }
-    }
-}
 
 #[derive(Default)]
 pub(in crate::editor) struct Aimed {
     pub(in crate::editor) listening: bool,
+    pub(in crate::editor) chat: Pixels,
+    pub(in crate::editor) typing_path: bool,
+    pub(super) leave: Gap,
+    pub(in crate::editor) pressed: Option<Grasp>,
+    paper: Rc<RefCell<Option<gpui::Hitbox>>>,
     card: Option<String>,
     seats: Rc<RefCell<Vec<Handle>>>,
+    drags: Rc<RefCell<Vec<(gpui::HitboxId, Grasp)>>>,
     pub(in crate::editor) clipboard: Option<crate::editor::clipboard::Clipboard>,
 }
 
 impl Aimed {
+    pub(super) fn paper(&self) -> impl IntoElement + use<> {
+        let paper = self.paper.clone();
+        canvas(
+            move |bounds, window, _| {
+                *paper.borrow_mut() =
+                    Some(window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal));
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
     pub(super) fn card(&self) -> Option<&str> {
         self.card.as_deref()
     }
@@ -88,6 +61,25 @@ impl Aimed {
         match self.is(card) {
             true => self.seats.borrow().clone(),
             false => vec![],
+        }
+    }
+
+    pub(super) fn mark_drag(&self, el: &mut Div, grasp: Grasp) {
+        let drags = self.drags.clone();
+        let shape = el.interactivity().on_hitboxes.take();
+        el.interactivity().on_hitboxes = Some(Box::new(move |bounds, hits| {
+            if let Some(shape) = shape {
+                shape(bounds, hits);
+            }
+            if let Some(hit) = hits.first() {
+                drags.borrow_mut().push((hit.id, grasp));
+            }
+        }));
+    }
+
+    pub(super) fn redraw(&self, id: &str) {
+        if self.is(id) {
+            self.drags.borrow_mut().clear();
         }
     }
 
@@ -109,6 +101,7 @@ impl Aimed {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::editor) enum Asks {
     Nothing,
+    File(Errand),
     Words,
     Line(&'static str),
     Node,
@@ -128,35 +121,46 @@ pub(in crate::editor) struct Petal {
 
 impl Petal {
     pub fn told(&self) -> String {
-        let path = self.path.join(" > ");
-        match &self.side {
-            Some(side) => format!("{path} “{side}”"),
-            None => path,
+        let mut path = self.path.join(" > ");
+        if let Some(side) = &self.side {
+            path += &format!(" “{side}”");
         }
+        if matches!(self.asks, Asks::File(_)) {
+            path += " (file path in `with`)";
+        }
+        path
     }
 
     fn answers(&self, wanted: &[String]) -> bool {
         if self.selects && self.path.last() != wanted.last() {
             return false;
         }
-        let whole: Vec<_> = self.path.iter().chain(&self.side).collect();
-        [self.path.len(), whole.len()].into_iter().any(|end| {
-            let from = end.checked_sub(wanted.len());
-            let last = from.map(|from| &whole[from..end]);
-            last.is_some_and(|last| last.iter().zip(wanted).all(|(own, word)| alike(own, word)))
-        })
+        let Some(start) = self.path.len().checked_sub(wanted.len()) else {
+            return false;
+        };
+        !wanted.is_empty()
+            && self.path[start..]
+                .iter()
+                .zip(wanted)
+                .all(|(own, word)| alike(own, word))
     }
 
     pub fn find<'a>(petals: &'a [Self], wanted: &[String]) -> Option<&'a Self> {
-        let mut all = petals.iter().filter(|petal| petal.answers(wanted));
-        let first = all.clone().next();
-        all.find(|petal| petal.there).or(first)
+        petals
+            .iter()
+            .filter(|petal| petal.answers(wanted))
+            .min_by_key(|petal| !petal.there)
     }
 }
 
 impl Item {
     fn asks(&self) -> Asks {
         match self {
+            Self::Order(errand, _) | Self::Lay(Laid::Picture(errand), _) => Asks::File(*errand),
+            Self::Web => Asks::File(Errand::Page),
+            Self::CompareFile => Asks::File(Errand::Compare),
+            Self::File(Command::Export) => Asks::File(Errand::Show),
+            Self::Tab(_, Deed::SaveAs) => Asks::File(Errand::Save),
             Self::Address(_) => Asks::Line("an address"),
             Self::Variant(_, gemma::Change::New(_) | gemma::Change::Rename(_))
             | Self::Name(_)
@@ -183,8 +187,52 @@ pub(in crate::editor) fn beyond(event: &PlatformInput, window: &Window, cx: &App
 }
 
 impl Editor {
+    pub(in crate::editor) fn canvas_size(&self, window: &Window) -> gpui::Size<Pixels> {
+        let mut view = window.viewport_size();
+        view.width -= self.aimed.chat;
+        view
+    }
+
+    pub(in crate::editor) fn canvas_at(&self, at: Pos, window: &Window, cx: &App) -> bool {
+        at.y > px(BAR)
+            && self.canvas_focused(cx)
+            && !self.on_player(at, cx)
+            && self
+                .aimed
+                .paper
+                .borrow()
+                .as_ref()
+                .is_some_and(|hit| hit.is_hovered_at(at, window))
+    }
+
     pub(in crate::editor) fn shows_cards(&self, cx: &App) -> bool {
         self.canvas_shown(cx)
+    }
+
+    pub(in crate::editor) fn frame_for(
+        &self,
+        of: &Of,
+        window: &Window,
+    ) -> Result<crate::editor::Camera, String> {
+        let selection = match of {
+            Of::Cards(cards) => {
+                let mut ids = std::collections::HashSet::new();
+                for card in cards {
+                    let Some(id) = card.id.as_deref() else {
+                        return Err(format!("{} is gone.", card.name));
+                    };
+                    let id = self.worker.snapshot.ancestors(id).last().unwrap_or(id);
+                    if self.card_extent(id).is_none() {
+                        return Err(format!("{} isn't on this canvas.", card.name));
+                    }
+                    ids.insert(id.to_owned());
+                }
+                Some(ids)
+            }
+            _ => None,
+        };
+        self.camera_over(selection.as_ref(), self.canvas_size(window))
+            .ok_or_else(|| "There are no cards to show.".into())
     }
 
     pub(in crate::editor) fn seek(&self, query: &str) -> Vec<String> {
@@ -243,6 +291,42 @@ impl Editor {
 
     pub(in crate::editor) fn open_petals(&self, cx: &App) -> Option<Vec<Petal>> {
         Some(self.petals_in(self.choices()?, cx))
+    }
+
+    pub(in crate::editor) fn menu_is(&self, meant: &MenuOf) -> bool {
+        let Some(choices) = self.choices() else {
+            return false;
+        };
+        let of = match (meant, &choices.whose) {
+            (MenuOf::Project(target), Whose::Thing(stash::Thing::Project(own), _)) => {
+                return own.same(target);
+            }
+            (MenuOf::Project(_), _) => return false,
+            (MenuOf::Of(of), _) => of,
+        };
+        match (of, &choices.whose) {
+            (Of::Paper, Whose::Canvas) | (Of::Gemma, Whose::Gemma(_)) => true,
+            (Of::Cards(cards), Whose::Cards(own)) => {
+                let ids = cards.iter().filter_map(|card| card.id.as_deref());
+                let ids: std::collections::HashSet<_> = ids.filter(|id| !self.is_end(id)).collect();
+                ids == own.iter().map(String::as_str).collect()
+            }
+            (Of::Socket(spot), Whose::Port(own)) => {
+                let input = matches!(spot.part, Some((Side::Input, ..)));
+                own.input == input && spot.end().as_ref() == Some(&own.endpoint)
+            }
+            (Of::Socket(spot), Whose::Cable(wire)) => {
+                let end = spot.end();
+                [&wire.from, &wire.to]
+                    .into_iter()
+                    .any(|own| end.as_ref() == Some(own))
+            }
+            (Of::Cable(from, to), Whose::Cable(wire)) => {
+                from.end().as_ref() == Some(&wire.from) && to.end().as_ref() == Some(&wire.to)
+            }
+            (Of::Project, Whose::Tab(tab)) => self.file() == Some(tab.path.as_path()),
+            _ => false,
+        }
     }
 
     fn petals_in(&self, choices: &Choices, cx: &App) -> Vec<Petal> {
@@ -329,6 +413,24 @@ impl Editor {
         line || popup.is_some_and(|popup| matches!(popup.face, Face::Naming(_)))
     }
 
+    pub(in crate::editor) fn close_sign(&self, cx: &App) -> Option<(Pos, MouseButton)> {
+        if let Some(choices) = self.choices() {
+            return Some((choices.center, MouseButton::Middle));
+        }
+        if self.popup.is_some() {
+            return None;
+        }
+        let at = if self.authoring.editing() {
+            self.authoring.close_sign(cx)?
+        } else if self.picker.is_some() || self.file_bar.read(cx).choosing() {
+            let leave = self.aimed.leave.get();
+            (!leave.is_empty()).then(|| leave.center())?
+        } else {
+            return None;
+        };
+        Some((at, MouseButton::Left))
+    }
+
     pub(in crate::editor) fn open_things(&self, cx: &App) -> Option<String> {
         let files = self.file_bar.read(cx);
         if let Some(popup) = &self.popup {
@@ -345,13 +447,71 @@ impl Editor {
                 Face::Channels(_) => "the list of channels".into(),
             });
         }
+        if files.filing() {
+            return Some(files.describe(self.browser.read(cx), cx));
+        }
         if self.authoring.editing() {
             return Some("the page where a node is written".into());
         }
-        if files.filing() {
-            return Some("the window for files".into());
-        }
         self.picker.as_ref().map(|_| "the library".into())
+    }
+
+    pub(in crate::editor) fn engages(&self, cx: &App) -> Option<&'static str> {
+        let files = self.file_bar.read(cx);
+        if let Some(popup) = &self.popup {
+            return Some(match &popup.face {
+                Face::Choices(_) => "a menu is open",
+                Face::Naming(_) => "a name is being written",
+                Face::Question(..) => "a question is open",
+                Face::Opened(..) | Face::Channels(_) => "a list is open",
+            });
+        }
+        let searched = self.gallery.as_ref();
+        if self.controls.entry.is_some() {
+            Some("a field is open")
+        } else if files.filing() || files.choosing() || files.asks() {
+            Some("the file window is open")
+        } else if self.authoring.editing() {
+            Some("the code page is open")
+        } else if self.picker.is_some() {
+            Some("the library is open")
+        } else if self.inspection.is_some() {
+            Some("a page is open")
+        } else if self.inspector.is_some() || self.strip.asked() {
+            Some("a slip is open")
+        } else if self.hand.is_some() || self.wire_source.is_some() || self.drag.is_some() {
+            Some("something is picked up")
+        } else if searched.is_some_and(|it| it.read(cx).filter_text().is_some()) {
+            Some("a search is open")
+        } else {
+            None
+        }
+    }
+
+    pub(in crate::editor) fn press_beside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_entry();
+        let written = match self.popup.as_ref().map(|popup| &popup.face) {
+            None | Some(Face::Question(..)) => true,
+            Some(Face::Naming(naming)) => naming.written(cx),
+            Some(_) => false,
+        };
+        if !self.leave_name(window, cx) && !written {
+            self.shut_popup(window, cx);
+        }
+        self.redraw(cx);
+        cx.notify();
+    }
+
+    pub(in crate::editor) fn stop_typing_path(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if std::mem::take(&mut self.aimed.typing_path) && self.file_bar.read(cx).choosing() {
+            self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
+            self.browser.update(cx, |browser, _| browser.rest());
+            self.controls.wanting = None;
+        }
     }
 
     pub(in crate::editor) fn hands_free(
@@ -364,6 +524,7 @@ impl Editor {
         self.drop_held(cx);
         self.worker.finish_setting(false);
         if !keeps {
+            self.abandon_page(cx);
             self.leave_entry();
         }
         self.fold_strip();
@@ -383,6 +544,8 @@ impl Editor {
     pub(in crate::editor) fn mark_card(&mut self, card: Option<&str>, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.aimed.card, card.map(str::to_owned));
         self.aimed.seats.borrow_mut().clear();
+        self.aimed.drags.borrow_mut().clear();
+        self.aimed.pressed = None;
         let cards = old.into_iter().chain(card.map(str::to_owned));
         self.canvas.owe(cards);
         self.redraw(cx);
@@ -392,18 +555,44 @@ impl Editor {
         Some(self.aimed.handles(card)).filter(|handles| !handles.is_empty())
     }
 
+    pub(in crate::editor) fn drag_at(&self, id: &str, at: Pos) -> Option<Grasp> {
+        let hit = self.canvas.painted(id)?.left_control(at)?;
+        self.aimed
+            .drags
+            .borrow()
+            .iter()
+            .find_map(|(own, grasp)| (*own == hit).then(|| grasp.clone()))
+    }
+
     pub(in crate::editor) fn grasp_seat(
         &self,
         card: &str,
         grasp: &Grasp,
     ) -> Option<Bounds<Pixels>> {
-        let mut handles = self.aimed.handles(card).into_iter();
-        let own = handles.find(|handle| handle.grasp == *grasp)?;
-        Some(own.bounds)
+        let handles = self.aimed.handles(card);
+        let mut bounds = handles.iter().find(|handle| handle.grasp == *grasp)?.bounds;
+        if let Grasp::Field { key, path, .. } = grasp {
+            for handle in &handles {
+                if let Grasp::Slide {
+                    key: own,
+                    path: part,
+                    ..
+                } = &handle.grasp
+                    && key == own
+                    && path == part
+                    && bounds.contains(&handle.bounds.center())
+                    && handle.bounds.right() < bounds.right()
+                {
+                    bounds.size.width = bounds.right() - handle.bounds.right();
+                    bounds.origin.x = handle.bounds.right();
+                }
+            }
+        }
+        Some(bounds)
     }
 }
 
-fn arrow(color: u32, scale: f32) -> gpui::Canvas<()> {
+pub(super) fn arrow(color: u32, scale: f32) -> gpui::Canvas<()> {
     let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
         let points = ARROW.map(|(x, y)| bounds.origin + pos(x * scale, y * scale));
         for (path, color) in [
@@ -420,13 +609,6 @@ fn arrow(color: u32, scale: f32) -> gpui::Canvas<()> {
     };
     let size = |at: f32| px(at * scale);
     canvas(|_, _, _| (), paint).w(size(16.)).h(size(17.))
-}
-
-fn sentence(text: String) -> Div {
-    div()
-        .text_size(px(SAYING))
-        .font_weight(FontWeight::MEDIUM)
-        .child(text)
 }
 
 impl Tabs {
@@ -454,10 +636,10 @@ impl Tabs {
         if self.front.read(cx).visit.is_some() {
             return vec![];
         }
-        let Some(next) = self.hand.next(self.front.entity_id()).map(|seat| seat.id) else {
+        if self.hand.seats.is_empty() {
+            self.hand.marks.set(Bounds::default());
             return vec![];
-        };
-        let shows = self.hand.holder.unwrap_or(next);
+        }
         let mut sways = false;
         for at in 0..self.hand.seats.len() {
             let seat = &mut self.hand.seats[at];
@@ -479,31 +661,99 @@ impl Tabs {
                 self.hand.seats[at].pointer.at = seen;
             }
         }
-        let now = Instant::now();
-        let on = f32::from(self.hand.holder.is_some());
-        if self.hand.knob.end() != on {
-            let span = motion::span(TURNS as u64);
-            self.hand.knob.go(on, span, now);
-        }
-        let beats = self.hand.beat.is_some_and(|beat| beat.elapsed() < BEATS);
-        if self.hand.knob.moving(now) || (beats || sways) && motion::enabled() {
+        if sways && motion::enabled() {
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
-        let view = window.viewport_size();
+        let mut view = window.viewport_size();
+        view.width -= self.front.read(cx).aimed.chat;
         let out = self.hand.seats.iter_mut().filter(|seat| !seat.pointer.home);
         let pointers: Vec<_> = out.map(|seat| Self::hand_pointer(seat, view)).collect();
-        let list = self
-            .hand_list(shows, now, window, cx)
-            .map(|list| ("queue", list));
-        let mut layers: Vec<_> = self
-            .hand
-            .list
-            .passage
-            .show(list, now, window, cx)
-            .into_iter()
-            .map(IntoElement::into_any_element)
-            .collect();
-        layers.extend(self.hand_pill(shows, now, cx));
+        let mut marks = row()
+            .absolute()
+            .bottom(px(INSET))
+            .right(px(INSET) + self.front.read(cx).aimed.chat)
+            .occlude()
+            .accept_kept_input()
+            .rounded_full()
+            .bg(rgb(CREAM))
+            .shadow(rim())
+            .child(bar::measured(self.hand.marks.clone()));
+        for seat in &self.hand.seats {
+            let mut mark = row()
+                .text_color(rgb(palette::INK))
+                .size(px(FIELD))
+                .justify_center()
+                .child(arrow(seat.color, 0.9));
+            if self.hand.holder.is_none() && self.hand.queue.next(self.owner(seat.id)).is_some() {
+                let waiting = self.hand.pressing
+                    || self.occupied(cx).is_some()
+                    || self.hand.delay().as_secs_f32() > 0.8;
+                mark = mark
+                    .w_auto()
+                    .px(px(12.))
+                    .gap(px(6.))
+                    .child(bold(if waiting { "Waiting" } else { "Resuming…" }, WORD));
+            }
+            let id = seat.id;
+            let unread = self.hand.chats.get(&self.here()).is_some_and(|chat| {
+                chat.unread && chat.messages.last().is_some_and(|m| m.name == seat.name)
+            });
+            marks = marks.child(
+                mark.relative()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(palette::CREASE)))
+                    .when(unread, |s| {
+                        s.child(dot(palette::RED).absolute().top(px(1.)).right(px(1.)))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_chat(Some(id), cx);
+                        }),
+                    ),
+            );
+        }
+        let mut layers = vec![
+            marks
+                .child(bar::measured(self.hand.nest.clone()))
+                .into_any_element(),
+        ];
+        for tab in &self.open {
+            let Some(batch) = self
+                .hand
+                .queue
+                .batches
+                .iter()
+                .find(|b| tab.of(b.owner.desk))
+            else {
+                continue;
+            };
+            let Some(seat) = self.hand.seat(batch.owner.guest) else {
+                continue;
+            };
+            let Some([left, wide]) = self.ways.seat(tab.id) else {
+                continue;
+            };
+            let [from, till] = self.strip(window, cx);
+            if left < from || left + 18. > till || wide < 32. {
+                continue;
+            }
+            let paused = !self.shows(tab) || self.hand.holder != Some(seat.id);
+            layers.push(
+                row()
+                    .absolute()
+                    .left(px(left + 16.))
+                    .top(px(3.))
+                    .gap(px(1.))
+                    .child(arrow(seat.color, 0.6))
+                    .when(paused, |s| {
+                        s.child(bold("Ⅱ", 9.).text_color(rgb(palette::INK)))
+                    })
+                    .into_any_element(),
+            );
+        }
         layers.extend(pointers);
         layers
     }
@@ -536,230 +786,8 @@ impl Tabs {
         let both = div().absolute().inset_0().child(tip).child(words);
         both.into_any_element()
     }
-
-    fn hand_pill(&self, shows: usize, now: Instant, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let hand = &self.hand;
-        let seat = hand.seat(shows)?;
-        let name = &seat.name;
-        let holds = hand.holder.is_some();
-        let task = hand
-            .queue
-            .of(self.owner(shows))
-            .next()
-            .map(|batch| &batch.task);
-        let count = hand.queue.steps(self.owner(shows)).count();
-        let called = hand.beat.is_some_and(|beat| beat.elapsed() < CALLS);
-        let says = match (holds, task) {
-            (true, _) if called => format!("{name} has control. Press here to take it back"),
-            (true, _) if hand.over => "Take control back".into(),
-            (true, Some(_)) if seat.held => format!("{name} is looking at its list"),
-            (true, _) => format!("{name} has control"),
-            (false, Some(task)) => format!("{name} wants to {task}"),
-            (false, None) => name.clone(),
-        };
-        let deaf = !holds && task.is_some() && !seat.present();
-        let knob = hand.knob.at(now).clamp(0., 1.);
-        let switch = sign(Some(seat.color), knob);
-        let beat = hand.beat.map_or(1., |beat| {
-            (beat.elapsed().as_secs_f32() / BEATS.as_secs_f32()).min(1.)
-        });
-        let swell = match motion::enabled() {
-            true => (beat * std::f32::consts::PI).sin(),
-            false => 0.,
-        };
-        let others = hand.waiting(shows, self.front.entity_id());
-        let others = others.map(|(count, guest)| {
-            let label = said(format!("{count} more"));
-            if holds {
-                return label;
-            }
-            let press = move |this: &mut Self,
-                              _: &MouseDownEvent,
-                              _: &mut Window,
-                              cx: &mut Context<Self>| {
-                cx.stop_propagation();
-                this.hand.choice = Some(this.owner(guest));
-                this.hand.list.scroll.rest(0.);
-                cx.notify();
-            };
-            label
-                .py(px(5.))
-                .underline()
-                .hover(|s| s.text_color(rgb(INK)))
-                .on_mouse_down(MouseButton::Left, cx.listener(press))
-        });
-        let chip = (count > 0).then(|| {
-            let press =
-                |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
-                    cx.stop_propagation();
-                    this.hand.listed = !this.hand.listed;
-                    cx.notify();
-                };
-            row()
-                .relative()
-                .justify_center()
-                .h(px(22.))
-                .min_w(px(22.))
-                .px(px(7.))
-                .rounded_full()
-                .bg(rgb(if hand.listed { INK } else { CREASE }))
-                .text_color(rgb(if hand.listed { CREAM } else { INK }))
-                .cursor_pointer()
-                .child(bold(count.to_string(), WORD))
-                .child(bar::measured(hand.chip.clone()))
-                .on_mouse_down(MouseButton::Left, cx.listener(press))
-        });
-        if chip.is_none() {
-            hand.chip.set(Bounds::default());
-        }
-        let mark = div()
-            .relative()
-            .child(arrow(seat.color, 0.8))
-            .child(bar::measured(hand.nest.clone()));
-        let press =
-            |this: &mut Self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>| {
-                cx.stop_propagation();
-                this.switch(window, cx);
-            };
-        let pill = row()
-            .absolute()
-            .bottom(px(INSET - 3. * swell))
-            .right(px(INSET - 5. * swell))
-            .h(px(FIELD + 6. * swell))
-            .pl(px(14. + 5. * swell))
-            .pr(px(9. + 5. * swell))
-            .gap(px(10.))
-            .rounded_full()
-            .bg(rgb(CREAM))
-            .text_color(rgb(if deaf { FADED } else { INK }))
-            .shadow(rim())
-            .occlude()
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(blend(CREAM, CREASE, 0.5))))
-            .on_mouse_down(MouseButton::Left, cx.listener(press))
-            .child(mark)
-            .child(sentence(says))
-            .children(others)
-            .children(chip)
-            .child(switch)
-            .child(bar::measured(hand.switch.clone()));
-        Some(pill.into_any_element())
-    }
-
-    fn hand_list(
-        &mut self,
-        shows: usize,
-        now: Instant,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let owner = self.owner(shows);
-        let hand = &mut self.hand;
-        if !hand.listed || hand.queue.next(owner).is_none() {
-            hand.listed = false;
-            hand.list.dragging = false;
-            hand.list.scroll.rest(0.);
-            return None;
-        }
-        let batch = |batch: &Batch| {
-            let lines = batch.steps.iter().map(|step| {
-                let reasons = [step.trouble.as_deref(), step.news.as_deref()];
-                let reasons = reasons.into_iter().flatten().map(complaint);
-                let line = div().child(step.deed.line());
-                let words = column()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    .child(line)
-                    .children(reasons);
-                let mark = div().flex_none().pt(px(8.));
-                let mark = mark.child(dot(CREASE).size(px(5.)));
-                row()
-                    .flex_none()
-                    .items_start()
-                    .gap(px(9.))
-                    .child(mark)
-                    .child(words)
-            });
-            column()
-                .flex_none()
-                .gap(px(5.))
-                .child(headline(gemma::words::capital(&batch.task)))
-                .children(lines)
-        };
-        let batches = hand.queue.of(owner).map(batch);
-        let seat = hand.seat(shows)?;
-        let deaf = !seat.present() && hand.holder.is_none();
-        let deaf = deaf.then(|| said(format!("{} isn't listening right now.", seat.name)));
-        let list = &mut hand.list;
-        let most = list.most();
-        let room = f32::from(list.panel.get().size.height);
-        list.scroll.turn(most, room, now);
-        if list.scroll.moving(now) {
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
-        }
-        let content = column()
-            .relative()
-            .flex_none()
-            .top(px(-list.scroll.at(now)))
-            .gap(px(12.))
-            .px(px(18.))
-            .py(px(16.))
-            .children(batches)
-            .children(deaf)
-            .child(bar::measured(list.content.clone()));
-        let away =
-            |this: &mut Self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>| {
-                if !window.keeps_input() && !this.hand.switch.get().contains(&e.position) {
-                    this.hand.listed = false;
-                    cx.notify();
-                }
-            };
-        let wheel = |this: &mut Self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>| {
-            cx.stop_propagation();
-            let list = &mut this.hand.list;
-            list.scroll.wheel(e, list.most());
-            cx.notify();
-        };
-        let view = window.viewport_size();
-        let list = slip()
-            .absolute()
-            .right(px(INSET))
-            .bottom(px(BOTTOM))
-            .w(px(WIDE).min(view.width - px(2. * INSET)))
-            .max_h((view.height - px(BAR + INSET + BOTTOM)).max(px(FIELD)))
-            .overflow_hidden()
-            .accept_kept_input()
-            .on_scroll(cx.listener(wheel))
-            .on_mouse_down_out(cx.listener(away))
-            .child(content)
-            .child(bar::measured(list.panel.clone()))
-            .children(list.scroll.bar_with(most, ScrollbarMode::Always));
-        Some(list.into_any_element())
-    }
 }
 
 fn ring() -> Vec<gpui::BoxShadow> {
     vec![gpui::BoxShadow::new(px(0.), px(0.), rgb(CREAM).into()).spread_radius(px(1.5))]
-}
-
-pub(super) fn sign(color: Option<u32>, knob: f32) -> Div {
-    let track = blend(ASH, color.unwrap_or(ASH), knob);
-    let (wide, high) = TRACK;
-    let round = high - 5.;
-    let knob = div()
-        .absolute()
-        .top(px(2.5))
-        .left(px(2.5 + knob * (wide - high)))
-        .size(px(round))
-        .rounded_full()
-        .bg(rgb(CREAM));
-    div()
-        .relative()
-        .flex_none()
-        .w(px(wide))
-        .h(px(high))
-        .rounded_full()
-        .bg(rgb(track))
-        .child(knob)
 }

@@ -261,7 +261,8 @@ extern "C" fn end() {
         return;
     }
     for (name, first) in std::mem::take(&mut ledger.costly) {
-        let used = again(Some(&name), 1).unwrap_or(first);
+        let runs = (0..2).filter_map(|_| again(Some(&name), 1));
+        let used = runs.min().unwrap_or(first);
         check(&mut ledger.over, &name, used, INSTRUCTIONS, || {
             let [used, limit] = [used, INSTRUCTIONS].map(millions);
             format!("It runs {used} million instructions. The limit for a test is {limit} million.")

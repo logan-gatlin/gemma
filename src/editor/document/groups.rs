@@ -207,6 +207,7 @@ impl Document {
                 let Some(&from) = arriving.get(&to) else {
                     if spec.role(input) == Role::Required
                         && !spec.covers(true, input)
+                        && !self.graph.clipped(&specs, id, input, true)
                         && !Socket::closed(plugs, id, input, true)
                         && (spec.owner(true, input).is_none() || is_row(spec, input))
                     {
@@ -224,7 +225,9 @@ impl Document {
                 }
             }
             let ends = |output: &String| leaving.get(&port(id, output));
-            let last = spec.outputs.keys().all(|output| ends(output).is_none());
+            let last = spec.outputs.keys().all(|output| {
+                ends(output).is_none() && !self.graph.clipped(&specs, id, output, false)
+            });
             for output in spec.outputs.keys() {
                 let leaves = match ends(output) {
                     Some(ends) => ends.iter().any(|to| !inside.contains(to.node.as_str())),
@@ -557,7 +560,10 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{WireSource, document::excerpt};
+    use crate::editor::{
+        WireSource,
+        document::{Insertion, excerpt},
+    };
     use crate::fixture::Fixture;
     use serde_json::{Value, json};
 
@@ -740,6 +746,43 @@ mod tests {
         let open = group_of(&mut doc, [&open, &one]);
         let wire = WireSource::Output(port(&open, "Result"));
         assert_eq!(doc.plug(&wire, &sink, &[]).unwrap().to.port, "duration");
+    }
+
+    #[tokio::test]
+    async fn what_a_slot_uses_is_no_port_of_the_group() {
+        let mut doc = Document::demo().await.unwrap();
+        let source = "export default class {
+            static test = 'in x:number; out y:number';
+            execute({ x }) { return { y: x }; }
+        }";
+        let mut signature = crate::fixture::signature(source).unwrap();
+        signature.slots = serde_json::from_value(json!({ "step": {
+            "rack": false,
+            "inputs": { "ports": signature.inputs },
+            "outputs": { "ports": signature.outputs },
+        } }))
+        .unwrap();
+        doc.live
+            .register_signed_at("pair", source, None, Some(&signature))
+            .unwrap();
+        let (host, held) = (doc.add("pair").unwrap(), doc.add("pair").unwrap());
+        doc.mount(Insertion {
+            host: host.clone(),
+            field: "step".into(),
+            index: 0,
+            bindings: vec![gemma::Binding {
+                node: held.clone(),
+                inputs: [("x".into(), "x".into())].into(),
+                outputs: [("y".into(), "y".into())].into(),
+            }],
+        })
+        .unwrap();
+        let other = doc.add("number").unwrap();
+        let id = group_of(&mut doc, [&host, &other]);
+        let group = doc.graph.group(&id).unwrap();
+        assert_eq!(group.inputs, ["X"]);
+        assert_eq!(group.outputs, ["Y", "Value"]);
+        assert!(wires(&doc).iter().all(|wire| !wire.contains(&held)));
     }
 
     #[tokio::test]

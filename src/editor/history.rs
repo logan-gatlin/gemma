@@ -663,6 +663,48 @@ impl History {
         })
     }
 
+    pub(super) fn group_request(
+        &mut self,
+        before: Option<u64>,
+        last: Option<u64>,
+    ) -> Result<(), &'static str> {
+        if self.position()[0] != last {
+            return Err("The project has changed since this request.");
+        }
+        let start = match before {
+            Some(id) => {
+                self.past
+                    .iter()
+                    .position(|s| s.id == id)
+                    .ok_or("The beginning of this request has left the undo history.")?
+                    + 1
+            }
+            None => 0,
+        };
+        let steps = &self.past[start..];
+        let first = steps
+            .first()
+            .ok_or("This request made no changes to undo.")?;
+        if steps
+            .iter()
+            .any(|step| step.name == "file change" || step.aside.title.is_some())
+            || steps
+                .iter()
+                .filter(|step| step.aside.code.is_some())
+                .count()
+                > 1
+        {
+            return Err("This request includes file changes that need separate undo steps.");
+        }
+        let mut aside = first.aside.clone();
+        aside.code = steps.iter().find_map(|s| s.aside.code.clone());
+        let id = steps.last().unwrap().id;
+        let state = first.state.clone();
+        self.past.truncate(start);
+        self.push(id, "chat request", state, aside);
+        Ok(())
+    }
+
     pub fn entries(&self, way: Way, most: usize) -> Vec<(u64, &'static str)> {
         let steps = match way {
             Way::Undo => &self.past,

@@ -632,8 +632,12 @@ export function grid(p: object, left: number, top: number, right: number, bottom
   toolkit().grid(p, left, top, right, bottom, columns, rows);
 }
 
-export function controlDrag(names: string | readonly string[], drag: Handler): Handler {
-  return Object.assign((event: Pull) => drag(event), { [Symbol.for("gemma.controls")]: typeof names === "string" ? [names] : names });
+export function resize(key: string, path: string, remove: number | null, press: Handler): Handler {
+  return Object.assign(press, { [Symbol.for("gemma.resize")]: { key, path, remove } });
+}
+
+export function controlling(names: string | readonly string[], handler: Handler): Handler {
+  return Object.assign((event: Pull) => handler(event), { [Symbol.for("gemma.controls")]: typeof names === "string" ? [names] : names });
 }
 
 export function loose(...names: readonly string[]): number {

@@ -86,6 +86,7 @@ fn struck(key: &'static str, cx: &App) -> KeyDownEvent {
             key: key.to_owned(),
             ..Default::default()
         },
+        code: None,
         is_held: false,
         prefer_character_input: false,
     }

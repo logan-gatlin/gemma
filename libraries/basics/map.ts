@@ -41,17 +41,13 @@ export default class Map<T, U> {
     </svg>`,
   };
   step?: Node<{ item: T; index?: number }, { result: U }>;
-  private last = -1;
-  private kept = false;
 
   execute({ list }: Row<T>): Result<U> | undefined {
     const { step } = this;
     if (!step) return;
     const results: U[] = [];
     for (let index = 0; index < list.length; index++) {
-      this.last = index;
       const value = step.execute({ item: list[index], index })?.result;
-      this.kept = value !== undefined;
       if (value !== undefined) results.push(value);
     }
     return { list: results };
@@ -62,9 +58,9 @@ export default class Map<T, U> {
     const room = this.step ? 153 : 102, middle = room + 24, width = middle * 2;
     const glass = canvas(width, height, p => p.rect(0, 0, width, height, "glass")).absolute().inset(0).width("100%");
     const items = canvas(width, height, p => {
-      chips(p, 7, room, list, count, this.step ? this.last : -1, kind);
+      chips(p, 7, room, list, count, this.step && output ? count - 1 : -1, kind);
       p.path(`M${middle - 8} 23.5h16m-6-5 6 5-6 5`, { stroke: ink, width: 2 });
-      chips(p, middle + 17, room, output?.list, output?.list.length ?? count, output && this.kept ? output.list.length - 1 : -1);
+      chips(p, middle + 17, room, output?.list, output?.list.length ?? count, (output?.list.length ?? 0) - 1);
     });
     const strip = gp.div().relative().center().size("100%", height).minWidth(width).children([glass, items]).ports({ input: "list", output: "list" });
     return plate(strip, field("step"));

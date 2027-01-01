@@ -121,10 +121,12 @@ impl Field {
         rules.is_some_and(|rules| rules["words"] != true)
     }
 
+    pub(super) fn draggable(rules: &Value) -> bool {
+        !rules.is_null() && rules["address"].is_null() && rules["json"] != true
+    }
+
     pub(super) fn dial_rules(&self) -> Option<&Value> {
-        self.rules
-            .as_ref()
-            .filter(|rules| rules["address"].is_null() && rules["json"] != true)
+        self.rules.as_ref().filter(|rules| Self::draggable(rules))
     }
 
     pub fn placed(node: &str, edit: &surface::Edit, source: &Source) -> Self {
@@ -667,7 +669,7 @@ impl Entry {
     }
 
     pub fn commit(&self, worker: &mut Worker) -> Option<Result<(), &'static str>> {
-        if self.ahead || !self.buffer.dirty() {
+        if self.ahead || !self.buffer.dirty() && !worker.setting() {
             return None;
         }
         let text = self.buffer.text.to_string();

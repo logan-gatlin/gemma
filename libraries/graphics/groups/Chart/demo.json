@@ -3,7 +3,7 @@
   "nodes": {
     "over": {
       "kind": "shader",
-      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "inputs": { "image": "rasterize.image", "under": "plain.image" },
       "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
@@ -19,8 +19,8 @@
       }
     },
     "tint": { "kind": "color", "values": {"hue": 214, "saturation": 0.77, "brightness": 0.26} },
-    "cel": {
-      "kind": "cel",
+    "rasterize": {
+      "kind": "rasterize",
       "inputs": { "drawing0": "fill.drawing", "drawing1": "bars-painted.list", "drawing2": "stroke.drawing", "drawing3": "markers.copies" },
       "values": { "size": [1020, 680] }
     },

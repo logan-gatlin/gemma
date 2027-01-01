@@ -22,6 +22,7 @@ const TOOLKIT: &str = "
     editedNumber,
     editedWords,
     editField,
+    controlsOf,
     gp,
     grid,
     hand,

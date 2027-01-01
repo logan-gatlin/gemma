@@ -1,5 +1,5 @@
 import { gp, rgba, type Color, type Numbers, type Handler, type Vector3, type Picture, type Percent } from "@gemma/core";
-import { controlDrag, clamp, light } from "@gemma/core/internal.ts";
+import { controlling, clamp, light } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row } from "@gemma/ui";
 import { gripLook } from "./board.ts";
 import { sampled } from "./monitor.ts";
@@ -165,7 +165,7 @@ export default class RemoveColor {
       p.path(line, { stroke: "hand", width: 1.6 });
       for (const [key, part, y, zero, initial] of [["tolerance", tolerance, foot, 0, tolerance], ["softness", cut, top, tolerance, softness]] as const) {
         const onDrag: Handler = ({ dx }) => ({ [key]: dx ? moved(clamp(part) - zero, dx, 1 / room.w, { min: 0, max: max(0, 1 - zero) }) : initial });
-        p.circle(x(part), y, 8, gripLook(13, { color: "hand", onDrag: controlDrag(key, onDrag), cursor: "ew-resize" }));
+        p.circle(x(part), y, 8, gripLook(13, { color: "hand", onDrag: controlling(key, onDrag), cursor: "ew-resize" }));
       }
     }).ports({ output: "mask" });
     const controls = column(field("color").size(rail, 34),

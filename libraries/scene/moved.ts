@@ -94,12 +94,17 @@ ${each(`  let p = ${threeOf("position", "3u * i")};
 
 export const sharings = [sharing, ...sortings];
 const meeting = memo((position: Data) => sorted(position, 0));
+export function smoothNormals(mesh: Mesh, position: Data, normal: Data) {
+  const before = columnOf(originOf(mesh), "position"), { count, cells, rows, spans } = meeting(before);
+  const { out } = computeColumns({ code: sharing, groups: ceil(count / group), numbers: Float32Array.of(count, cells, 0, 0),
+    tables: [position, normal, before, rows, spans], columns: { out: 3 * count } });
+  return out;
+}
+
 export function outOf(mesh: Mesh) {
   const known = shared.get(mesh);
   if (known) return known;
-  const before = columnOf(originOf(mesh), "position"), { count, cells, rows, spans } = meeting(before);
-  const { out } = computeColumns({ code: sharing, groups: ceil(count / group), numbers: Float32Array.of(count, cells, 0, 0),
-    tables: [columnOf(mesh, "position"), columnOf(mesh, "normal"), before, rows, spans], columns: { out: 3 * count } });
+  const out = smoothNormals(mesh, columnOf(mesh, "position"), columnOf(mesh, "normal"));
   shared.set(mesh, out);
   return out;
 }

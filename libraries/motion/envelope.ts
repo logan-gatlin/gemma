@@ -1,6 +1,6 @@
 import { gp, type Handler, type Vector2, delta, type Span, type Seconds, type Percent } from "@gemma/core";
 import { canvas, field, moved, plate } from "@gemma/ui";
-import { controlDrag, clamp, grid, internal } from "@gemma/core/internal.ts";
+import { controlling, clamp, grid, internal } from "@gemma/core/internal.ts";
 import { Button } from "./transport.ts";
 
 const width = 236, height = 124, lane = 58, plateau = 34, left = 13, top = 18, bottom = height - 16, tall = bottom - top;
@@ -66,7 +66,7 @@ function screen({ attack, decay, sustain, release }: Partial<Record<Name, number
     }
     for (const name of times) {
       const from = stretch(values[name]), cursor = name === "decay" ? "grab" : "ew-resize";
-      const onDrag: Handler = controlDrag(name === "decay" ? [name, "sustain"] : name, ({ dx, dy }) => {
+      const onDrag: Handler = controlling(name === "decay" ? [name, "sustain"] : name, ({ dx, dy }) => {
         const share = Math.max(0, Math.min(Math.max(from, farthest), from + dx / lane));
         return {
           [name]: dx ? Number((middle * share / (1 - share)).toPrecision(4)) : values[name],

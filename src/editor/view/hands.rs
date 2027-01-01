@@ -6,7 +6,6 @@ use std::sync::{LazyLock, atomic::Ordering};
 
 const MOUSE_WHEEL: &str = "Mouse wheel";
 const LINE: f32 = 1. / 60.;
-const NOTCH: f32 = 3.;
 const BOUNCE: Duration = Duration::from_millis(25);
 
 type Keys = HashMap<String, (String, u32, u32)>;
@@ -118,20 +117,23 @@ impl Editor {
                 let on = editor.clone();
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     let _ = on.update(cx, |this, _| {
-                        if phase == DispatchPhase::Capture && window.is_window_active() {
+                        if phase == DispatchPhase::Capture
+                            && !window.keeps_input()
+                            && window.is_window_active()
+                        {
                             this.point(e.position, window);
                         }
                     });
                 });
                 let on = editor.clone();
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture {
+                    if phase == DispatchPhase::Capture && !window.keeps_input() {
                         let _ = on.update(cx, |this, cx| this.press_hand(e, window, cx));
                     }
                 });
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     let _ = editor.update(cx, |this, _| {
-                        if phase == DispatchPhase::Capture {
+                        if phase == DispatchPhase::Capture && !window.keeps_input() {
                             let (bit, name) = button_name(e.button);
                             this.touch(name, json!(0));
                             this.hands.buttons &= !bit;
@@ -183,7 +185,7 @@ impl Editor {
         }
         let position = e.position;
         cx.defer_in(window, move |this, window, _| {
-            if this.turning() || this.controls.learning.is_some() {
+            if window.keeps_input() || this.turning() || this.controls.learning.is_some() {
                 return;
             }
             this.hands.buttons |= bit;
@@ -208,7 +210,7 @@ impl Editor {
         let delta = e.delta;
         let lines = f32::from(delta.pixel_delta(px(1.)).y);
         let lines = if delta.precise() { lines / 28. } else { lines };
-        self.worker.devices.wheel(f64::from(lines / NOTCH));
+        self.worker.devices.wheel(f64::from(lines / WHEEL_NOTCH));
         if e.modifiers.modified() || !self.wheel_at(e.position) {
             return false;
         }

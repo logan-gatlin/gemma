@@ -51,6 +51,8 @@ pub enum How {
     Press,
     Drag,
     Show,
+    Sweep,
+    Pull,
 }
 
 #[derive(Clone, Copy)]
@@ -187,11 +189,12 @@ impl Wrist {
             How::Press => (1., 1.),
             How::Drag => (1.2, 0.45),
             How::Show => (1.25, 0.5),
+            How::Sweep | How::Pull => (1., 0.6),
         };
         let loose = if motion::enabled() { loose } else { 0. };
         let size = size.max(LEAST);
         let land = |dice: &mut Dice| match how {
-            How::Drag | How::Show => 0.,
+            How::Drag | How::Show | How::Sweep | How::Pull => 0.,
             How::Press => 0.1 * size * loose * dice.within(-1., 1.),
         };
         let to = to + pos(land(dice), land(dice));
@@ -205,13 +208,18 @@ impl Wrist {
         let eye = (far / size.min(EASY) + 1.).log2();
         let long = (SETTLES + HARDER * eye) * slower * (1. + 0.07 * dice.bell());
         let twice = hard > 3.6 && dice.next() < (hard - 3.) / 4.5;
-        let count = match loose > 0. && hard > 1.6 && far > 40. {
+        let swift = matches!(how, How::Sweep | How::Pull);
+        let count = match !swift && loose > 0. && hard > 1.6 && far > 40. {
             true => 1 + usize::from(twice),
             false => 0,
         };
         let shorts: Vec<_> = (0..count).map(|_| dice.within(0.17, 0.24)).collect();
         let spent = shorts.iter().sum::<f32>() - LAP * count as f32;
-        let surge = (long - spent).max(0.6 * long).max(2.3 * far / FASTEST);
+        let surge = match how {
+            How::Sweep => 0.04 + (far / 11000.).min(0.06),
+            How::Pull => 0.12 + (far / 10000.).min(0.07),
+            _ => (long - spent).max(0.6 * long).max(2.3 * far / FASTEST),
+        };
         let mut left = (far, 0.);
         let mut step = left;
         if count > 0 {

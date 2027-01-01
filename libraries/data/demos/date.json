@@ -3,7 +3,7 @@
   "nodes": {
     "over": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "image": "cel.image", "under": "calendar.image" },
+      "inputs": { "image": "rasterize.image", "under": "calendar.image" },
       "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
@@ -20,8 +20,8 @@
     },
     "date": { "kind": "date", "inputs": { "date": "date-2.text" } },
     "date-2": { "kind": "@gemma/basics#text", "values": { "text": "2026-06-21 10:10" } },
-    "cel": {
-      "kind": "@gemma/graphics#cel",
+    "rasterize": {
+      "kind": "@gemma/graphics#rasterize",
       "inputs": { "drawing0": "text-layout.drawing" },
       "values": { "size": [1020, 680] }
     },

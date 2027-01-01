@@ -846,9 +846,12 @@ fn bytes(live: &mut LiveGraph, node: &str, port: &str) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
+async fn rasterize_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
     let mut engine = Engine::new().unwrap();
-    engine.register("cel", library_node("cel")).await.unwrap();
+    engine
+        .register("rasterize", library_node("rasterize"))
+        .await
+        .unwrap();
     let index = concat!(env!("GEMMA_TEST_ROOT"), "/libraries/graphics/index.ts");
     for (kind, shape, color) in [
         (
@@ -875,20 +878,20 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
         let wires = wires
             .iter()
             .enumerate()
-            .map(|(i, (node, port))| wire([node, port, "cel", &format!("drawing{i}")]));
+            .map(|(i, (node, port))| wire([node, port, "rasterize", &format!("drawing{i}")]));
         let nodes = json!({
             "back":{"kind":"back"},
             "front":{"kind":"front"},
-            "cel":{"kind":"cel","values":config}
+            "rasterize":{"kind":"rasterize","values":config}
         });
         wired(nodes, wires)
     };
     let size = json!({"size":[100, 80]});
     let both = [("back", "drawing"), ("front", "none"), ("front", "drawing")];
     let mut live = engine.live(&graph(size.clone(), &both)).unwrap();
-    let ids = ["cel".to_string()];
+    let ids = ["rasterize".to_string()];
     live.refresh(&ids).unwrap();
-    let picture = bytes(&mut live, "cel", "image");
+    let picture = bytes(&mut live, "rasterize", "image");
     let at = |picture: &[u8], width: usize, x: usize, y: usize| {
         picture[4 * (y * width + x)..][..4].to_vec()
     };
@@ -899,13 +902,16 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
 
     live.update(&graph(size, &[])).unwrap();
     live.refresh(&ids).unwrap();
-    assert_eq!(bytes(&mut live, "cel", "image"), vec![0; 100 * 80 * 4]);
+    assert_eq!(
+        bytes(&mut live, "rasterize", "image"),
+        vec![0; 100 * 80 * 4]
+    );
 
     let odd = json!({"size":[99.6, 0]});
     live.update(&graph(odd, &both)).unwrap();
     live.refresh(&ids).unwrap();
     assert_eq!(
-        live.results()["cel"]["image"]["texture"],
+        live.results()["rasterize"]["image"]["texture"],
         json!({"width":100,"height":1})
     );
 }
@@ -1057,6 +1063,26 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     assert_eq!(ends(&hand), json!([[-190, -140], [210, 160]]));
     hand.pin(1, [40., 0.]);
     assert_eq!(ends(&hand), json!([[-230, -140], [250, 160]]));
+}
+
+#[tokio::test]
+async fn an_ai_finds_the_way_to_a_longer_and_a_shorter_list_of_points() {
+    let graph = json!({"nodes":{"n":{"kind":"path"}}});
+    let mut hand = Board::new(&["path"], graph, [154., 99.]).await;
+    let long = json!([
+        [-300, -100],
+        [-200, 60],
+        [-100, 100],
+        [0, -20],
+        [100, -100],
+        [300, 100]
+    ]);
+    hand.bring(
+        "points",
+        &json!([[-290, -90], [-100, 100], [100, -100], [300, 100]]),
+    );
+    hand.bring("points", &long);
+    hand.bring("points", &json!([[-300, -100], [0, -20], [300, 100]]));
 }
 
 #[tokio::test]

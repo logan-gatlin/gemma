@@ -1517,7 +1517,30 @@ fn vs_poly_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 fn fs_poly_sprite(input: PolySpriteVarying) -> @location(0) vec4<f32> {
     let uv = input.tile.xy + (input.position.xy - input.origin) * input.tile.zw;
     let inside = clamp(uv, input.texels.xy, input.texels.zw);
-    var color = textureSample(t_sprite, s_sprite, inside);
+    let atlas = vec2f(textureDimensions(t_sprite, 0));
+    let footprint = input.tile.zw * atlas;
+    var color: vec4f;
+    if (all(abs(footprint - vec2f(1.0)) < vec2f(0.0001))) {
+        color = textureSampleLevel(t_sprite, s_sprite, inside, 0.0);
+    } else {
+        let span = max(footprint, vec2f(1.0));
+        let low = uv * atlas - 0.5 * span;
+        let high = low + span;
+        let start = vec2i(floor(low));
+        let end = vec2i(ceil(high));
+        let tile = vec4i(input.texels * atlas.xyxy);
+        let stride = max(vec2i(1), (end - start) / 24);
+        for (var y = start.y; y < end.y; y += stride.y) {
+            let h = min(high.y, f32(y + stride.y)) - max(low.y, f32(y));
+            for (var x = start.x; x < end.x; x += stride.x) {
+                let w = min(high.x, f32(x + stride.x)) - max(low.x, f32(x));
+                let at = clamp(vec2i(x, y) + stride / 2, tile.xy, tile.zw);
+                let c = textureLoad(t_sprite, at, 0);
+                color += vec4f(srgb_to_linear(c.rgb), 1.0) * (c.a * w * h);
+            }
+        }
+        color = vec4f(linear_to_srgb(color.rgb / max(color.a, 1e-5)), color.a / (span.x * span.y));
+    }
     if ((input.sprite_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return blend_color(color, input.opacity);
     }

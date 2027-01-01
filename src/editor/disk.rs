@@ -45,7 +45,7 @@ pub(super) fn read<T: Send + 'static, W: FnOnce() -> T + Send + 'static>(
     timed(executor.timer(TIMEOUT), work)
 }
 
-fn timed<T: Send + 'static>(
+pub(super) fn timed<T: Send + 'static>(
     timer: impl Future<Output = ()>,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> impl Future<Output = Option<T>> {

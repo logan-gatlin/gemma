@@ -1,5 +1,5 @@
 import { gp, type Color as Tint, type Degrees, type Percent, type Pull, type Shade, type Vector2 } from "@gemma/core";
-import { controlDrag, loose, plugged, shades } from "@gemma/core/internal.ts";
+import { loose, plugged, shades } from "@gemma/core/internal.ts";
 import { traced } from "./board.ts";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
 
@@ -56,6 +56,10 @@ export default class Color {
       return { hue, saturation };
     };
     const near = (pull: Pull) => pull.dx || pull.dy ? under({ ...pull, from: { x: spot[0], y: spot[1] } }) : { hue: hue ?? undefined, saturation: saturation ?? undefined };
+    const wheel = (pick: typeof near) => ({
+      hue: (pull: Pull) => pick(pull).hue,
+      saturation: (pull: Pull) => pick(pull).saturation,
+    });
     const typed = (pull: Pull) => {
       const exact = picked(pull), ink = exact ?? read(pull.value, color?.[3]), channels = split(ink);
       const shade = exact ? { hue: 360 * channels.hue, saturation: channels.saturation, brightness: channels.value } : channelsOf(channels);
@@ -73,13 +77,13 @@ export default class Color {
     const face = plate(
       canvas(252, side, p => {
         const free = loose("brightness");
-        p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: controlDrag(["hue", "saturation"], under) });
+        p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: wheel(under) });
         const full = hue === undefined || saturation === undefined ? null : gp.hex(join({ hue: hue / 360, saturation, value: 1 }));
-        if (full) p.circle(...spot, 9.5, { fill: "handle", color: color ? gp.hex([color[0], color[1], color[2]]) : full, cursor: "grab", onDrag: controlDrag(["hue", "saturation"], near) });
+        if (full) p.circle(...spot, 9.5, { fill: "handle", color: color ? gp.hex([color[0], color[1], color[2]]) : full, cursor: "grab", onDrag: wheel(near) });
         p.rect(strip, top - 2, 8, 2 * reach + 4, { fill: "hole", opacity: free });
         p.rect(strip + 24, top - 2, 14, 2 * reach + 4, { fill: [full ?? "#828b8d", "#000000"], radius: 4 });
-        p.rect(strip - 12, top - 12, 32, 2 * reach + 24, { cursor: "ns-resize", onDrag: ({ from, dy }) => ({ brightness: moved(1, from.y - top + dy, -1 / (2 * reach), { min: 0, max: 1 }) }) });
-        if (brightness !== undefined) p.rect(strip - 12, top + 2 * reach * (1 - brightness) - 12, 32, 24, { fill: "handle", opacity: free, cursor: "ns-resize", onDrag: ({ dy }) => ({ brightness: moved(brightness, -dy, 1 / (2 * reach), { min: 0, max: 1 }) }) }, () =>
+        p.rect(strip - 12, top - 12, 32, 2 * reach + 24, { cursor: "ns-resize", onDrag: { brightness: ({ from, dy }) => moved(1, from.y - top + dy, -1 / (2 * reach), { min: 0, max: 1 }) } });
+        if (brightness !== undefined) p.rect(strip - 12, top + 2 * reach * (1 - brightness) - 12, 32, 24, { fill: "handle", opacity: free, cursor: "ns-resize", onDrag: { brightness: ({ dy }) => moved(brightness, -dy, 1 / (2 * reach), { min: 0, max: 1 }) } }, () =>
           p.path([[strip - 6, top + 2 * reach * (1 - brightness)], [strip + 14, top + 2 * reach * (1 - brightness)]], { stroke: "bright", width: 3 }));
         if (brightness !== undefined) traced(p, `M${strip + 21} ${top + 2 * reach * (1 - brightness)}h20`, 1 - free);
       }).ports({ input: "hue", at }).ports({ input: "saturation", at }).ports({ input: "brightness", at }),

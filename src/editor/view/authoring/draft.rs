@@ -129,10 +129,12 @@ struct DragSelection {
 }
 
 pub(super) struct Draft {
+    pub close: Gap,
     pub destination: Destination,
     pub origin: Option<Origin>,
     pub nested: bool,
     pub card: Option<String>,
+    pub hand: Option<usize>,
     imports: Option<Result<Vec<crate::editor::packages::Import>, String>>,
     pub installing: bool,
     title: Title,
@@ -195,11 +197,13 @@ impl Draft {
         })
         .detach();
         Self {
+            close: Gap::default(),
             destination,
             origin: None,
             imports: None,
             nested: false,
             card: None,
+            hand: None,
             installing: false,
             title,
             buffer,
@@ -412,6 +416,43 @@ impl Draft {
         }
     }
 
+    pub(super) fn cancel_hand(&mut self, cx: &mut Context<Self>) {
+        self.hand = None;
+        self.running = None;
+        self.reading = None;
+        self.stopped(cx);
+    }
+
+    pub(super) fn replace_all(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.buffer.select(0..self.buffer.text.len());
+        self.buffer.paste(text, false);
+        self.hand = Some(self.buffer.revision);
+        self.changed(cx);
+        self.submit(window, cx);
+    }
+
+    pub(super) fn refused(&self, cx: &mut Context<Self>) -> String {
+        cx.emit(DraftEvent::Close);
+        let Some(error) = &self.error else {
+            return "The file changed while the page was open. Use `look` before writing it."
+                .into();
+        };
+        let Some(offset) = error.offset else {
+            return error.full.clone();
+        };
+        let line = self.buffer.row(offset);
+        let start = self.buffer.line(line).start;
+        let column = self
+            .buffer
+            .text
+            .slice(start..offset)
+            .to_string()
+            .chars()
+            .count()
+            + 1;
+        format!("Line {}, column {column}: {}", line + 1, error.full)
+    }
+
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.checking() {
             return;
@@ -441,6 +482,9 @@ impl Draft {
         if let Destination::File { expected, .. } = &mut dest
             && self.disk == Disk::Gone
         {
+            if self.hand.is_some() {
+                return self.reject("The node file was deleted.".into(), cx);
+            }
             *expected = None;
         }
         cx.emit(DraftEvent::Publish(dest));

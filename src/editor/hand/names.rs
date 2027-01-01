@@ -90,7 +90,42 @@ pub fn spelled(key: &str) -> String {
     words::capital(&text)
 }
 
+fn beside_name(spec: &Interface, key: &str) -> Option<String> {
+    let owner = spec.owner(true, key)?;
+    let (prefix, group) = spec
+        .groups
+        .iter()
+        .find(|(_, g)| g.beside.iter().any(|peer| peer == owner))?;
+    let suffix = key.strip_prefix(owner)?;
+    let row = group
+        .members
+        .iter()
+        .position(|member| member.strip_prefix(prefix.as_str()) == Some(suffix))
+        .or_else(|| suffix.parse::<usize>().ok())?;
+    let label = spec.label(true, owner);
+    let own = spec.label(true, key);
+    if own != key && !alike(own, label) {
+        return Some(words::capital(own));
+    }
+    Some(format!("{} {}", words::capital(label), row + 1))
+}
+
 pub fn shown(spec: &Interface, side: Side, key: &str) -> String {
+    if side != Side::Output
+        && let Some(name) = beside_name(spec, key)
+    {
+        return name;
+    }
+    let label = caption(spec, side, key);
+    if parts(spec, side).into_iter().any(|other| {
+        other != key && (alike(&caption(spec, side, other), &label) || alike(other, &label))
+    }) {
+        return spelled(key);
+    }
+    label
+}
+
+fn caption(spec: &Interface, side: Side, key: &str) -> String {
     match side {
         Side::Setting if spec.inputs.contains_key(key) => words::capital(&spec.name(true, key)),
         Side::Setting => spelled(key),
@@ -99,10 +134,20 @@ pub fn shown(spec: &Interface, side: Side, key: &str) -> String {
 }
 
 pub fn parts(spec: &Interface, side: Side) -> Vec<&str> {
-    let own = |key: &&String| !spec.inputs.contains_key(*key) || spec.locals.contains_key(*key);
+    let editable = |key: &str| spec.holds(key) || spec.signature.fields.contains_key(key);
+    let own = |key: &&String| !spec.inputs.contains_key(*key) || editable(key);
     let used = |input: bool| move |port: &&String| !spec.covers(input, port);
     let keys: Vec<&String> = match side {
-        Side::Setting => spec.config.keys().filter(own).collect(),
+        Side::Setting => spec
+            .config
+            .keys()
+            .filter(own)
+            .chain(
+                spec.inputs
+                    .keys()
+                    .filter(|key| !spec.config.contains_key(*key) && editable(key)),
+            )
+            .collect(),
         Side::Input => spec
             .inputs
             .keys()
@@ -121,6 +166,9 @@ pub fn parts(spec: &Interface, side: Side) -> Vec<&str> {
 
 pub fn part<'a>(spec: &'a Interface, side: Side, name: &str) -> Option<&'a str> {
     let parts = parts(spec, side);
+    if let Some(key) = parts.iter().find(|key| **key == name) {
+        return Some(key);
+    }
     parts
         .iter()
         .copied()
@@ -146,6 +194,32 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_beside_rows_use_the_row_number() {
+        let mut spec = Interface::default();
+        spec.groups.insert(
+            "layer".into(),
+            gemma::PortGroup {
+                shape: gemma::Shape::Texture,
+                members: vec!["layer0".into(), "layer1".into()],
+                beside: vec!["opacity".into()],
+                min: 0,
+                row: 0,
+                role: Default::default(),
+            },
+        );
+        for key in ["opacity0", "opacity1"] {
+            spec.config.insert(key.into(), 1.into());
+        }
+        spec.labels
+            .inputs
+            .insert("opacity0".into(), "Opacity".into());
+        assert_eq!(part(&spec, Side::Setting, "Opacity 1"), Some("opacity0"));
+        assert_eq!(part(&spec, Side::Setting, "Opacity 2"), Some("opacity1"));
+        spec.groups["layer"].members.clear();
+        assert_eq!(shown(&spec, Side::Setting, "opacity0"), "Opacity 1");
+    }
 
     #[test]
     fn a_card_keeps_its_name_until_it_goes() {

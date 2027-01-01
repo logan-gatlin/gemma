@@ -21,6 +21,8 @@ pub extern crate subsecond;
 extern crate self as gpui;
 
 pub mod colors;
+#[allow(missing_docs)]
+pub mod frame_observer;
 pub mod prelude;
 pub mod profiler;
 

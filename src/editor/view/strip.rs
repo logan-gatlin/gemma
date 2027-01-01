@@ -11,6 +11,7 @@ const HEAVY: &str = "Too heavy";
 #[derive(Default)]
 pub(in crate::editor) struct Strip {
     open: Option<&'static str>,
+    asked: bool,
     known: Vec<(&'static str, String)>,
     read: Option<Instant>,
 }
@@ -44,6 +45,12 @@ impl Lasting {
             cures,
             quiet: false,
         }
+    }
+}
+
+impl Strip {
+    pub(super) fn asked(&self) -> bool {
+        self.asked && self.open.is_some()
     }
 }
 
@@ -220,6 +227,7 @@ impl Editor {
         let known = |it: &&Lasting| self.strip.known.contains(&(it.word, it.reason.clone()));
         if let Some(new) = loud().find(|it| !known(it)) {
             self.strip.open = Some(new.word);
+            self.strip.asked = false;
         }
         self.strip.known = loud().map(|it| (it.word, it.reason.clone())).collect();
         let open = self.strip.open;
@@ -229,6 +237,7 @@ impl Editor {
     pub(super) fn reveal_trouble(&mut self, trouble: Option<Lasting>) -> bool {
         if let Some(trouble) = &trouble {
             self.strip.open = Some(trouble.word);
+            self.strip.asked = true;
         }
         trouble.is_some()
     }
@@ -258,6 +267,7 @@ impl Editor {
                 }
                 this.fold_strip();
                 this.strip.open = (!open).then_some(it.word);
+                this.strip.asked = !open;
                 cx.notify();
             };
             let open = self.picker.is_none() && self.strip.open == Some(it.word);

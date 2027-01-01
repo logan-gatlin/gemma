@@ -41,6 +41,13 @@ def saved(file):
     return file.is_file() and file.stat().st_size > 0
 
 
+def says(file, text):
+    try:
+        return file.read_text() == text
+    except (FileNotFoundError, PermissionError):
+        return False
+
+
 @contextmanager
 def open_window(*args):
     child = subprocess.Popen(args, cwd=root, start_new_session=not windows)
@@ -101,10 +108,10 @@ def check_own():
                 wait_for(lambda: saved(own / file), file, child)
             proof = own / "proof.txt"
             (own / "byte.ts").write_text("export const byte = (_part: number) => 871254;\n")
-            wait_for(lambda: saved(proof) and proof.read_text() == "871254", "an imported file change", child)
+            wait_for(lambda: says(proof, "871254"), "an imported file change", child)
             node = own / "nodes" / "proof.ts"
             node.write_text(node.read_text().replace("String(byte(total))", "String(byte(total) + 1)"))
-            wait_for(lambda: saved(proof) and proof.read_text() == "871255", "an edited node", child)
+            wait_for(lambda: says(proof, "871255"), "an edited node", child)
         finally:
             picture(child, "own")
     run("bun", "node_modules/typescript/bin/tsc", "-p", own, cwd=Path.cwd())

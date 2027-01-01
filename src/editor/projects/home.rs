@@ -48,6 +48,10 @@ pub fn known() -> Option<PathBuf> {
     known.clone()
 }
 
+pub fn holds(name: &str) -> bool {
+    known().is_some_and(|folder| folder.join(name).symlink_metadata().is_ok())
+}
+
 pub fn beside(name: &str) -> Option<PathBuf> {
     let own = folder()?.with_file_name(name);
     fs::create_dir_all(&own).ok()?;
@@ -469,6 +473,14 @@ fn owned(project: &Path) -> io::Result<PathBuf> {
     own.ok_or_else(|| io::Error::other("It is not in your projects folder."))
 }
 
+pub fn chat(project: &Path) -> PathBuf {
+    let private = project.with_file_name(crate::editor::types::PRIVATE);
+    match project.file_name().filter(|name| *name != USUAL) {
+        Some(name) => private.join(format!("chat of {}", name.to_string_lossy())),
+        None => private.join("chat"),
+    }
+}
+
 pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
     let name = stash::title(name).map_err(Refusal::Other)?;
     if name == title(project) {
@@ -483,7 +495,11 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
         (to.clone(), to)
     };
     disk::closed(project, Some(project), Some(&from), None)?;
+    let chats = (chat(&from), chat(&to));
     stash::relocate(&from, &to)?;
+    if !to.is_dir() && !chats.1.exists() {
+        let _ = fs::rename(chats.0, chats.1);
+    }
     if let Some(list) = super::memory(super::PROJECTS) {
         let _ = super::follow(&list, &from, &to);
     }
@@ -495,7 +511,7 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
     Ok(new)
 }
 
-pub fn duplicate(project: &Path) -> io::Result<()> {
+pub fn duplicate(project: &Path) -> io::Result<PathBuf> {
     let (from, old) = (owned(project)?, project.real()?);
     let text = fs::read_to_string(project)?;
     let whole = from.is_dir();
@@ -519,7 +535,7 @@ pub fn duplicate(project: &Path) -> io::Result<()> {
         to.real()?
     };
     copy_preview(&old, &new);
-    Ok(())
+    Ok(new)
 }
 
 pub fn remove(project: &Path) -> io::Result<Option<Trashed>> {

@@ -126,8 +126,7 @@ impl Camera {
         }
     }
 
-    fn pull_in(&mut self, all: Bounds<Pixels>, view: gpui::Size<Pixels>) {
-        let area = view::clear_area(view);
+    fn pull_in(&mut self, all: Bounds<Pixels>, area: Bounds<Pixels>, view: gpui::Size<Pixels>) {
         let shift = |start: Pixels, end: Pixels, low: Pixels, high: Pixels, span: Pixels| {
             let (min, max) = (low - start, high - end);
             if end - start > span {
@@ -144,7 +143,7 @@ impl Camera {
         self.pan.y += shift(start.y, end.y, area.top(), area.bottom(), view.height);
     }
 
-    fn sees_enough(self, cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) -> bool {
+    pub(super) fn sees_enough(self, cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) -> bool {
         let area = |bounds: Bounds<Pixels>| {
             let [width, height] = [bounds.size.width, bounds.size.height].map(f32::from);
             width.max(0.) * height.max(0.)
@@ -163,13 +162,21 @@ impl Camera {
         if seen.is_contained_within(&placement::window(view)) {
             return None;
         }
-        let area = view::clear_area(view);
-        if seen.size.width > area.size.width || seen.size.height > area.size.height {
-            return Some(Self::framing(cards, area, self.scale()));
+        Some(self.bring_into(cards, view::clear_area(view), view))
+    }
+
+    pub(super) fn bring_into(
+        mut self,
+        cards: Bounds<Pixels>,
+        area: Bounds<Pixels>,
+        view: gpui::Size<Pixels>,
+    ) -> Self {
+        let size = self.project_size(cards.size);
+        if size.width > area.size.width || size.height > area.size.height {
+            return Self::framing(cards, area, self.scale());
         }
-        let mut goal = self;
-        goal.pull_in(cards, view);
-        Some(goal)
+        self.pull_in(cards, area, view);
+        self
     }
 
     fn through(self, outer: Self) -> Self {
@@ -656,6 +663,11 @@ impl Editor {
         Some(inside)
     }
 
+    pub(super) fn stop_navigation(&mut self) {
+        self.levels.glide = None;
+        self.levels.dive.take_if(|dive| !dive.fold);
+    }
+
     pub(super) fn settle_view(&mut self) {
         if let Some(dive) = self.levels.dive.take() {
             self.camera = dive.to;
@@ -898,15 +910,19 @@ impl Editor {
         self.selected = self.selectable_cards().map(str::to_owned).collect();
     }
 
-    fn camera_over(&self, selection: bool, view: gpui::Size<Pixels>) -> Option<Camera> {
+    pub(super) fn camera_over(
+        &self,
+        selection: Option<&HashSet<String>>,
+        view: gpui::Size<Pixels>,
+    ) -> Option<Camera> {
         let cards = self.canvas_cards();
-        let cards = cards.filter(|id| !selection || self.selected.contains(*id));
+        let cards = cards.filter(|id| selection.is_none_or(|ids| ids.contains(*id)));
         let cards: Vec<_> = cards.filter_map(|id| self.card_extent(id)).collect();
         Camera::over(&cards, view, self.destination().scale().max(1.))
     }
 
     pub(super) fn frame_cards(&mut self, selection: bool, view: gpui::Size<Pixels>) {
-        let Some(whole) = self.camera_over(selection, view) else {
+        let Some(whole) = self.camera_over(selection.then_some(&self.selected), view) else {
             return;
         };
         self.move_view(whole);
@@ -929,10 +945,10 @@ impl Editor {
     }
 
     pub(super) fn look_closely(&mut self, view: gpui::Size<Pixels>) {
-        let Some(close) = self.camera_over(true, view) else {
+        let Some(close) = self.camera_over(Some(&self.selected), view) else {
             return;
         };
-        let whole = || self.camera_over(false, view);
+        let whole = || self.camera_over(None, view);
         let next = match self.destination().near(&close) {
             true => whole().unwrap_or(close),
             false => close,

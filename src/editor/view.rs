@@ -5,6 +5,7 @@ mod bar;
 mod cables;
 mod calm;
 mod cards;
+mod chat;
 mod clips;
 pub(super) mod colors;
 mod comparison;
@@ -74,8 +75,9 @@ use cables::{Face, Jack, Ports, Ring};
 use calm::Strung;
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
+pub(super) use chat::Chat;
 pub(super) use envelope::Envelope;
-pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Stakes};
+pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Sought, Stakes};
 use gemma::Place;
 pub(super) use glimpse::Faces;
 use gpui::{
@@ -85,7 +87,7 @@ use gpui::{
 };
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
-pub(super) use hand::{Aimed, Asks, HandList, Petal, beyond};
+pub(super) use hand::{Aimed, Asks, Petal, beyond};
 pub(super) use hands::Hands;
 pub(super) use haul::{Found, Haul, listed};
 pub(super) use inspection::Inspection;
@@ -1165,6 +1167,7 @@ impl Editor {
             .children(layers)
             .child(self.pulse())
             .child(self.held_layer(moving))
+            .child(self.aimed.paper())
             .when_some(self.marquee(), |s, rect| {
                 s.child(
                     div()
@@ -1183,11 +1186,11 @@ impl Editor {
             .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::set_down))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
-                if this.authoring.editing() || this.turn_wheel(e) {
+                if this.authoring.editing() || !window.keeps_input() && this.turn_wheel(e) {
                     return;
                 }
                 this.pointer = e.position;
-                let least = Camera::least_zoom(&this.canvas_bounds(), window.viewport_size());
+                let least = Camera::least_zoom(&this.canvas_bounds(), this.canvas_size(window));
                 let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
                 this.scroll(e.delta, held, least);
                 this.carry();
@@ -1298,7 +1301,7 @@ impl Editor {
             )
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                 this.pointer = e.position;
-                let least = Camera::least_zoom(&this.canvas_bounds(), window.viewport_size());
+                let least = Camera::least_zoom(&this.canvas_bounds(), this.canvas_size(window));
                 let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
                 this.scroll(e.delta, held, least);
                 this.redraw(cx);
@@ -1309,6 +1312,10 @@ impl Editor {
         let root = row()
             .relative()
             .size_full()
+            .when_some(
+                self.viewport.size().filter(|_| self.aimed.chat > px(0.)),
+                |s, size| s.w(size.width).overflow_hidden(),
+            )
             .track_focus(&self.focus)
             .bg(rgb(palette::INK))
             .text_color(rgb(palette::CHALK))
@@ -1442,6 +1449,7 @@ impl Editor {
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut phases = profiling::Phases::begin();
+        self.tell_drag();
         self.restore_focus(window, cx);
         let pixels = window.scale_factor();
         if std::mem::replace(&mut self.canvas.pixels, pixels) != pixels {
@@ -1477,7 +1485,7 @@ impl Render for Editor {
         if !self.hidden {
             self.catch_up(window, cx);
         }
-        let view = window.viewport_size();
+        let view = self.canvas_size(window);
         self.foresee_ends(cx);
         self.advance_library(view, now, window, cx);
         let browser = if self.folder_moving(cx) {

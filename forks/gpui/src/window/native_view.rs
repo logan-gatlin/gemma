@@ -481,6 +481,7 @@ mod tests {
         cx.run_until_parked();
         let press = |keystroke: &'static str| KeyDownEvent {
             keystroke: Keystroke::parse(keystroke).unwrap(),
+            code: None,
             is_held: false,
             prefer_character_input: false,
         };

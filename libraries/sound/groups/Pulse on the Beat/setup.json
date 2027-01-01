@@ -32,7 +32,7 @@
       },
       "at": [0, 0]
     },
-    "sheet": { "kind": "@gemma/graphics#cel", "at": [-480, 120], "inputs": { "drawing0": "paint.drawing" } },
+    "sheet": { "kind": "@gemma/graphics#rasterize", "at": [-480, 120], "inputs": { "drawing0": "paint.drawing" } },
     "paint": {
       "kind": "@gemma/graphics#paint",
       "at": [-1220, 120],

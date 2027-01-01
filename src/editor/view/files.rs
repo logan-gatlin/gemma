@@ -25,7 +25,7 @@ pub(in crate::editor) use flow::{Command, Errand, Rescue, Stakes};
 use flow::{Exit, Failure, Put, Recovery, Request, Risk, Trouble, Ware};
 use flow::{Next, Question, Step, Way};
 pub(in crate::editor) use gallery::NameSeat;
-pub(in crate::editor) use gallery::{Gallery, Scene};
+pub(in crate::editor) use gallery::{Gallery, Scene, Sought};
 use gallery::{GalleryEvent, Stage};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
@@ -71,8 +71,11 @@ pub(super) enum Verdict {
     Wait,
 }
 
+pub(in crate::editor) type Writing = std::rc::Rc<std::cell::OnceCell<Result<PathBuf, String>>>;
+
 #[derive(Default)]
 pub(in crate::editor) struct FileBar {
+    writing: Option<Writing>,
     status: Status,
     flow: flow::Flow,
     said: Option<Task<()>>,
@@ -89,6 +92,14 @@ pub(super) fn user_folder() -> Option<PathBuf> {
     dirs::home_dir()
 }
 
+fn replacing(there: &crate::editor::files::There, path: &Path) -> String {
+    let files = there
+        .iter()
+        .map(|(path, _)| format!("“{}”", path.display()));
+    let files = gemma::words::list(files, 12).unwrap_or_else(|| path.display().to_string());
+    format!("Replace {files}? Waiting for the user to choose Replace or Cancel.")
+}
+
 impl FileBar {
     pub(super) fn covers(&self) -> bool {
         self.status.editing && (self.flow.open() || self.waiting() || self.choosing())
@@ -96,6 +107,19 @@ impl FileBar {
 
     fn waiting(&self) -> bool {
         self.flow.opening() || self.flow.putting() || self.flow.leaving()
+    }
+
+    pub(in crate::editor::view) fn describe(&self, browser: &Browser, cx: &gpui::App) -> String {
+        match &self.flow.step {
+            Step::Running(Request::Open(path)) => format!("Opening “{}”.", path.display()),
+            Step::Running(Request::Put(put)) if put.ware == Ware::Project => {
+                "Writing the project.".into()
+            }
+            Step::Running(Request::Put(put)) => format!("Saving “{}”.", put.path.display()),
+            Step::Asking(Question::Replace { put, .. }, _) => replacing(&put.agreed, &put.path),
+            Step::Asking(..) => "Waiting for the user to answer a question about closing.".into(),
+            _ => browser.describe(self.recording().is_some(), cx),
+        }
     }
 
     pub(in crate::editor) fn filing(&self) -> bool {
@@ -239,12 +263,44 @@ impl FileBar {
         self.follow(next, window, cx);
     }
 
+    pub(in crate::editor) fn watch_write(&mut self) -> Writing {
+        self.writing.insert(Writing::default()).clone()
+    }
+
+    pub(in crate::editor) fn still_choosing(&self, writing: &Writing) -> bool {
+        self.choosing()
+            && self
+                .writing
+                .as_ref()
+                .is_some_and(|pending| std::rc::Rc::ptr_eq(pending, writing))
+    }
+
+    pub(in crate::editor) fn export_started(&mut self, file: &Path) -> Option<Writing> {
+        if matches!(self.flow.running(), Some(Request::Put(put)) if put.path == file) {
+            self.writing.take()
+        } else {
+            None
+        }
+    }
+
     pub(in crate::editor) fn answer(
         &mut self,
         answer: Result<(), Failure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(Request::Put(put)) = self.flow.running()
+            && let Some(writing) = self.writing.take()
+        {
+            let result = match &answer {
+                Ok(()) if put.ware == Ware::Project => Ok(self.status.path.clone()),
+                Ok(()) => Ok(put.path.clone()),
+                Err(Failure::Other(why)) => Err(why.clone()),
+                Err(Failure::Unloaded) => Err(crate::editor::workspace::UNLOADED.into()),
+                Err(Failure::Exists(there)) => Err(replacing(there, &put.path)),
+            };
+            let _ = writing.set(result);
+        }
         let next = self.answered(answer);
         self.follow(next, window, cx);
     }
@@ -373,6 +429,11 @@ impl FileBar {
 
     pub(in crate::editor) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = self.flow.cancel();
+        if !self.flow.putting()
+            && let Some(writing) = self.writing.take()
+        {
+            let _ = writing.set(Err("Saving was cancelled.".into()));
+        }
         self.follow(next, window, cx);
     }
 

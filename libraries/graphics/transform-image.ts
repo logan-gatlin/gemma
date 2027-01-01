@@ -1,5 +1,5 @@
-import { gp, transforms, type Picture, type Handler, type Transform, type Vector2 } from "@gemma/core";
-import { number, plugged, spaces, vectors } from "@gemma/core/internal.ts";
+import { gp, transforms, type Picture, type Transform, type Vector2 } from "@gemma/core";
+import { controlling, number, plugged, spaces, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, words } from "@gemma/ui";
 import { clip, handle } from "./board.ts";
 import { face } from "./pins.ts";
@@ -66,7 +66,7 @@ export default class TransformImage {
   static meta = {
     name: "Transform Image",
     description: "Move, turn and scale a picture inside its frame",
-    tags: ["place", "offset", "move", "translate", "position", "pan", "rotate", "straighten", "zoom", "scale", "tile", "repeat", "mirror", "flip", "wrap", "extend", "motion tile", "free transform", "turn", "spin"],
+    tags: ["parallax", "place", "offset", "move", "translate", "position", "pan", "rotate", "straighten", "zoom", "scale", "tile", "repeat", "mirror", "flip", "wrap", "extend", "motion tile", "free transform", "turn", "spin"],
     accent: "#ffb45c",
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M2 5V2H5M13 2H16V5M16 13V16H13M5 16H2V13"/><path d="m9.6 4.6 3.8 5-5 3.8-3.8-5Z" fill="currentColor" fill-opacity=".35"/>
@@ -99,12 +99,12 @@ export default class TransformImage {
       const [x, y] = middle, on = (a: number, r = ring): Vector2 => [x + r * cos(a), y - r * sin(a)];
       const angle = [0, 180, 90, -90].map(n => (rotation + n) * PI / 180).find(a => hypot(...minus(inside(on(a)), middle)) > ring - 1)!;
       const knob = inside(on(angle)), [u, v] = minus(knob, middle), rail = locked ? "cable" : "bright";
-      const move: Handler = ({ dx, dy }) => ({ transform: { ...through, origin: [moved(through.origin[0], dx, unit, { stops: [0] }), moved(through.origin[1], -dy, unit, { stops: [0] })] } });
-      const turn: Handler = ({ dx, dy }) => {
+      const move = controlling("transform", ({ dx, dy }) => ({ transform: { ...through, origin: [moved(through.origin[0], dx, unit, { stops: [0] }), moved(through.origin[1], -dy, unit, { stops: [0] })] } }));
+      const turn = controlling("transform", ({ dx, dy }) => {
         if (!dx && !dy) return { transform: through };
         const by = atan2(-v - dy, u + dx) - atan2(-v, u);
         return { transform: rotated(through, moved(rotation, by * 180 / PI, 1, { stops: 45 })) };
-      };
+      });
       p.rect(...frame.box, { stroke: "bright", width: 1.3 });
       p.rect(4, 4, face.width - 8, face.height - 8, { cursor: "grab", onDrag: move }, () => {
         if (!tiny) for (const edge of clip([...corners, corners[0]], face)) guide(p, gp.trail(edge), locked);
@@ -115,8 +115,8 @@ export default class TransformImage {
           const [a, b] = minus(pin, middle), reach = hypot(a, b);
           if (reach < 20 || hypot(...minus(pin, knob)) < 18) return;
           if (hypot(...minus(corners[i], origin)) < near) p.path([pin, corners[i]], { stroke: rail, opacity: 0.65 });
-          grip(p, pin, "transform", ({ dx, dy }) => ({ transform: scale && (dx || dy)
-            ? grown(through, moved(scale, (dx * a + dy * b) / reach, scale / reach, { stops: [1], min: 0.01 }) / scale) : through }));
+          grip(p, pin, "transform", controlling("transform", ({ dx, dy }) => ({ transform: scale && (dx || dy)
+            ? grown(through, moved(scale, (dx * a + dy * b) / reach, scale / reach, { stops: [1], min: 0.01 }) / scale) : through })));
         });
         if (!tiny) grip(p, middle, "transform", move, true);
         p.path(`M${gp.point(on(angle + 0.65))}A${ring} ${ring} 0 0 1 ${gp.point(on(angle - 0.65))}`, { stroke: locked ? "cable" : "fault", width: 2.5 });

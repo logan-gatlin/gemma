@@ -1133,7 +1133,14 @@ impl Catalog {
             }
             Text(target) => {
                 let values = Values::from([(target.key.clone(), source.into())]);
+                let before = doc.graph.clone();
                 doc.set(&target.node, values)?;
+                let interrupt = doc.live.interrupt_handle();
+                if interrupt.finish(|| ()).is_none() {
+                    interrupt.resume();
+                    doc.commit(before)?;
+                    return Err("Changing the text was stopped.".into());
+                }
                 return Ok(None);
             }
             New | NewIn(_) => (None, None),
@@ -1202,7 +1209,16 @@ impl Catalog {
         }
         definition.signature = signature;
         let definition = definition.with_file(&stem, &self.sources);
-        let saved = self.sources.save(&definition.stem, expected, Some(&source));
+        let interrupt = doc.live.interrupt_handle();
+        let saved =
+            interrupt.finish(|| self.sources.save(&definition.stem, expected, Some(&source)));
+        let Some(saved) = saved else {
+            if let Some(graph) = rollback {
+                interrupt.resume();
+                doc.commit(graph)?;
+            }
+            return Err("Saving the file was stopped.".into());
+        };
         match saved {
             Ok(done) => doc.note = done.beside.map(Note::from),
             Err(error) => {

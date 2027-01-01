@@ -3,7 +3,7 @@
   "nodes": {
     "over": {
       "kind": "shader",
-      "inputs": { "image": "cel.image", "under": "halves.image" },
+      "inputs": { "image": "rasterize.image", "under": "halves.image" },
       "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
@@ -31,8 +31,8 @@
       "inputs": { "image": "balloon.image" },
       "values": { "all": [[0, 0], [0.3, 0.06], [0.62, 0.9], [1, 1]] }
     },
-    "cel": {
-      "kind": "cel",
+    "rasterize": {
+      "kind": "rasterize",
       "inputs": {
         "drawing0": "paint.drawing",
         "drawing1": "paint-2.drawing",

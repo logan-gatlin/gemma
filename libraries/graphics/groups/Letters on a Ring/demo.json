@@ -4,7 +4,7 @@
   "nodes": {
     "over": {
       "kind": "shader",
-      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "inputs": { "image": "rasterize.image", "under": "plain.image" },
       "values": {
         "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
         "size": [1020, 680],
@@ -20,8 +20,8 @@
       }
     },
     "tint": { "kind": "color", "values": { "hue": 35.52, "saturation": 0.128, "brightness": 0.976 } },
-    "cel": {
-      "kind": "cel",
+    "rasterize": {
+      "kind": "rasterize",
       "inputs": {
         "drawing0": "disc.drawing",
         "drawing1": "tinted.drawing",

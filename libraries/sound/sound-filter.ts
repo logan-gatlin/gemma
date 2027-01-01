@@ -1,7 +1,7 @@
 import { gp, type Vector2, type Sound, type Range, type Step, type Hertz } from "@gemma/core";
 import { glide, next, ramp, standard, stereo, type Ramp } from "@gemma/core/blocks.ts";
 import { incoming, settle, type Source } from "./samples.ts";
-import { controlDrag, period, soundSpan, clamp } from "@gemma/core/internal.ts";
+import { controlling, period, soundSpan, clamp } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 import { axis, pitch, place } from "./analysis.ts";
 
@@ -26,7 +26,7 @@ function gain(pass: Pass, hz: number, frequency: number, resonance: number) {
 
 function scope(pass: Pass, frequency: number | undefined, resonance: number | undefined, sounding: boolean) {
   const zero = heightOf(1), at = clamp(place(max(1, frequency ?? 1)));
-  const grip = { cursor: "grab", onDrag: controlDrag(["frequency", "resonance"], ({ dx, dy }) => {
+  const grip = { cursor: "grab", onDrag: controlling(["frequency", "resonance"], ({ dx, dy }) => {
     const hz = dx ? Number(pitch(moved(at, dx, 1 / span, { min: 0, max: 1 })).toPrecision(5)) : frequency;
     if (!dy || resonance === undefined) return { frequency: hz, resonance };
     const db = moved(20 * log10(resonance), -dy, range / (foot - top));

@@ -1,5 +1,5 @@
 import { gp, type Numbers, type Pull, type Handler, type Vector2, type Vector4, type View, type Step, type Range } from "@gemma/core";
-import { choice, loose, plugged } from "@gemma/core/internal.ts";
+import { choice, controlling, loose, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
@@ -183,8 +183,8 @@ export default class Path {
       if (selected !== undefined) this.selected = selected;
       return values;
     };
-    const onDrag: Handler = event => edit(pull(event));
-    const remove = (i: number) => () => edit(without(config, points, i));
+    const onDrag = controlling("points", event => edit(pull(event)));
+    const remove = (i: number) => controlling("points", () => edit(without(config, points, i)));
     const face = plot({ ...sheet, zoomTo: value => { this.square = value; }, lines: p => outline(p, path, at, paper, accent) }, p => {
       if (!points.length) {
         if (wired) p.show(null, 0, 0, paper.width, paper.height);

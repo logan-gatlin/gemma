@@ -1,6 +1,6 @@
 import { gp, transforms, type Numbers, type Handler, type Vector2, type Vector3 } from "@gemma/core";
 import { canvas, moved, steady, travel, type Pen } from "@gemma/ui";
-import { clamp, controlDrag, typeOf, vectors } from "@gemma/core/internal.ts";
+import { clamp, controlling, typeOf, vectors } from "@gemma/core/internal.ts";
 import { boundsOf } from "./elements.ts";
 
 const width = 245, height = 256;
@@ -171,7 +171,7 @@ function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rot
     p.circle(...at, 11, { onDrag, cursor: "grab" });
   };
   if (square && direction) {
-    const onDrag: Handler = controlDrag("fadeWidth", ({ dx, dy }) => {
+    const onDrag: Handler = controlling("fadeWidth", ({ dx, dy }) => {
       const shift = dot([dx, -dy], direction);
       if (field.normal) return { fadeWidth: moved(field.soft, shift, slope * unit, { min: 0 }) };
       if (!shift) return { fadeWidth: field.soft };
@@ -183,7 +183,7 @@ function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rot
   if (tip) p.path([seat, tip], { stroke: !typeOf("reach") || angle ? "#ffb45caa" : "#80efd6aa", width: 1.2 });
   const [x, y] = seat;
   p.path(`M${x - 10} ${y}h20M${x} ${y - 10}v20`, { stroke: typeOf("position") ? "#80efd6" : "#ffb45c", width: 1.4 });
-  grip(seat, controlDrag("position", ({ dx, dy }) => {
+  grip(seat, controlling("position", ({ dx, dy }) => {
     if (!dx && !dy) return { position };
     const next = [...field.center];
     for (const [[axis, sign], way] of [[right, dx], [up, -dy]] as const) next[axis] = moved(next[axis], sign * way, unit);
@@ -205,7 +205,7 @@ function handles(p: Pen, field: Zone, view: View, section: Section, { angle, rot
       rotation: Math.hypot(normal[0], normal[1]) > 1e-9 ? degrees(Math.atan2(normal[1], normal[0]), rotation) : rotation,
     };
   };
-  grip(tip, controlDrag(angle ? ["reach", "rotation", "tilt"] : "reach", ({ dx, dy }) => {
+  grip(tip, controlling(angle ? ["reach", "rotation", "tilt"] : "reach", ({ dx, dy }) => {
     const by = [dx * unit, -dy * unit], difference = Math.hypot(...plus(lever, by)) - initial;
     const reach = !dx && !dy ? field.reach : !field.normal ? Math.hypot(Math.max(0, distance + difference), below)
       : moved(field.reach, side * (angle ? difference : dot(by, lever) / initial) / unit, slope * unit);

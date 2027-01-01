@@ -1,5 +1,5 @@
 import { type Handler, type Range, type Step } from "@gemma/core";
-import { controlDrag, atMost, fraction, toward } from "@gemma/core/internal.ts";
+import { controlling, atMost, fraction, toward } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, roundUp, steady, travel, words } from "@gemma/ui";
 
 const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, limit = 1_000_000;
@@ -85,7 +85,7 @@ export default class NumberSeries {
         if (roomy || !i || i === dots.length - 1 && span > w + 8) p.show(value, Math.max(5, Math.min(width - 5 - w, x - w / 2)), span < 18 ? 6 : 11, w, 20, { color: "cable", size: 12 });
       });
       [from, to].forEach((value, i) => {
-        const x = at(value), y = span < 18 ? 35 + i * 17 : row, onDrag: Handler = controlDrag(ends[i], ({ dx }) => ({ [ends[i]]: moved(value, dx, high / room - low / room) }));
+        const x = at(value), y = span < 18 ? 35 + i * 17 : row, onDrag: Handler = controlling(ends[i], ({ dx }) => ({ [ends[i]]: moved(value, dx, high / room - low / room) }));
         p.circle(x, y, 7, { fill: "handle", color: "#ffb45f", onDrag });
         p.circle(x, y, 13, { onDrag, cursor: "ew-resize" });
       });

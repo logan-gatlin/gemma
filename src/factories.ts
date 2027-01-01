@@ -24,7 +24,7 @@ import steps from "./steps.ts";
 import values from "./values.ts";
 import type { Makes } from "./types.ts";
 
-export default (budget: number): Makes => ({
+export default (budget: number, reduce?: Parameters<typeof pictures>[1]): Makes => ({
   values, kinds, late, media, steps, cards, simulation, groups, background, sound, helper,
-  addresses, ferry, radio, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(budget),
+  addresses, ferry, radio, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(budget, reduce),
 });

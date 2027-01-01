@@ -334,6 +334,9 @@ fn empty() -> Failure {
 impl Editor {
     pub(super) fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if let Some(number) = self.files.open(&self.worker) {
+            if !self.hidden {
+                crate::touch::begin(crate::touch::PROJECT);
+            }
             let timer = cx.background_executor().timer(super::disk::TIMEOUT);
             cx.background_executor()
                 .spawn(self.worker.open(number, path, timer))
@@ -415,7 +418,7 @@ impl Editor {
         if self.hidden {
             self.worker.retire();
         } else {
-            crate::profile::focus(self.worker.owner);
+            crate::touch::front(self.worker.owner);
             self.focus.focus(window, cx);
         }
         let change = self.receive(kinds, cx);

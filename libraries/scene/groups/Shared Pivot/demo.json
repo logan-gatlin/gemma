@@ -3,15 +3,15 @@
   "nodes": {
     "poster": {
       "kind": "@gemma/graphics#shader",
-      "inputs": { "image": "cel.image" },
+      "inputs": { "image": "rasterize.image" },
       "values": {
         "source": "name Poster;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let r = distance(at, vec2f(186, 460));\n  let ink = mix(vec3f(0.045, 0.12, 0.21), vec3f(1, 0.36, 0.2), saturate(4 - abs(r - 27)) + saturate(12 - r));\n  return c + (1 - c.a) * toLight(vec4f(ink, 1));\n}",
         "size": [1020, 680],
         "resize": true
       }
     },
-    "cel": {
-      "kind": "@gemma/graphics#cel",
+    "rasterize": {
+      "kind": "@gemma/graphics#rasterize",
       "inputs": { "drawing0": "ghost.drawing", "drawing1": "pivot.Drawing" },
       "values": { "size": [1020, 680] }
     },

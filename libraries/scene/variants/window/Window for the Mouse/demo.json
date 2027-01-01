@@ -255,7 +255,7 @@
       "inputs": { "original": "cursor-paint.drawing", "places": "frames.value" }
     },
     "pointed": {
-      "kind": "@gemma/graphics#cel",
+      "kind": "@gemma/graphics#rasterize",
       "inputs": { "drawing0": "cursor.copies" },
       "values": { "size": [1020, 680] }
     },

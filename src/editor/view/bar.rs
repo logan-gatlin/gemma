@@ -119,12 +119,21 @@ impl Tabs {
 
     pub(in crate::editor) fn tab_sign(&self, window: &Window, cx: &App) -> Option<Pos> {
         let tab = self.open.iter().find(|tab| self.shows(tab))?;
-        let [left, wide] = self.ways.seat(tab.id)?;
+        self.sign_of_tab(tab.id, window, cx)
+    }
+
+    pub(in crate::editor) fn sign_of_tab(
+        &self,
+        id: usize,
+        window: &Window,
+        cx: &App,
+    ) -> Option<Pos> {
+        let [left, wide] = self.ways.seat(id)?;
         let [from, till] = self.strip(window, cx);
         let spots = [0.4, 0.2, 0.6].map(|share| pos(left + share * wide, MIDDLE));
         let mut spots = spots.into_iter();
         let within = |at: &Pos| (px(from)..px(till)).contains(&at.x);
-        spots.find(|at| within(at) && self.tab_at(*at, window, cx) == Some((tab.id, false)))
+        spots.find(|at| within(at) && self.tab_at(*at, window, cx) == Some((id, false)))
     }
 
     pub(in crate::editor) fn home_sign(window: &Window) -> Pos {
@@ -185,21 +194,41 @@ impl Tabs {
         goals
     }
 
-    pub(in crate::editor) fn reveal(&mut self, id: usize, window: &Window, cx: &App) {
+    fn offset_for(&self, id: usize, window: &Window, cx: &App) -> Option<f32> {
         let [from, till] = self.strip(window, cx);
         let row = self.row([from, till]);
         let wide = |id: usize| {
             let seat = row.seats.iter().find(|(own, _)| *own == id);
             seat.map(|(_, seat)| *seat)
         };
-        let Some([left, own]) = wide(id) else { return };
+        let [left, own] = wide(id)?;
         let front = self.open.iter().find(|tab| self.shows(tab));
         let beside = front.filter(|tab| tab.id != id);
         let beside = beside.and_then(|tab| wide(tab.id));
         let room = APART + beside.map_or(LEAST, |[_, wide]| wide);
         let least = left + own + room - till;
         let rolled = self.rolled.max(least).min(left - room - from);
-        self.rolled = rolled.min(row.most).max(0.);
+        Some(rolled.clamp(0., row.most))
+    }
+
+    pub(in crate::editor) fn reveal(&mut self, id: usize, window: &Window, cx: &App) {
+        if let Some(offset) = self.offset_for(id, window, cx) {
+            self.rolled = offset;
+        }
+    }
+
+    pub(in crate::editor) fn scroll_to_tab(
+        &self,
+        id: usize,
+        window: &Window,
+        cx: &App,
+    ) -> Option<(Pos, f32)> {
+        if self.sign_of_tab(id, window, cx).is_some() {
+            return None;
+        }
+        let [from, till] = self.strip(window, cx);
+        let lines = (self.rolled - self.offset_for(id, window, cx)?) / (LEAST + APART);
+        Some((pos((from + till) / 2., MIDDLE), lines))
     }
 
     pub(in crate::editor) fn roll(
@@ -372,6 +401,11 @@ impl Tabs {
         })
     }
 
+    fn tab_pressed(&self, at: Pos, window: &Window, cx: &App) -> Option<(usize, bool)> {
+        let hit = self.tab_at(at, window, cx);
+        hit.filter(|(id, closes)| self.hand.sought.is_none_or(|own| own == *id && !closes))
+    }
+
     fn tabs(&self, window: &Window, cx: &App) -> gpui::Canvas<()> {
         let [from, till] = self.room(window, cx);
         let covered = self.ways.stage() == Stage::Sheet;
@@ -413,7 +447,7 @@ impl Tabs {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
-                    let Some((id, closes)) = this.tab_at(e.position, window, cx) else {
+                    let Some((id, closes)) = this.tab_pressed(e.position, window, cx) else {
                         return;
                     };
                     cx.stop_propagation();
@@ -428,7 +462,7 @@ impl Tabs {
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
-                    if let Some((id, _)) = this.tab_at(e.position, window, cx) {
+                    if let Some((id, _)) = this.tab_pressed(e.position, window, cx) {
                         cx.stop_propagation();
                         this.close_tab(id, window, cx);
                     }
@@ -437,7 +471,7 @@ impl Tabs {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
-                    if let Some((id, _)) = this.tab_at(e.position, window, cx) {
+                    if let Some((id, _)) = this.tab_pressed(e.position, window, cx) {
                         cx.stop_propagation();
                         this.ask_tab(id, e.position, window, cx);
                     }
@@ -463,7 +497,7 @@ impl Tabs {
         let paint = move |_, (), window: &mut Window, cx: &mut App| {
             for (by, flap) in &desks {
                 let side = [by.max(0.), (by + wide).min(wide)];
-                let room = Bounds::from_corners(pos(side[0], 0.), pos(side[1], BAR + 1.));
+                let room = Bounds::from_corners(pos(side[0], 0.), pos(side[1], BAR));
                 ear::within(room, window, |window| {
                     ear::behind(side, window);
                     flap.card(flap.ear.across(window), window);
@@ -502,7 +536,7 @@ impl Tabs {
             return;
         };
         self.front.update(cx, |front, cx| {
-            let project = stash::Thing::Project(tab.path.clone());
+            let project = stash::Thing::Project(projects::Target::new(tab.path.clone()));
             front.rename_thing(project, seat.bounds.origin, window, cx);
             front.seat_name(seat, cx);
         });

@@ -260,6 +260,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
   }
 
   function factory(Node: NodeClass, args: Table<Kind>, saves: boolean, signature: NodeSignature) {
+    const hidden = hasPrivate(Node);
     const generator = signature.execute === "generator";
     const background = generator || signature.execute === "async";
     if (background && saves) fail("saves", "an async execute has no saver. Connect a Save node to an output instead");
@@ -283,7 +284,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
         const { execute, display } = made as NodeInstance;
         if (execute !== undefined && typeof execute !== "function") fail("execute", "expected a function");
         if (display !== undefined && typeof display !== "function") fail("display", "expected a function");
-        local = { mode: { generator, background }, rejected, memory: hasPrivate(Node), revision: 0, node, args: overrides, initial, defaults: fieldSlots(signature, initial), values: {}, execute: execute?.bind(node), display: display?.bind(node) };
+        local = { mode: { generator, background }, rejected, hidden, memory: hidden, revision: 0, node, args: overrides, initial, defaults: fieldSlots(signature, initial), values: {}, execute: execute?.bind(node), display: display?.bind(node) };
       }
       for (const key of new Set([...Object.keys(local.values), ...Object.keys(values)])) {
         if (!Object.hasOwn(local.defaults, key) || sameValue(values[key], local.values[key])) continue;

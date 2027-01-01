@@ -44,6 +44,31 @@ impl Shape {
         self.takes(output) || self.wired(output)
     }
 
+    pub(super) fn meets(&self, output: &Self, sized: bool) -> bool {
+        use Shape::*;
+        match (self, output) {
+            _ if self.can_wire(output) => true,
+            (Any | Recursive { .. } | Reference { .. }, _)
+            | (_, Any | Recursive { .. } | Reference { .. }) => true,
+            (Optional { optional }, _) => optional.meets(output, sized),
+            (_, Optional { optional }) => self.meets(optional, sized),
+            (Union { union }, _) => union.iter().any(|part| part.meets(output, sized)),
+            (_, Union { union }) => union.iter().any(|part| self.meets(part, sized)),
+            (Tuple { .. }, _) => matches!(output, Tuple { .. }) || output.list().is_some(),
+            (_, Tuple { .. }) => self.list().is_some(),
+            (Record { fields, .. }, Record { fields: given, .. }) => fields
+                .iter()
+                .all(|(key, part)| given.get(key).is_none_or(|given| part.meets(given, sized))),
+            _ => match (self.list(), output.list()) {
+                (Some((length, part)), Some((count, given))) => {
+                    (length.is_none() || count.is_none() && !sized || length == count)
+                        && part.meets(given, sized)
+                }
+                _ => false,
+            },
+        }
+    }
+
     pub fn takes(&self, output: &Self) -> bool {
         self.accepts(output) || self.conversion(output).is_some()
     }

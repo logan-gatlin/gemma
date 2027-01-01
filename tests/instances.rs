@@ -113,6 +113,31 @@ fn distribute(engine: &mut Engine, config: Value, inputs: Value) -> Value {
 }
 
 #[tokio::test]
+async fn a_white_strip_raises_both_poles_by_its_share_of_the_row() {
+    if !graphics() {
+        return;
+    }
+    probe(
+        "deform",
+        r#"const mesh = surfaceOf("Sphere", [100, 100, 100], 24);
+        const image = fromRecord(types.texture(), { width: 8, height: 2, data: Float32Array.from({ length: 16 }, (_, i) => +(i % 8 === 4)) });
+        const node = new deform();
+        node.source = "input image: map;\nfn place(v: Vertex) -> vec3f { return v.position + v.out * 50 * look(image, v.uv).r; }";
+        const { result } = node.execute({ mesh, parameters: [image] });
+        const position = columnOf(result, "position").read();
+        const ends = new Set();
+        for (let i = 0; i < mesh.uv.length / 2; i++) {
+            const v = mesh.uv[2 * i + 1];
+            if (min(v, 1 - v) > 1 / 48) continue;
+            const radius = hypot(...row(position, i));
+            expect(abs(radius - 56.25) < 0.001, v, radius);
+            ends.add(v > 0.5);
+        }
+        expect(ends.size === 2);"#,
+    ).await;
+}
+
+#[tokio::test]
 async fn every_layout_is_exact_and_centered_on_its_position() {
     let mut engine = library("distribute").await;
     let mut make = |config: Value| distribute(&mut engine, config, json!({}));

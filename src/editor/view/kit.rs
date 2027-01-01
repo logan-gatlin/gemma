@@ -540,6 +540,10 @@ impl Render for Tip {
     }
 }
 
+pub(super) fn tip_of(text: String, cx: &mut gpui::App) -> gpui::AnyView {
+    cx.new(|_| Tip(text.into())).into()
+}
+
 pub(super) fn tipped(area: Div, id: String, text: &str) -> impl IntoElement + use<> {
     tipped_after(SOON, area, id, text)
 }

@@ -199,7 +199,7 @@
     },
     "limit": { "kind": "@gemma/basics#number", "values": { "value": 20 } },
     "number-3": {
-      "kind": "@gemma/graphics#cel",
+      "kind": "@gemma/graphics#rasterize",
       "inputs": { "drawing0": "text-layout.drawing" },
       "values": { "size": [1020, 680] }
     },

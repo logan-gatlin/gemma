@@ -375,7 +375,7 @@
     },
     "sphere": {
       "inputs": { "mesh": "mesh.mesh" },
-      "values": { "across": 0.95, "up": 0.7 },
+      "values": { "across": 0.95, "up": 0.7, "view": [-144, 2] },
       "nodes": { "mesh": { "kind": "mesh", "values": { "shape": "Sphere" } } }
     },
     "deformed": {
@@ -534,7 +534,7 @@
     "bare": { "inputs": { "mesh": "mesh.mesh" }, "nodes": { "mesh": { "kind": "mesh" } } },
     "sphere": {
       "inputs": { "mesh": "mesh.mesh", "drawing0": "paint.drawing", "drawing1": "triangle.drawing" },
-      "values": { "across": 0.95, "up": 0.7 },
+      "values": { "across": 0.95, "up": 0.7, "view": [-144, 2] },
       "nodes": {
         "mesh": { "kind": "mesh", "values": { "shape": "Sphere" } },
         "paint": {

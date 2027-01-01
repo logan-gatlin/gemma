@@ -213,7 +213,7 @@ export default class Distribute {
   static meta = {
     name: "Distribute",
     description: "Places on a line, a ring, a grid or a path, or all over a shape, as many as you say or one for each item of a list",
-    tags: ["ring", "grid", "cloner", "copies", "clone", "array", "scatter", "repeat", "layout", "line", "seed", "circle", "radial", "path", "random",
+    tags: ["stars", "starfield", "ring", "grid", "cloner", "copies", "clone", "array", "scatter", "repeat", "layout", "line", "seed", "circle", "radial", "path", "random",
       "sprinkle", "surface", "area", "fill", "mesh", "position", "order", "index", "elements", "items", "list", "wall", "gallery", "2d", "3d",
       "distribute points on faces"],
     accent,

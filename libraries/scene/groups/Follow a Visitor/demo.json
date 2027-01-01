@@ -133,7 +133,7 @@
       }
     },
     "ceiling": {
-      "kind": "@gemma/graphics#cel",
+      "kind": "@gemma/graphics#rasterize",
       "inputs": {
         "drawing0": "white.drawing"
       },

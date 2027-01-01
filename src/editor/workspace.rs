@@ -406,14 +406,23 @@ impl Workspace {
         }
         let mut brought = self.brought.clone();
         brought.retain(|id, main| there(id) && there(main));
+        let bounded = |spot: Spot| spot.map(|v| v.clamp(-Sheet::REACH, Sheet::REACH));
+        let mut view = layout.camera.clone();
+        if let Some(view) = &mut view {
+            view.center = bounded(view.center);
+        }
         Sheet {
             project: self.project.clone(),
-            view: layout.camera.clone(),
+            view,
             fps: (layout.exposure.fps != gemma::FrameRate::default())
                 .then_some(layout.exposure.fps),
             shutter: (layout.exposure.shutter != 0).then_some(layout.exposure.shutter),
             graph: self.graph.clone(),
-            places: layout.positions.clone(),
+            places: layout
+                .positions
+                .iter()
+                .map(|(id, at)| (id.clone(), bounded(*at)))
+                .collect(),
             order: layout.order.clone(),
             closed,
             brought,
@@ -1507,6 +1516,27 @@ mod tests {
     use crate::patience::{arrives, until};
     use serde_json::json;
     use std::sync::Barrier;
+
+    #[test]
+    fn the_edge_of_the_canvas_keeps_a_block_together_and_the_project_writable() {
+        let edge = Sheet::REACH as f32;
+        let a = pos(edge - 100., -edge + 20.);
+        let b = a + pos(540., 300.);
+        let by = crate::editor::placement::within([a, b].into_iter(), pos(0., -80.));
+        assert_eq!(b + by, pos(edge, -edge + 300.));
+        assert_eq!(a + by, pos(edge - 540., -edge));
+        let mut workspace = Workspace::bare();
+        let id = workspace.graph.nodes[0].id.clone();
+        workspace.layout.positions.insert(id.clone(), xy(b));
+        workspace.layout.camera = Some(View {
+            center: xy(-b),
+            zoom: 1.,
+        });
+        let text = workspace.checked().unwrap();
+        let saved = Workspace::parse(text.as_bytes()).unwrap();
+        assert_eq!(saved.layout.positions[&id][0], Sheet::REACH);
+        assert_eq!(saved.layout.camera.unwrap().center[0], -Sheet::REACH);
+    }
 
     #[test]
     fn opening_shows_what_one_saw_last() {

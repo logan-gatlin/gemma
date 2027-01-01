@@ -1,5 +1,5 @@
 import { gp, type Pull, type Handler, type Vector2, type Vector3, type Picture, type Range, type Step } from "@gemma/core";
-import { choice, clamp, grid, loose, plugged, plural } from "@gemma/core/internal.ts";
+import { choice, clamp, controlling, grid, loose, plugged, plural } from "@gemma/core/internal.ts";
 import { canvas, moved, plate, row, screen } from "@gemma/ui";
 import { handle } from "./board.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
@@ -84,13 +84,13 @@ function shifted(points: Line, i: number, { dx, dy }: Pull) {
 }
 
 function added(key: Key, points: Line, select: (i: number) => void): Handler {
-  return pull => {
+  return controlling(key, pull => {
     const x = Math.round(1000 * clamp((pull.from.x - room.x) / room.w)) / 1000;
     if (points.some(([other]) => abs(other - x) < gap)) return;
     const i = points.filter(([other]) => other < x).length;
     select(i);
     return { [key]: shifted(points.toSpliced(i, 0, [x, clamp(sample(points, x))]), i, pull) };
-  };
+  });
 }
 
 type Row = {
@@ -164,16 +164,16 @@ export default class Curves {
       p.path(line, { stroke: inks[key], width: 2, ...!locked && { cursor: "DragCopy", onDrag: added(key, points, i => { this.selected = i; }) } });
       points.forEach((point, i) => {
         const [x, y] = held(point);
-        const onDrag: Handler = pull => {
+        const onDrag = controlling(key, pull => {
           if (locked) return;
           this.selected = i;
           if (pull.dx || pull.dy) return { [key]: shifted(points, i, pull) };
-        };
-        const remove = () => {
+        });
+        const remove = controlling(key, () => {
           if (points.length <= 2) return;
           this.selected = i > chosen ? chosen : max(0, chosen - 1);
           return { [key]: points.toSpliced(i, 1) };
-        };
+        });
         if (i === chosen) p.circle(x, y, 11, { stroke: "hand", width: 2, opacity: free });
         handle(p, [x, y], { r: 8, hitRadius: 12, onDrag, onRightPress: !locked && remove, opacity: free, dot: i === chosen ? "hand" : "bright" });
       });

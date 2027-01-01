@@ -1,5 +1,5 @@
 import type { Address, Percent, Range, Step } from "@gemma/core";
-import { clamp, controlDrag } from "@gemma/core/internal.ts";
+import { clamp, controlling } from "@gemma/core/internal.ts";
 import { canvas, field, knob, moved, plate, row } from "@gemma/ui";
 import { send, small } from "./midi.ts";
 import { destination, onChannel } from "./learn.ts";
@@ -50,7 +50,7 @@ export default class ControlOut {
     const bend = kind === "Pitch bend", min = bend ? -1 : 0;
     const dial = bend ? knob("value") : canvas(82, 82, p => p.show(value === undefined ? null : clamp(value), 0, 0, 82, 82, {
       fill: "knob", min, max: 1, cursor: "ns-resize",
-      onDrag: controlDrag("value", ({ dy }) => ({ value: moved(value ?? 0, -dy, 0.01, { min, max: 1 }) })),
+      onDrag: controlling("value", ({ dy }) => ({ value: moved(value ?? 0, -dy, 0.01, { min, max: 1 }) })),
     }));
     const face = plate(
       row(dial, field("value", { min }).width(123).height(43).fontSize(22)),

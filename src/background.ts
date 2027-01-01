@@ -168,13 +168,14 @@ export default (api: Surroundings) => {
       if (run.cancelled) return;
       suspended.delete(key);
       controller.signal.addEventListener("abort", cancelled, { once: true });
-      api.enter(step, Object.values(inputs), { clock, draft });
+      const frame = api.enter(step, Object.values(inputs), { clock, draft });
       if (!draft.child) media.reads.begin();
       try {
         result = await step.run(inputs, previous, draft);
       } catch (error) {
         fault = { error };
       } finally {
+        if (!run.cancelled) media.elapsed = clocks.wall() - frame.start;
         if (controller.signal.aborted) await api.endTurn(draft);
         if (draft.turn?.iterator && !run.cancelled) suspended.set(key, { step, run });
         if (!draft.child) run.read!.take(media.reads.read);

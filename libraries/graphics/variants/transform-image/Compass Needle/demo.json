@@ -11,7 +11,7 @@
       }
     },
     "top": {
-      "kind": "cel",
+      "kind": "rasterize",
       "inputs": { "drawing0": "pin.drawing" },
       "values": { "size": [1020, 680] }
     },
@@ -37,7 +37,7 @@
       "values": { "hue": 213.77, "saturation": 0.76, "brightness": 0.2 }
     },
     "back": {
-      "kind": "cel",
+      "kind": "rasterize",
       "inputs": {
         "drawing0": "dial.drawing",
         "drawing1": "ticks.copies",
@@ -45,9 +45,9 @@
       },
       "values": { "size": [1020, 680] }
     },
-    "transform-image": { "kind": "transform-image", "inputs": {"image": "cel.image", "transform": "look-at.transform"} },
-    "cel": {
-      "kind": "cel",
+    "transform-image": { "kind": "transform-image", "inputs": {"image": "rasterize.image", "transform": "look-at.transform"} },
+    "rasterize": {
+      "kind": "rasterize",
       "inputs": { "drawing0": "paint.drawing" },
       "values": { "size": [1020, 680] }
     },

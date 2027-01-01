@@ -464,7 +464,7 @@ class Sheet {
     const { width = 0, height = 0 } = this.shape;
     return Math.min(width, height) > 1 && 1.5 * height <= widest();
   }
-  ask(work: Work, view: Shape & { readonly onto?: Canvas; readonly once?: boolean }, bytes: number, to?: Target) {
+  ask(work: Work, view: Shape & { readonly onto?: Canvas; readonly once?: boolean; readonly purpose?: Ask["purpose"] }, bytes: number, to?: Target) {
     if (Atomics.load(signals, KIND) < 0) throw card.words(note);
     const slot: Slot = to ? { ...slotOf(0), place: to.place(bytes) } : slotOf(bytes);
     batch.reads.push({ id: work.id, slot, ...view });
@@ -530,12 +530,21 @@ class Sheet {
     if (!this.recipe.retain) this.recipe = undefined;
     restless = true;
   }
-  glance(width: number, height: number, wait: boolean, to?: Target) {
+  peek(width: number, height: number, format: Format, draw = false) {
+    if (!held.has(this.id) || Atomics.load(signals, LOST) !== losses) return null;
+    if (!desk.free) return;
+    const shape = { width, height, format }, slot = slotOf(weigh(shape));
+    batch.reads.push({ id: this.id, slot, ...shape, purpose: draw ? "draw" : undefined });
+    flush(undefined, false);
+    return () => !isDone(slot) ? undefined : card.answer(slot) ? slot.data : null;
+  }
+  glance(width: number, height: number, wait: boolean, to?: Target, purpose?: Ask["purpose"]) {
     if (!desk.free && !wait) return;
-    const work = plan(this), { format: own = "rgba8" } = this.shape, format = to?.format ?? (holdsNumbers(own) ? own : "rgba8");
+    const work = plan(this), { format: own = "rgba8" } = this.shape;
+    const format = to?.format ?? (purpose === "draw" ? "bgra8" : holdsNumbers(own) || own === "r8" ? own : "rgba8");
     commit(work);
-    const view = { width, height, format }, slot = this.ask(work, { ...view, once: true }, weigh(view), to);
-    return { place: slot.place, done: () => isDone(slot), take: (wait: boolean) => this.take(work, view, slot, wait) };
+    const view = { width, height, format }, slot = this.ask(work, { ...view, once: true, purpose }, weigh(view), to);
+    return { place: slot.place, cells: slot.cells, done: () => isDone(slot), take: (wait: boolean) => this.take(work, view, slot, wait) };
   }
   take(work: Work, view: View, slot: Slot, wait: boolean) {
     if (wait) flush();
@@ -740,7 +749,7 @@ function outputs<T extends Table<Stored>>(width: number, height: number, job: (P
 }
 
 interface Columns<C extends string, B extends string> {
-  readonly code: string; readonly entry?: string; readonly groups: number; readonly numbers?: Float32Array; readonly tables?: readonly Data[]; readonly images?: readonly (Picture | null)[]; readonly smooth?: boolean;
+  readonly code: string; readonly entry?: string; readonly groups: number; readonly numbers?: Float32Array; readonly tables?: readonly Data[]; readonly images?: readonly (Picture | null)[]; readonly smooth?: boolean | "across";
   readonly columns?: Readonly<Record<C, number>>; readonly brief?: Readonly<Record<B, number>>; readonly split?: { readonly loads: Column; readonly most: number };
 }
 const none = new Float32Array(4);

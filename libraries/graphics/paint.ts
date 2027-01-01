@@ -1,5 +1,5 @@
 import { gp, rgba, type Color, type Handler, type Percent, type Pull, type Range, type Several, type Step, type Table, type Vector2, type Vector4, type View } from "@gemma/core";
-import { controlDrag, internal, plugged, rowKeys, vectors } from "@gemma/core/internal.ts";
+import { controlling, internal, plugged, rowKeys, vectors } from "@gemma/core/internal.ts";
 import { column, canvas, field, moved, plate, row, type Pen } from "@gemma/ui";
 import { around, clip, fitBoard, glass, gripLook, hairline, picture, plot, view } from "./board.ts";
 import { boxOf, caps, drawings, joins, recall, type Drawing, type Sketch } from "./drawing.ts";
@@ -79,7 +79,7 @@ function gradient(p: Pen, brush: Brush, path: Path, view: View, { used, colors, 
         ...handles && (inner || met) && !brush.stops && { handles },
       };
     };
-    p.circle(...place, inner ? 6.5 : 8, gripLook(11, { color: brush.stops ? undefined : colors[i], id: used[i], onDrag: inner || met ? onDrag : controlDrag(line, onDrag) }));
+    p.circle(...place, inner ? 6.5 : 8, gripLook(11, { color: brush.stops ? undefined : colors[i], id: used[i], onDrag: inner || met ? onDrag : controlling(line, onDrag) }));
   });
   if (brush.stops) found.forEach((t, i) => p.circle(...spotAt(t), 5, { fill: opaque(colors[i]), stroke: "cable", width: 2 }));
 }

@@ -74,14 +74,18 @@ impl Editor {
                 this.shipped(made, cx);
             });
         });
-        self.exports.push(super::shoot::Job::new(file, task));
+        self.begin_export(super::shoot::Job::new(file, task), cx);
         self.answer_put(Ok(()), window, cx);
     }
 
     fn shipped(&mut self, made: Result<(u64, Option<String>), String>, cx: &mut Context<Self>) {
         let Some(ship) = self.shipping() else { return };
         let name = name(&ship.file);
-        self.stop_export(false, cx);
+        let result = made
+            .as_ref()
+            .map(|_| ship.file.as_ref().clone())
+            .map_err(|error| format!("Could not export {name}. {error}"));
+        self.end_export(false, result, cx);
         match made {
             Ok((_, Some(said))) => self.warn(said.into()),
             Ok((size, None)) => self.say(None, format!("Exported {name}. {}", amount(size)), cx),

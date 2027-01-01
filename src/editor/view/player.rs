@@ -157,7 +157,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn player_room(&self, view: gpui::Size<Pixels>, cx: &gpui::App) -> f32 {
+    pub(in crate::editor) fn player_room(&self, view: gpui::Size<Pixels>, cx: &gpui::App) -> f32 {
         match self.player_here(cx) {
             true => BELOW + self.player_size(view).height.as_f32() - 8.,
             false => 0.,

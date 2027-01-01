@@ -5,6 +5,8 @@ rust-version = "1.100"
 license = "MIT"
 
 [dependencies]
+arrayvec = "0.7"
+concurrent-queue = "2.5"
 dunce = "1"
 half = "2"
 serde = { version = "1", features = ["derive"] }

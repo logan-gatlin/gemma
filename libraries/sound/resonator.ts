@@ -1,6 +1,6 @@
 import type { Pull, Sound, Range, Step, Unit, Hertz, Seconds } from "@gemma/core";
 import { standard, stereo } from "@gemma/core/blocks.ts";
-import { clamp, loose, number, plugged } from "@gemma/core/internal.ts";
+import { clamp, controlling, loose, number, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, steady } from "@gemma/ui";
 import { axis, pitch, place } from "./analysis.ts";
 import { incoming, settle, type Source } from "./samples.ts";
@@ -111,10 +111,10 @@ function bars(modes: Modes, selected: number, scale: number, ring: number, selec
   });
   const driven = plugged("modes"), free = loose("modes");
   const graph = canvas(width, height, p => {
-    p.rect(0, 0, width, height, driven ? "glass" : { fill: "glass", cursor: "DragCopy", onDrag: ({ from, dx, dy }) => {
+    p.rect(0, 0, width, height, driven ? "glass" : { fill: "glass", cursor: "DragCopy", onDrag: controlling("modes", ({ from, dx, dy }) => {
       select(modes.length);
       return { modes: [...modes, { ...at(from.x + dx, from.y + dy), gain: 0.005 }] };
-    } });
+    }) });
     axis(p, rim, foot, span);
     for (const fraction of [0.5, 1]) {
       const y = foot - 9 - reach * fraction;
@@ -137,8 +137,8 @@ function bars(modes: Modes, selected: number, scale: number, ring: number, selec
         const point = at(moved(x, dx, 1), moved(y, dy, 1));
         return modes.with(i, { frequency: dx ? point.frequency : mode.frequency, decay: dy ? point.decay : mode.decay, gain: mode.gain });
       }
-      p.rect(x - 9, y - 10, 18, foot - y + 12, { cursor: "grab", onDrag: by => { select(i); return { modes: shift(by) }; },
-        onRightPress: () => { select(max(0, i - 1)); return { modes: modes.toSpliced(i, 1) }; } });
+      p.rect(x - 9, y - 10, 18, foot - y + 12, { cursor: "grab", onDrag: controlling("modes", by => { select(i); return { modes: shift(by) }; }),
+        onRightPress: controlling("modes", () => { select(max(0, i - 1)); return { modes: modes.toSpliced(i, 1) }; }) });
     });
   });
   return graph.ports({ input: "strike", output: "sound" });

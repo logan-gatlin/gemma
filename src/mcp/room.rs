@@ -24,8 +24,7 @@ use std::{
 
 const WAKES: Duration = Duration::from_secs(15);
 const GLANCE: Duration = Duration::from_millis(100);
-const SAYS: Duration = Duration::from_secs(5);
-const RECEIPT: Duration = Duration::from_secs(2);
+const SAYS: Duration = Duration::from_secs(30);
 const ROUND: Duration = Duration::from_secs(60);
 const SILENT: Duration = Duration::from_secs(1800);
 const LIMIT: u64 = 50;
@@ -39,6 +38,7 @@ struct Request {
 struct Member {
     guest: Guest,
     mark: String,
+    wanted: String,
     door: Option<usize>,
     waits: usize,
     heard: Instant,
@@ -61,14 +61,55 @@ struct Work {
 
 type Works = Rc<RefCell<HashMap<u64, Work>>>;
 
+enum Said {
+    Line(Value),
+    Answer {
+        call: u64,
+        receipt: bool,
+        parts: Vec<Content>,
+        failed: Option<String>,
+    },
+}
+
+impl Said {
+    fn line(self) -> Value {
+        match self {
+            Self::Line(line) => line,
+            Self::Answer {
+                call,
+                receipt,
+                parts,
+                failed,
+            } => {
+                let said: Vec<_> = parts.into_iter().map(written).collect();
+                json!({ "call": call, "said": said, "failed": failed, "receipt": receipt })
+            }
+        }
+    }
+}
+
+fn written(content: Content) -> Value {
+    let drawn = |bytes: &[u8]| json!({ "picture": BASE64_STANDARD.encode(bytes) });
+    match content {
+        Content::Text(text) => json!({ "text": text }),
+        Content::Picture(bytes) => drawn(&bytes),
+        Content::Image(image) => drawn(&image.bytes),
+        Content::File(path) => match crate::editor::chat_picture(&path) {
+            Some(bytes) => drawn(&bytes),
+            None => json!({ "text": "A picture of this message is gone." }),
+        },
+    }
+}
+
 #[derive(Clone)]
-struct Voice(mpsc::Sender<Value>);
+struct Voice(mpsc::Sender<Said>);
 
 impl Voice {
     fn new(socket: Arc<Socket>) -> Self {
-        let (say, said) = mpsc::channel();
+        let (say, said) = mpsc::channel::<Said>();
         thread::spawn(move || {
             said.iter()
+                .map(Said::line)
                 .take_while(|line| wire::say(&socket, line).is_ok())
                 .for_each(drop);
         });
@@ -76,20 +117,24 @@ impl Voice {
     }
 
     fn say(&self, said: Value) {
-        let _ = self.0.send(said);
+        let _ = self.0.send(Said::Line(said));
     }
 
-    fn answer(&self, call: u64, answer: Answer) {
-        let content = |content| match content {
-            Content::Text(text) => json!({ "text": text }),
-            Content::Picture(bytes) => json!({ "picture": BASE64_STANDARD.encode(bytes) }),
-        };
-        self.say(match answer {
-            Ok(said) => {
-                let said: Vec<_> = said.into_iter().map(content).collect();
-                json!({ "call": call, "said": said })
+    fn answer(&self, call: u64, messages: Vec<Content>, answer: Answer) {
+        let receipt = !messages.is_empty();
+        let mut parts = messages;
+        let failed = match answer {
+            Ok(more) => {
+                parts.extend(more);
+                None
             }
-            Err(why) => json!({ "call": call, "failed": why }),
+            Err(why) => Some(why),
+        };
+        let _ = self.0.send(Said::Answer {
+            call,
+            receipt,
+            parts,
+            failed,
         });
     }
 }
@@ -185,6 +230,13 @@ impl Book {
         free.unwrap_or_else(|| wanted.to_owned())
     }
 
+    fn again(&self, door: usize, wanted: &str, busy: bool) -> Option<usize> {
+        let mut here = self.members.iter().filter(|own| own.door == Some(door));
+        let same = here.clone().find(|own| own.wanted == wanted);
+        let only = here.next().filter(|_| !busy && here.next().is_none());
+        Some(same.or(only)?.guest.id)
+    }
+
     fn member(&mut self, guest: usize) -> Option<&mut Member> {
         self.members
             .iter_mut()
@@ -255,13 +307,19 @@ impl Door {
             cx.background_executor().timer(GLANCE).await;
         }
         while let Some(said) = said.next().await {
+            if let Some(call) = said["read"].as_u64() {
+                let _ = self
+                    .tabs
+                    .update(cx, |tabs, cx| tabs.received(self.at, Some(call), true, cx));
+            }
             if let Some(call) = said["back"].as_u64() {
                 self.back(call, cx);
             }
             if let (Some(call), Some(tool)) = (said["call"].as_u64(), said["tool"].as_str())
                 && let Err(why) = self.begin(call, tool, &said, cx)
             {
-                self.voice.answer(call, Err(why));
+                let guest = self.known(&said);
+                self.answer(call, guest, Err(why), cx);
             }
         }
         self.works.take();
@@ -273,6 +331,7 @@ impl Door {
             }
         }
         let _ = self.tabs.update_in(cx, |tabs, window, cx| {
+            tabs.received(self.at, None, false, cx);
             for guest in gone {
                 tabs.part(guest, window, cx);
             }
@@ -280,22 +339,56 @@ impl Door {
     }
 
     fn back(&self, call: u64, cx: &mut AsyncWindowContext) {
+        let _ = self
+            .tabs
+            .update(cx, |tabs, cx| tabs.received(self.at, Some(call), false, cx));
         let work = self.works.borrow_mut().remove(&call);
         if let Some(batch) = work.and_then(|work| work.batch) {
-            let _ = self.tabs.update(cx, |tabs, cx| tabs.recall(&batch, cx));
+            let _ = self
+                .tabs
+                .update_in(cx, |tabs, window, cx| tabs.recall(&batch, window, cx));
         }
+    }
+
+    fn known(&self, said: &Value) -> Option<usize> {
+        let book = self.book.borrow();
+        let mut members = book.members.iter().filter(|m| m.door == Some(self.at));
+        match said["as"].as_str() {
+            Some(mark) => members.find(|m| m.mark == mark).map(|m| m.guest.id),
+            None => {
+                let id = members.next()?.guest.id;
+                members.next().is_none().then_some(id)
+            }
+        }
+    }
+
+    fn answer(&self, call: u64, guest: Option<usize>, answer: Answer, cx: &mut AsyncWindowContext) {
+        let messages = guest.and_then(|id| {
+            self.tabs
+                .update(cx, |tabs, cx| tabs.messages(id, (self.at, call), cx))
+                .ok()
+        });
+        self.voice
+            .answer(call, messages.unwrap_or_default(), answer);
     }
 
     fn work(
         &self,
         call: u64,
+        guest: Option<usize>,
         batch: Option<String>,
         does: impl AsyncFnOnce(&mut AsyncWindowContext) -> Answer + 'static,
         cx: &mut AsyncWindowContext,
     ) {
         let (voice, works) = (self.voice.clone(), self.works.clone());
+        let (door, tabs) = (self.at, self.tabs.clone());
         let task = cx.spawn(async move |cx| {
-            voice.answer(call, does(cx).await);
+            let answer = does(cx).await;
+            let messages = guest.and_then(|id| {
+                tabs.update(cx, |tabs, cx| tabs.messages(id, (door, call), cx))
+                    .ok()
+            });
+            voice.answer(call, messages.unwrap_or_default(), answer);
             works.borrow_mut().remove(&call);
         });
         let work = Work { batch, _task: task };
@@ -311,24 +404,32 @@ impl Door {
     ) -> Result<(), String> {
         let with = said["with"].clone();
         let tabs = self.tabs.clone();
+        let guest = self.known(said);
         match tool {
+            "docs" => {
+                let result = super::docs::answer(&with).map(|text| vec![Content::Text(text)]);
+                self.answer(call, guest, result, cx);
+                return Ok(());
+            }
             "picture" => {
                 let does = async move |cx: &mut _| picture::picture(&tabs, &with, cx).await;
-                self.work(call, None, does, cx);
+                self.work(call, guest, None, does, cx);
                 return Ok(());
             }
             "film" => {
                 let does = async move |cx: &mut _| picture::film(&tabs, &with, cx).await;
-                self.work(call, None, does, cx);
+                self.work(call, guest, None, does, cx);
                 return Ok(());
             }
             "call_me" => {
-                self.voice.answer(call, self.call_me(said, cx));
+                let (guest, answer) = self.call_me(said, cx)?;
+                self.answer(call, Some(guest), Ok(answer), cx);
                 return Ok(());
             }
             _ => {}
         }
         let guest = self.guest(said["as"].as_str().unwrap_or_default(), cx)?;
+        let patience = Duration::from_secs(said["patience"].as_u64().unwrap_or(LIMIT));
         let queues = |own: &super::Tool| own.does == Does::Queues && own.name == tool;
         if tool == "wait" {
             let batch = with["batch"].as_str().map(str::to_owned);
@@ -341,31 +442,44 @@ impl Door {
                 call,
                 guest,
                 batch,
-                patience: Duration::from_secs(said["patience"].as_u64().unwrap_or(LIMIT)),
+                patience,
                 voice: self.voice.clone(),
                 listening: Listening::new(guest, self, cx),
             };
-            self.work(call, None, async move |cx| waiting.ends(cx).await, cx);
+            self.work(
+                call,
+                Some(guest),
+                None,
+                async move |cx| waiting.ends(cx).await,
+                cx,
+            );
         } else if Tabs::tools().iter().any(queues) {
             let (batch, new) = self.propose(guest, with, cx)?;
             let recalled = new.then(|| batch.clone());
-            let receipt = async move |cx: &mut _| receipt(&tabs, &batch, cx).await;
-            self.work(call, recalled, receipt, cx);
+            let receipt = async move |cx: &mut _| receipt(&tabs, guest, &batch, patience, cx).await;
+            self.work(call, Some(guest), recalled, receipt, cx);
         } else {
             let task = self.tabs.update_in(cx, |tabs, window, cx| {
                 tabs.call(guest, tool, with, window, cx)
             });
             let task = task.map_err(|_| CLOSING)?;
-            self.work(call, None, async move |_| task.await, cx);
+            self.work(call, Some(guest), None, async move |_| task.await, cx);
         }
         Ok(())
     }
 
-    fn call_me(&self, said: &Value, cx: &mut AsyncWindowContext) -> Answer {
+    fn call_me(
+        &self,
+        said: &Value,
+        cx: &mut AsyncWindowContext,
+    ) -> Result<(usize, Vec<Content>), String> {
         let wanted = said["with"]["name"].as_str().unwrap_or("AI");
-        let id = match said["as"].as_str() {
-            Some(mark) => self.guest(mark, cx)?,
-            None => {
+        let busy = !self.works.borrow().is_empty();
+        let again = self.book.borrow().again(self.at, wanted, busy);
+        let id = match (said["as"].as_str(), again) {
+            (Some(mark), _) => self.guest(mark, cx)?,
+            (None, Some(id)) => id,
+            (None, None) => {
                 let mut book = self.book.borrow_mut();
                 let id = book.members.len() + 1;
                 let mut marks = std::iter::repeat_with(|| fresh(wanted));
@@ -377,6 +491,7 @@ impl Door {
                         name: String::new(),
                     },
                     mark,
+                    wanted: String::new(),
                     door: None,
                     waits: 0,
                     heard: Instant::now(),
@@ -387,10 +502,14 @@ impl Door {
         self.seat(id, Some(wanted), cx)?;
         let mut book = self.book.borrow_mut();
         let member = book.member(id).ok_or(CLOSING)?;
+        member.wanted = wanted.to_owned();
         let (name, mark) = (&member.guest.name, &member.mark);
-        Ok(vec![Content::Text(format!(
-            "Your pointer is called {name}. Your mark is {mark}: give it as `as` in every call. It holds your queue and your control, so keep it for this conversation alone."
-        ))])
+        Ok((
+            id,
+            vec![Content::Text(format!(
+                "Your pointer is called {name}. Your mark is {mark}: give it as `as` in every call. Keep it for this conversation alone."
+            ))],
+        ))
     }
 
     fn guest(&self, mark: &str, cx: &mut AsyncWindowContext) -> Result<usize, String> {
@@ -487,14 +606,37 @@ fn stage(
     })
 }
 
-async fn receipt(tabs: &WeakEntity<Tabs>, batch: &str, cx: &mut AsyncWindowContext) -> Answer {
+async fn sleep(
+    tabs: &WeakEntity<Tabs>,
+    duration: Duration,
+    cx: &mut AsyncWindowContext,
+) -> Result<(), String> {
+    let news = tabs
+        .read_with(cx, |tabs, _| tabs.listen())
+        .map_err(|_| CLOSING)?;
+    let timer = cx.background_executor().timer(duration);
+    futures::future::select(news, timer).await;
+    Ok(())
+}
+
+async fn receipt(
+    tabs: &WeakEntity<Tabs>,
+    guest: usize,
+    batch: &str,
+    patience: Duration,
+    cx: &mut AsyncWindowContext,
+) -> Answer {
     let start = Instant::now();
     loop {
         let stage = stage(tabs, batch, cx)?;
-        if matches!(stage, Stage::Ended(_)) || start.elapsed() > RECEIPT {
+        let left = patience.saturating_sub(start.elapsed());
+        let message = tabs
+            .read_with(cx, |tabs, _| tabs.messages_ready(guest))
+            .map_err(|_| CLOSING)?;
+        if matches!(stage, Stage::Ended(_)) || left.is_zero() || message {
             return told(batch, stage);
         }
-        cx.background_executor().timer(GLANCE).await;
+        sleep(tabs, left, cx).await?;
     }
 }
 
@@ -511,8 +653,14 @@ impl Waiting {
     async fn ends(self, cx: &mut AsyncWindowContext) -> Answer {
         let (guest, tabs) = (self.guest, &self.listening.tabs);
         let start = Instant::now();
-        let (mut before, mut spoke) = (String::new(), start);
+
         loop {
+            if tabs
+                .read_with(cx, |tabs, _| tabs.messages_ready(guest))
+                .map_err(|_| CLOSING)?
+            {
+                return Ok(vec![]);
+            }
             let heard = tabs.update(cx, |tabs, cx| {
                 (tabs.news(guest, cx), tabs.stands(guest, cx))
             });
@@ -528,12 +676,14 @@ impl Waiting {
             if start.elapsed() > self.patience {
                 return Ok(vec![Content::Text(format!("Nothing new. {stands}"))]);
             }
-            if stands != before || spoke.elapsed() > SAYS {
-                self.voice
-                    .say(json!({ "call": self.call, "waits": stands }));
-                (before, spoke) = (stands, Instant::now());
-            }
-            cx.background_executor().timer(GLANCE).await;
+            self.voice
+                .say(json!({ "call": self.call, "waits": stands }));
+            sleep(
+                tabs,
+                SAYS.min(self.patience.saturating_sub(start.elapsed())),
+                cx,
+            )
+            .await?;
         }
     }
 }

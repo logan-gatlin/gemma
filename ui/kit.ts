@@ -386,12 +386,15 @@ function printed(port: string, value: unknown): Surface & { readonly plain: true
   return { width, height, plain: true, root, ...trace && { trace: trace.map(({ x, y }): Vector2 => [x, y]) } };
 }
 function showing(port: string, value: unknown): Surface & { readonly plain?: boolean } | null {
-  const sort = screenOf(value), sheet = { width: 270, height: 180 }, fault = sort === "texture" && media().mediaError(value as Picture);
+  const sort = screenOf(value), sheet = { width: 270, height: 180 };
   if (!sort || sort === "sound") return printed(port, value);
-  if (fault) return null;
   const drawing = sort === "drawing" ? media().sketch(value) : null, picture = sort === "mesh" ? media().model(value as Mesh) : value as Picture;
   if (drawing && !(drawing.width > 0 || drawing.height > 0)) return null;
   const [width, height] = gp.fit(drawing ?? picture ?? sheet, sheet).box.slice(2).map(n => Math.max(1, Math.ceil(n)));
+  if (sort === "texture" && picture) {
+    const [x, y, w, h] = gp.fit(picture, { width, height }).box;
+    if (media().mediaError(picture, pictureRoom(w, h, x, y))) return null;
+  }
   const face = painted(width, height, p => {
     p.show(value, 0, 0, width, height);
   });

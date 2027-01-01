@@ -943,6 +943,7 @@ mod tests {
                         key_char: Some("ą".into()),
                         ..Keystroke::parse("ctrl-alt-a").expect("valid keystroke")
                     },
+                    code: None,
                     is_held: false,
                     prefer_character_input,
                 }),

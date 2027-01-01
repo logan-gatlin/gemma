@@ -1,35 +1,42 @@
+pub(super) mod chat;
 mod grasp;
+mod inspect;
 mod meant;
 mod names;
 mod play;
+mod project;
 mod proof;
 mod queue;
 mod scene;
+mod slots;
 mod step;
 mod wrist;
 
 pub(super) use grasp::{Grasp, Handle, same};
 pub(super) use names::{Side, alike, shown};
-pub(super) use queue::Batch;
+pub(super) use play::MenuOf;
+use queue::Batch;
 pub(super) use step::{Beside, Of, Spot};
 
-use super::{Editor, Pos, motion::Glide, projects, tabs::Tabs, view};
+use super::{Editor, Pos, projects, tabs::Tabs, view};
 use crate::mcp::{Answer, Content, Does, Guest, Stage, Table, Tool};
 use gpui::{
-    App, Bounds, Context, Entity, EntityId, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels,
-    PlatformInput, Task, TouchPhase, Window,
+    App, Bounds, Context, Entity, EntityId, MouseButton, MouseUpEvent, Pixels, PlatformInput, Task,
+    TouchPhase, Window,
 };
 use names::Names;
 use play::{Player, Stop, Term, reading};
+use proof::{Proof, Sign};
 use queue::{Owner, Queue, Step};
 use scene::{Facts, changes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use step::{Coming, Deed, Removed, Sight, coming, menu, moves};
+use step::{Deed, Removed, Sight, coming, menu, moves};
 use wrist::Wrist;
 pub(super) use wrist::drift;
 
@@ -37,13 +44,11 @@ const COLORS: [u32; 6] = [0xff932e, 0x8a5ff2, 0x12a06b, 0xffb0c6, 0x8bd7f3, 0xff
 const LONGEST: usize = 60;
 const STEPS: usize = 40;
 const WATCHING: &str = "This tab is only for watching a show.";
-const NO_PROJECT: &str = "No project is open. The start page is shown.";
-const USER_HAS: &str = "The user has control.";
+const NO_PROJECT: &str = "On the start page, use a project step to open or start a project.";
+const REST: Duration = Duration::from_secs(3);
 const GLANCE: Duration = Duration::from_millis(30);
+const OPEN: Duration = Duration::from_millis(500);
 const LANDS: Duration = Duration::from_millis(1500);
-const ANSWERS: Duration = Duration::from_secs(8);
-const THINKS: Duration = Duration::from_secs(60);
-
 pub(super) struct Pointer {
     pub at: Pos,
     pub on: Option<Spot>,
@@ -60,14 +65,17 @@ pub(super) struct Seat {
     pub pointer: Pointer,
     pub glove: super::glove::GuestGlove,
     pub listens: bool,
-    pub held: bool,
-    silent: bool,
-    heard: Instant,
+    pub away: bool,
+    quiet: Option<Task<()>>,
+    pub state: String,
+    pub room: Option<usize>,
+    left: Option<PathBuf>,
+    request: Option<chat::Id>,
+    pub halt: Option<chat::Halt>,
     round: usize,
-    clipboard: super::clipboard::Clipboard,
+    pub(super) clipboard: super::clipboard::Clipboard,
     wrist: Wrist,
     rests: Option<Task<()>>,
-    news: Option<News>,
 }
 
 #[derive(Default)]
@@ -77,19 +85,7 @@ struct Memory {
     given: Vec<(String, String)>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum News {
-    Got,
-    Stopped,
-    Lost,
-    Left,
-}
-
 impl Seat {
-    pub fn present(&self) -> bool {
-        self.listens || self.heard.elapsed() < THINKS
-    }
-
     fn anew(&mut self) -> usize {
         self.rests = None;
         self.round += 1;
@@ -97,52 +93,32 @@ impl Seat {
     }
 }
 
+#[derive(Default)]
 pub(super) struct Hand {
+    pub chats: HashMap<usize, chat::Conversation>,
+    pub panel: view::Chat,
+    recording: Option<(usize, chat::Id)>,
+    running: HashMap<String, (usize, chat::Id)>,
     pub seats: Vec<Seat>,
     pub holder: Option<usize>,
-    pub choice: Option<Owner>,
     pub turn: usize,
     pub queue: Queue,
-    pub listed: bool,
-    pub list: view::HandList,
-    pub beat: Option<Instant>,
-    pub over: bool,
-    pub switch: view::Gap,
-    pub chip: view::Gap,
+    pub marks: view::Gap,
     pub nest: view::Gap,
-    pub knob: Glide,
-    since: Instant,
+    pub touched: Option<Instant>,
+    pub pressing: bool,
+    pub keys: std::collections::HashSet<u32>,
+    own_things: bool,
+    shown_wait: Option<&'static str>,
+    waking: Option<Task<()>>,
+    release: Option<MouseUpEvent>,
     reviewed: bool,
+    pub sought: Option<usize>,
     under: Option<String>,
     plays: Option<Task<()>>,
     memory: HashMap<Owner, Memory>,
     names: HashMap<EntityId, Names>,
-}
-
-impl Default for Hand {
-    fn default() -> Self {
-        Self {
-            seats: vec![],
-            holder: None,
-            choice: None,
-            turn: 0,
-            queue: Queue::default(),
-            listed: false,
-            list: view::HandList::new(),
-            beat: None,
-            over: false,
-            switch: view::Gap::default(),
-            chip: view::Gap::default(),
-            nest: view::Gap::default(),
-            knob: Glide::rest(0.),
-            since: Instant::now(),
-            reviewed: false,
-            under: None,
-            plays: None,
-            memory: HashMap::new(),
-            names: HashMap::new(),
-        }
-    }
+    projects: HashMap<PathBuf, usize>,
 }
 
 impl Hand {
@@ -155,54 +131,68 @@ impl Hand {
     }
 
     pub fn closed(&mut self, desk: EntityId) {
-        self.queue
-            .stop(|owner| owner.desk == desk, "The project closed.");
+        let changing = self.changing_project().map(str::to_owned);
+        self.queue.stop(
+            |batch| {
+                batch.owner.desk == desk
+                    && !batch
+                        .steps
+                        .iter()
+                        .any(|step| Some(&step.id) == changing.as_ref())
+            },
+            "The project closed.",
+        );
         self.memory.retain(|owner, _| owner.desk != desk);
         self.names.remove(&desk);
-        self.choice.take_if(|owner| owner.desk == desk);
+    }
+
+    pub fn left(&mut self, room: usize, path: &Path) {
+        self.panel.left(room, path);
+        if let Some(chat) = self.chats.get_mut(&room) {
+            self.running.retain(|_, (own, id)| {
+                let here = *own == room;
+                if here {
+                    chat.finish(*id);
+                }
+                !here
+            });
+        }
+        let own = self
+            .changing_project()
+            .and_then(|step| self.queue.seat(step));
+        let own = own.map(|(batch, _)| self.queue.batches[batch].owner.guest);
+        for seat in &mut self.seats {
+            if seat.room == Some(room) {
+                seat.room = None;
+                seat.left = (own != Some(seat.id)).then(|| path.to_owned());
+            }
+        }
+        self.chats.remove(&room);
     }
 
     pub fn names(&self, desk: EntityId) -> &Names {
         self.names.get(&desk).expect("names of the open project")
     }
 
-    pub fn next(&self, desk: EntityId) -> Option<&Seat> {
+    fn next(&self, desk: EntityId) -> Option<usize> {
         self.queue
             .batches
             .iter()
-            .filter(|batch| batch.owner.desk == desk)
-            .filter_map(|batch| self.seat(batch.owner.guest))
-            .min_by_key(|seat| {
-                let owner = Owner {
-                    desk,
-                    guest: seat.id,
-                };
-                (self.choice != Some(owner), seat.silent)
-            })
-            .or(self.seats.first())
-    }
-
-    pub fn waiting(&self, besides: usize, desk: EntityId) -> Option<(usize, usize)> {
-        let mut count = 0;
-        let next = self
-            .seats
-            .iter()
-            .map(|seat| seat.id)
-            .filter(|&guest| guest != besides && self.queue.next(Owner { desk, guest }).is_some())
-            .inspect(|_| count += 1)
-            .min_by_key(|&id| (id < besides, id))?;
-        Some((count, next))
+            .find(|batch| batch.owner.desk == desk)
+            .map(|batch| batch.owner.guest)
     }
 
     fn owns(&self, guest: usize) -> bool {
-        let held = self.seat(guest).is_none_or(|seat| seat.held);
-        self.holder == Some(guest) && self.reviewed && !held
+        self.holder == Some(guest) && self.reviewed
     }
 
-    fn news(&mut self, guest: usize, news: News) {
-        if let Some(seat) = self.seat_mut(guest) {
-            seat.news = Some(news);
-        }
+    pub fn acts(&self) -> bool {
+        self.pressing || !self.keys.is_empty() || !self.delay().is_zero()
+    }
+
+    pub fn delay(&self) -> Duration {
+        self.touched
+            .map_or(Duration::ZERO, |at| REST.saturating_sub(at.elapsed()))
     }
 }
 
@@ -232,6 +222,15 @@ struct Edits {
     order: Vec<String>,
 }
 
+fn limited(mut text: String, bytes: usize) -> String {
+    if text.len() > bytes {
+        let suffix = "… (more omitted)";
+        text.truncate(text.floor_char_boundary(bytes - suffix.len()));
+        text.push_str(suffix);
+    }
+    text
+}
+
 fn said(text: impl Into<String>) -> Answer {
     Ok(vec![Content::Text(text.into())])
 }
@@ -257,23 +256,23 @@ fn tools() -> Vec<Tool> {
         description,
         schema,
         does: match name {
-            "point" | "give_back" => Does::Shows,
-            "queue" | "go" => Does::Changes,
+            "point" | "say" => Does::Shows,
+            "queue" => Does::Changes,
             _ => Does::Reads,
         },
     };
     vec![
         tool(
             "look",
-            "What the user sees now, as text: the cards with their names, arguments, local values, sockets and cables, what lies out of sight, which menu or page is open, who has control and your queue. With `at`, everything about one thing and what its menu has. A part of a card is written Card.Part, like Counter.Trigger; use these names everywhere.",
+            "See the start page or canvas, the file window, open tabs, who is working and your queue. On the canvas, see cards, settings, slots, sockets and cables. Give `at` for details and menu choices. A card includes state, console, errors, timing and up to 32 socket values. Card.Socket zooms in on a value, with counts, range and the first six items. Use Card.Source, Card.Node code or a text field to read its whole page. Works out of sight and while the user works.",
             object(
-                json!({"at": {"type": "string", "description": "A card like \"Counter\", a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"canvas\", \"project\" or \"Gemma\"."}}),
+                json!({"at": {"type": "string", "description": "A card like \"Counter\", a slot like \"Map.Step\", a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"canvas\", \"project\" or \"Gemma\"."}}),
                 &[],
             ),
         ),
         tool(
             "find",
-            "Search the library for nodes by name or by what they do. Tells what each one is for, its arguments, inputs and outputs.",
+            "Search the library by purpose or name. Try the individual steps of an effect and connect the results. See arguments, slots, inputs and outputs.",
             object(
                 json!({"what": {"type": "string", "description": "Words, e.g. \"count\" or \"glow\"."}}),
                 &["what"],
@@ -281,7 +280,7 @@ fn tools() -> Vec<Tool> {
         ),
         tool(
             "point",
-            "Point at a card or a part of one that is in sight and say one sentence beside your pointer. Needs no control, moves and opens nothing.",
+            "Point at a card or a part of one that is in sight and say one sentence beside your pointer. Moves and opens nothing.",
             object(
                 json!({
                     "at": {"type": "string", "description": "E.g. \"Counter.Total\"."},
@@ -294,10 +293,10 @@ fn tools() -> Vec<Tool> {
             does: Does::Queues,
             ..tool(
                 "do",
-                "Work in the project as a hand would: place, connect, set and press, drop cards into or out of groups, choose from the menu of anything, undo, or point. The steps are played one after the other before the user's eyes; Gemma finds the way through menus and the library by itself. Copy, Cut and Paste use your own clipboard. While the user has control the steps wait in your queue. All steps are checked first: if one can't work, none is taken and you hear why. The answer tells what changed, so you needn't look again.",
+                "Send a single `project` step to create, open, close, rename, save as, duplicate or trash a project, or visit the start page. Use `view` to fit cards or the entire canvas in the window. Place, drop, connect, set, press, drag, point or choose menu items. Gemma checks your steps, plays them in order and reports what changed. Steps start automatically and pause while the user works. A message can return early while steps continue. Use `queue` to revise them and `wait` for the result. Stay connected until the batch ends. You have your own clipboard.",
                 object(
                     json!({
-                        "task": {"type": "string", "description": "What this is for, short, so that it goes on after your name: \"Claude wants to …\". E.g. \"count the button presses\"."},
+                        "task": {"type": "string", "description": "Short description of the work for the chat, e.g. \"Count the button presses\"."},
                         "request": {"type": "string", "description": "A name of your own for this batch. The same name with the same steps again gives the same batch, not a second one."},
                         "steps": {"type": "array", "minItems": 1, "maxItems": STEPS, "items": step}
                     }),
@@ -320,15 +319,14 @@ fn tools() -> Vec<Tool> {
             ),
         ),
         tool(
-            "go",
-            "Your queue is still right as `queue` showed it last, marked changes included: play it on. Only needed when Gemma said that the queue waits.",
-            object(json!({}), &[]),
-        ),
-        tool(
-            "give_back",
-            "You are done, or need the user: they get control back. What is still queued stays queued.",
+            "say",
+            "Answer in the project chat. Use **bold**, lists, backticks, web links, or [[Card]] to refer to a card. For a question offer two to four short choices. Send state alone for a temporary activity label.",
             object(
-                json!({"say": {"type": "string", "description": "One last sentence beside your pointer."}}),
+                json!({
+                    "text":{"type":"string"},
+                    "choices":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":4},
+                    "state":{"type":"string","maxLength":60}
+                }),
                 &[],
             ),
         ),
@@ -336,6 +334,54 @@ fn tools() -> Vec<Tool> {
 }
 
 impl Tabs {
+    fn title_of(&self, room: usize) -> Option<String> {
+        let tab = self.open.iter().find(|tab| tab.id == room);
+        tab.map(|tab| projects::title(&tab.path))
+    }
+
+    fn elsewhere(&self, guest: usize) -> Option<String> {
+        let room = self.hand.seat(guest)?.room?;
+        if room == self.here() {
+            return None;
+        }
+        let title = self.title_of(room);
+        let title = title.unwrap_or_else(|| "The start page".into());
+        Some(format!(
+            "You are working in “{title}”, which is not in front now. Wait for the user to return to it. Only if they asked you to work in the project in front, open that one with a `project` step."
+        ))
+    }
+
+    fn homeless(&self, guest: usize, order: &Order) -> Option<String> {
+        let left = self.hand.seat(guest)?.left.as_ref()?;
+        let room = self.here();
+        let mut tabs = self.open.iter();
+        let back = tabs.any(|tab| tab.id == room && tab.path == *left);
+        let reaches = matches!(&order.steps[..], [step] if step["do"] == "project");
+        (!back && !reaches).then(|| {
+            format!(
+                "The project “{}” you were working in was closed. Wait for the user, or open a project with a `project` step.",
+                projects::title(left)
+            )
+        })
+    }
+
+    fn rejoins(&self, steps: &[Value], cx: &App) -> bool {
+        let [step] = steps else { return false };
+        if step["do"] != "project" || step["action"] != "open" {
+            return false;
+        }
+        let found = self.project_step(project::Action::Open, step["name"].as_str(), None, cx);
+        let room = self.here();
+        match found {
+            Ok(project::Project::Chosen(target, _)) => target.tab == Some(room),
+            Ok(project::Project::File(path)) => {
+                let mut tabs = self.open.iter();
+                tabs.any(|tab| tab.id == room && tab.path == path)
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn show_controls(&self, cx: &mut Context<Self>) {
         let listening = !self.hand.seats.is_empty();
         if self.front.read(cx).aimed.listening != listening {
@@ -359,13 +405,13 @@ impl Tabs {
         if front.visit.is_some() {
             return Err(WATCHING.into());
         }
-        match self.at_home() || front.opening() {
-            true => Err(NO_PROJECT.into()),
+        match front.opening() {
+            true => Err("The project is opening. Look again in a moment.".into()),
             false => Ok(self.front.entity_id()),
         }
     }
 
-    fn know(&mut self, cx: &App) -> Result<EntityId, String> {
+    pub(in crate::editor) fn know(&mut self, cx: &App) -> Result<EntityId, String> {
         let desk = self.desk(cx)?;
         let bases = self.front.read(cx).bases();
         self.hand.names.entry(desk).or_default().renew(bases);
@@ -378,13 +424,7 @@ impl Tabs {
         found.cloned()
     }
 
-    fn sight<'a>(
-        &'a self,
-        owner: Owner,
-        coming: Vec<Coming<'a>>,
-        [first, moves]: [bool; 2],
-        cx: &'a App,
-    ) -> Sight<'a> {
+    fn sight<'a>(&'a self, owner: Owner, before: &'a [&'a Deed], cx: &'a App) -> Sight<'a> {
         Sight {
             editor: self.front.read(cx),
             names: self.hand.names(owner.desk),
@@ -392,15 +432,17 @@ impl Tabs {
             copied: self
                 .hand
                 .seat(owner.guest)
-                .is_some_and(|seat| seat.clipboard.borrow().is_some()),
+                .is_some_and(|seat| seat.clipboard.borrow().is_some())
+                || before.iter().copied().any(Deed::copies),
             given: self
                 .hand
                 .memory
                 .get(&owner)
                 .map_or(&[], |known| &known.given),
-            coming,
-            first,
-            moves,
+            before,
+            coming: before.iter().copied().filter_map(coming).collect(),
+            first: before.is_empty(),
+            moves: before.iter().copied().any(moves),
             cx,
         }
     }
@@ -455,23 +497,85 @@ impl Tabs {
         changed.unwrap_or_default()
     }
 
-    fn look(&mut self, guest: usize, at: Option<&str>, window: &Window, cx: &App) -> Answer {
-        let who = match self.hand.holder {
-            Some(holder) if holder == guest => "You have control.",
-            Some(_) => "Another AI has control.",
-            None => USER_HAS,
-        };
+    pub(crate) fn listen(&self) -> futures::channel::oneshot::Receiver<()> {
+        self.hand.queue.listen()
+    }
+
+    fn activity(&self, guest: usize, cx: &App) -> String {
+        match self.hand.holder {
+            Some(id) if id == guest => "Working.".into(),
+            Some(_) => "Another AI is working.".into(),
+            None => {
+                if let Some(open) = self.occupied(cx) {
+                    format!("On the user’s screen {open}. Your steps start once it is gone.")
+                } else if self.hand.acts() {
+                    "Waiting for the user’s hands to rest.".into()
+                } else {
+                    "Ready.".into()
+                }
+            }
+        }
+    }
+
+    fn look(
+        &mut self,
+        guest: usize,
+        at: Option<&str>,
+        window: &Window,
+        cx: &App,
+    ) -> Result<Task<Answer>, String> {
+        let ready = |text: String| Ok(Task::ready(said(limited(text, 32768))));
+        let who = self.activity(guest, cx);
         let queued = self.hand.queue.size(guest);
-        let Ok(desk) = self.know(cx) else {
-            return said(format!("{NO_PROJECT} {who}"));
+        let tabs = self.tab_list(cx);
+        let open = self
+            .open_things(cx)
+            .map_or(String::new(), |open| format!("\nOpen: {open}"));
+        if self.at_home() {
+            if self.front.read(cx).file_bar.read(cx).filing() {
+                return ready(format!(
+                    "{tabs} {who} {queued}{open}\nUse `project` with action `open` and the absolute path as `name`."
+                ));
+            }
+            return ready(format!(
+                "{}\n{tabs} {who} {queued}{open}\n{}",
+                self.start_page(cx),
+                project::GUIDE
+            ));
+        }
+        let desk = match self.know(cx) {
+            Ok(desk) => desk,
+            Err(why) => return ready(format!("{why} {who} {queued}\n{tabs}")),
         };
         self.learnt(Owner { desk, guest }, cx);
         let editor = self.front.read(cx);
         let names = self.hand.names(desk);
-        let sight = self.sight(Owner { desk, guest }, vec![], [true, false], cx);
+        let sight = self.sight(Owner { desk, guest }, &[], cx);
         if let Some(at) = at {
-            let of = match (sight.of(at), sight.spot(at, &[Side::Setting])) {
+            let field = sight.spot(at, &[Side::Setting]);
+            if let Ok(spot) = &field
+                && let Some(id) = spot.card.id.as_deref()
+                && spot.part.is_some()
+                && (spot.key() == step::CODE
+                    || editor.grasps(id).is_some_and(|grasps| {
+                        grasps.iter().any(|grasp| match grasp {
+                            Grasp::Page(key, _) => key == spot.key(),
+                            Grasp::Field {
+                                key,
+                                path,
+                                numeric: false,
+                                ..
+                            } => key == spot.key() && path.is_empty(),
+                            _ => false,
+                        })
+                    }))
+                && let Some(Value::String(text)) = editor.setting(spot)
+            {
+                return Ok(Task::ready(said(format!("{} = “{text}”", spot.name()))));
+            }
+            let of = match (sight.of(at), field) {
                 (Err(_), Ok(spot)) => Of::Cards(vec![spot.card]),
+                (Err(why), Err(_)) => Of::Cards(vec![sight.slot(at).map_err(|_| why)?.host]),
                 (of, _) => of?,
             };
             let id = match &of {
@@ -479,23 +583,45 @@ impl Tabs {
                 Of::Socket(spot) => spot.card.id.as_deref(),
                 _ => None,
             };
-            let card = id.and_then(|id| Some(editor.closely(id, names.of(id)?, names, cx)));
+            let focus = match &of {
+                Of::Socket(spot) => spot.part.as_ref(),
+                _ => None,
+            };
             let petals = sight.petals(&of);
             let petals = petals.ok_or_else(|| format!("{} isn't there.", of.name()))?;
             let petals = menu(&petals).unwrap_or_else(|| "nothing".into());
-            let card = card.unwrap_or_default();
-            return said(format!("{card}menu of {}: {petals}", of.name()));
+            let menu = format!("menu of {}: {petals}{open}", of.name());
+            if matches!(of, Of::Project | Of::Gemma) {
+                return ready(format!("{menu}\n{}", project::GUIDE));
+            }
+            let Some(id) = id else { return ready(menu) };
+            let name = names.of(id).unwrap_or(id);
+            let card = match focus {
+                Some(_) => format!("{}\n", of.name()),
+                None => editor.closely(id, name, names, cx),
+            };
+            let card = limited(card.trim_end().to_owned(), 8192);
+            let Some(reader) = editor.inspection(id, focus, None, cx) else {
+                return ready(format!("{card}\n{menu}"));
+            };
+            return Ok(cx.background_executor().spawn(async move {
+                let details = match reader.read().await {
+                    Ok(gemma::Inspection::Text(text)) => text,
+                    Ok(_) => return Err("Expected socket values.".into()),
+                    Err(why) => format!("Values unavailable: {why}"),
+                };
+                let details = limited(details, 6400);
+                said(limited(format!("{card}\n{details}\n{menu}"), 16384))
+            }));
         }
-        let scene = editor.scene(&sight, window.viewport_size());
+        let scene = editor.scene(&sight, window);
         let place = match editor.open_group().and_then(|id| editor.worker.thing(id)) {
             Some(group) => format!("inside the group {group}"),
             None => "the canvas".into(),
         };
         let project = self.title();
-        let open = self.open_things(cx);
-        let open = open.map_or(String::new(), |open| format!("Open: {open}\n"));
-        said(format!(
-            "Project “{project}”, {place}. {who} {queued}\n{open}{}",
+        ready(format!(
+            "Project “{project}”, {place}. {who} {queued}\n{tabs}{open}\n{}",
             scene.trim_end()
         ))
     }
@@ -522,6 +648,7 @@ impl Tabs {
         cx: &App,
     ) -> Result<Batch, String> {
         let owner = batch.owner;
+        let mut at = after;
         for (count, step) in steps.iter().enumerate() {
             let deed = {
                 let queued = self
@@ -530,26 +657,24 @@ impl Tabs {
                     .of(owner)
                     .take_while(|own| own.id != batch.id);
                 let queued = queued.flat_map(|own| &own.steps);
-                let before = batch.steps[..after + count].iter();
+                let before = batch.steps[..at].iter();
                 let before: Vec<_> = queued.chain(before).map(|step| &step.deed).collect();
-                let coming = before.iter().filter_map(|deed| coming(deed)).collect();
-                let moved = before.iter().any(|deed| moves(deed));
-                let mut sight = self.sight(owner, coming, [before.is_empty(), moved], cx);
-                sight.copied |= before.iter().any(|deed| deed.copies());
-                sight.read(step).and_then(|deed| {
-                    sight.check(&deed)?;
+                let sight = self.sight(owner, &before, cx);
+                sight.read(step, self).and_then(|deed| {
+                    sight.check(&deed, self)?;
                     if let Deed::Set { what, .. } = &deed
                         && let Some(card) = what.card.id.as_deref()
                         && before.iter().any(|prior| matches!(prior, Deed::Connect { to, .. } if to.card.id == what.card.id && sight.editor.fed_by(card, what.key(), to.key())))
                     {
                         return Err(format!("A preceding step connects a cable that sets {}.", what.name()));
                     }
-                    Ok(deed)
+                    let setting = sight.hidden_setting(&deed);
+                    Ok((deed, setting))
                 })
             };
-            let deed =
+            let (deed, setting) =
                 deed.map_err(|why| format!("Step {}: {why}\nNo step was taken over.", count + 1))?;
-            batch.add(after + count, deed);
+            at = batch.stage(after, at, deed, setting);
         }
         Ok(batch)
     }
@@ -557,7 +682,20 @@ impl Tabs {
     fn check_removals(&self, owner: Owner, cx: &App) -> Result<(), String> {
         let graph = &self.front.read(cx).worker.snapshot.graph;
         let mut removed = Removed::default();
+        let mut switched = false;
         for batch in self.hand.queue.of(owner) {
+            if switched {
+                return Err(
+                    "Wait for the project step to finish before sending more steps.".into(),
+                );
+            }
+            switched = batch
+                .steps
+                .iter()
+                .any(|step| matches!(step.deed, Deed::Project(_)));
+            if switched && batch.steps.len() > 1 {
+                return Err("Send a project step on its own, then look in the new tab.".into());
+            }
             for (at, step) in batch.steps.iter().enumerate() {
                 removed.check(&step.deed, graph).map_err(|why| {
                     format!(
@@ -576,7 +714,9 @@ impl Tabs {
     }
 
     fn mark_after(&mut self, owner: Owner, own: bool, cx: &App) -> bool {
-        self.hand.queue.renew(owner, &self.hand.names[&owner.desk]);
+        self.hand
+            .queue
+            .renew(owner, &self.hand.names[&owner.desk], self.front.read(cx));
         let mut marks = vec![];
         let mut before = vec![];
         let mut removed = Removed::default();
@@ -584,15 +724,8 @@ impl Tabs {
         for step in self.hand.queue.steps(owner) {
             let present = removed.check(&step.deed, graph);
             if step.proof.is_none() {
-                let coming = before.iter().copied().filter_map(coming).collect();
-                let mut sight = self.sight(
-                    owner,
-                    coming,
-                    [before.is_empty(), before.iter().copied().any(moves)],
-                    cx,
-                );
-                sight.copied |= before.iter().copied().any(Deed::copies);
-                let trouble = present.and_then(|()| sight.check(&step.deed)).err();
+                let sight = self.sight(owner, &before, cx);
+                let trouble = present.and_then(|()| sight.check(&step.deed, self)).err();
                 let now = sight.meant(&step.deed, step.parts.len());
                 marks.push((step.id.clone(), trouble, now));
             }
@@ -605,9 +738,63 @@ impl Tabs {
         self.hand.queue.fits(owner)
     }
 
-    pub(super) fn give(&mut self, guest: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_work();
+        self.hand.waking = None;
+        if self.hand.holder.is_some()
+            || self.hand.pressing
+            || !self.hand.keys.is_empty()
+            || self.hand.next(self.front.entity_id()).is_none()
+        {
+            return;
+        }
+        let delay = self.hand.delay();
+        self.hand.waking = Some(cx.spawn_in(window, async move |tabs, cx| {
+            let soon = Duration::from_millis(800);
+            if delay > soon {
+                cx.background_executor().timer(delay - soon).await;
+                let _ = tabs.update(cx, |_, cx| cx.notify());
+            }
+            cx.background_executor().timer(delay.min(soon)).await;
+            let _ = tabs.update_in(cx, |tabs, window, cx| {
+                if !tabs.hand.delay().is_zero() {
+                    tabs.resume(window, cx);
+                } else if tabs.occupied(cx).is_some() {
+                    tabs.look_again(window, cx);
+                } else if let Some(guest) = tabs.hand.next(tabs.front.entity_id()) {
+                    tabs.give(guest, window, cx);
+                }
+            });
+        }));
+    }
+
+    fn look_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let waits = self.occupied(cx);
+        if std::mem::replace(&mut self.hand.shown_wait, waits) != waits {
+            self.hand.queue.wake();
+            cx.notify();
+        }
+        self.hand.waking = Some(cx.spawn_in(window, async move |tabs, cx| {
+            cx.background_executor().timer(OPEN).await;
+            let _ = tabs.update_in(cx, |tabs, window, cx| tabs.resume(window, cx));
+        }));
+    }
+
+    pub(super) fn occupied(&self, cx: &App) -> Option<&'static str> {
+        if self.hand.holder.is_some() || self.hand.own_things {
+            return None;
+        }
+        if self.offer.read(cx).is_open() {
+            return Some("a slip is open");
+        }
+        self.front.read(cx).engages(cx)
+    }
+
+    fn give(&mut self, guest: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.front.read(cx).visit.is_some()
-            || self.hand.holder == Some(guest)
+            || self.hand.holder.is_some()
+            || self.hand.acts()
+            || self.occupied(cx).is_some()
             || self.hand.seat(guest).is_none()
         {
             return;
@@ -618,7 +805,6 @@ impl Tabs {
             editor.aimed.clipboard = clipboard;
         });
         window.defer(cx, |window, cx| window.let_go_of_touches(cx));
-        self.hand.choice = None;
         self.hand.holder = Some(guest);
         if let Some(host) = &self.front.read(cx).host
             && let Some(seat) = self.hand.seat(guest)
@@ -627,18 +813,7 @@ impl Tabs {
         }
         self.hand.turn += 1;
         self.hand.reviewed = false;
-        self.hand.since = Instant::now();
-        self.hand.listed = false;
-        self.hand.beat = None;
-        let tabs = cx.weak_entity();
-        window.keep_input(Some(
-            move |event: &PlatformInput, window: &mut Window, cx: &mut App| {
-                view::beyond(event, window, cx)
-                    || tabs
-                        .update(cx, |tabs, cx| tabs.kept(event, window, cx))
-                        .unwrap_or(true)
-            },
-        ));
+        window.keep_input(Some(|_: &PlatformInput, _: &mut Window, _: &mut App| true));
         if let Some(seat) = self.hand.seat_mut(guest) {
             seat.pointer.on = None;
             seat.pointer.says = None;
@@ -648,19 +823,12 @@ impl Tabs {
         cx.spawn_in(window, async move |tabs, cx| {
             let late = Instant::now() + LANDS;
             let settled = |tabs: &mut Self, cx: &mut Context<Self>| {
-                !tabs.hand.queue.passed(tabs.owner(guest)) && tabs.front.read(cx).worker.settled()
+                !tabs.hand.queue.passed(tabs.owner(guest)) && tabs.front.read(cx).worker.caught_up()
             };
             while Instant::now() < late && matches!(tabs.update(cx, settled), Ok(false)) {
                 cx.background_executor().timer(GLANCE).await;
             }
             let _ = tabs.update_in(cx, |tabs, window, cx| tabs.review(turn, window, cx));
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                let watched = tabs.update_in(cx, |tabs, window, cx| tabs.watch(turn, window, cx));
-                if !watched.unwrap_or_default() {
-                    return;
-                }
-            }
         })
         .detach();
     }
@@ -669,51 +837,24 @@ impl Tabs {
         let Some(guest) = self.hand.holder.filter(|_| self.hand.turn == turn) else {
             return;
         };
-        let fits = match self.know(cx) {
-            Ok(desk) => {
-                let owner = Owner { desk, guest };
-                let changed = self.learnt(owner, cx);
-                self.hand
-                    .memory
-                    .entry(owner)
-                    .or_default()
-                    .changed
-                    .extend(changed);
-                self.mark(owner, cx)
-            }
-            Err(_) => self.hand.queue.next(self.owner(guest)).is_none(),
-        };
+        if let Ok(desk) = self.know(cx) {
+            let owner = Owner { desk, guest };
+            let changed = self.learnt(owner, cx);
+            self.hand
+                .memory
+                .entry(owner)
+                .or_default()
+                .changed
+                .extend(changed);
+            self.mark(owner, cx);
+        }
         self.hand.reviewed = true;
-        if let Some(seat) = self.hand.seat_mut(guest) {
-            seat.held = !fits;
+        if self.hand.queue.next(self.owner(guest)).is_none() {
+            self.rest(window, cx);
+        } else {
+            self.play(window, cx);
         }
-        self.hand.news(guest, News::Got);
-        self.play(window, cx);
         cx.notify();
-    }
-
-    fn watch(&mut self, turn: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.hand.turn != turn {
-            return false;
-        }
-        let since = self.hand.since;
-        let left = |seat: &Seat| {
-            let patience = if seat.heard > since { THINKS } else { ANSWERS };
-            !seat.listens && seat.heard.max(since).elapsed() > patience
-        };
-        let holder = self.hand.holder.and_then(|guest| self.hand.seat(guest));
-        let Some(guest) = holder.filter(|seat| left(seat)).map(|seat| seat.id) else {
-            return true;
-        };
-        if self.hand.plays.is_some() {
-            return true;
-        }
-        self.take(window, cx);
-        self.hand.news(guest, News::Left);
-        if let Some(seat) = self.hand.seat_mut(guest) {
-            seat.silent = true;
-        }
-        false
     }
 
     fn play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -738,14 +879,16 @@ impl Tabs {
         let guest = self.hand.holder.filter(|guest| self.hand.owns(*guest))?;
         loop {
             let step = self.hand.queue.next(self.owner(guest))?.clone();
+            self.end_request(cx);
+            self.begin_request(&step.id, cx);
             if step.proof.is_some() {
                 self.hand.under = Some(step.id.clone());
                 return Some(step);
             }
             let desk = self.know(cx);
             let checked = desk.and_then(|desk| {
-                let sight = self.sight(Owner { desk, guest }, vec![], [true, false], cx);
-                sight.check(&step.deed)?;
+                let sight = self.sight(Owner { desk, guest }, &[], cx);
+                sight.check(&step.deed, self)?;
                 Ok(sight.meant(&step.deed, step.parts.len()))
             });
             let own = self.hand.queue.step_mut(&step.id)?;
@@ -760,17 +903,17 @@ impl Tabs {
                 self.hand.under = Some(step.id.clone());
                 return Some(step);
             }
-            self.hand.seat_mut(guest)?.held = true;
-            self.hand.news(guest, News::Stopped);
-            return None;
+            let why = own.news.clone().unwrap_or_default();
+            self.hand.queue.fail(&step.id, &why);
+            self.update_work();
         }
     }
 
     pub(super) fn rest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hand.plays = None;
         self.hand.under = None;
-        self.hand.since = Instant::now();
-        self.play(window, cx);
+        self.take(window, cx);
+        self.resume(window, cx);
         cx.notify();
     }
 
@@ -813,7 +956,14 @@ impl Tabs {
                 .and_then(|proof| proof.interrupted.clone());
             (batch.owner, interrupted)
         });
+        self.end_request(cx);
+        if let Some((owner, _)) = &batch
+            && self.hand.changing_project() == Some(step)
+        {
+            self.follow_project(*owner, cx);
+        }
         self.hand.queue.land(step, told);
+        self.update_work();
         if let (Some((owner, interrupted)), Ok(desk)) = (batch, self.know(cx))
             && owner.desk == desk
         {
@@ -826,7 +976,6 @@ impl Tabs {
             }
             self.mark_after(owner, own, cx);
         }
-        self.hand.since = Instant::now();
         cx.notify();
     }
 
@@ -834,14 +983,32 @@ impl Tabs {
         let Some(guest) = self.hand.holder else {
             return;
         };
+        self.end_request(cx);
         let played = self.hand.plays.take().is_some();
+        self.front.update(cx, |editor, cx| {
+            editor.abandon_page(cx);
+            editor.stop_typing_path(window, cx);
+        });
+        if let Some(step) = self.hand.changing_project().map(str::to_owned) {
+            let tabs = self.tab_list(cx);
+            self.hand
+                .queue
+                .reject(&step, &format!("Project step interrupted. {tabs}"));
+        }
         let under = self.hand.under.clone();
         let holding = self
             .hand
             .seat(guest)
             .is_some_and(|seat| seat.pointer.holds.is_some());
-        if !holding && let Some(step) = &under {
-            self.prove(step, cx);
+        if let Some(step) = &under {
+            if !holding {
+                self.prove(step, cx);
+            } else if let Some(own) = self.hand.queue.step_mut(step)
+                && let Some(old) = own.stroke.take()
+            {
+                let why = "The user took over during the drag.";
+                own.proof = Some(Proof::new(Sign::Broken(why.into(), old)));
+            }
         }
         if self.front.read(cx).worker.setting() {
             if let Some(step) = under.as_ref().and_then(|id| self.hand.queue.step_mut(id)) {
@@ -855,17 +1022,17 @@ impl Tabs {
             }
             self.mark(Owner { desk, guest }, cx);
         }
-        self.front
-            .update(cx, |editor, _| editor.aimed.clipboard = None);
+        self.front.update(cx, |editor, _| {
+            editor.aimed.clipboard = None;
+            editor.stop_navigation();
+        });
         self.hand.holder = None;
+        self.hand.shown_wait = None;
         if let Some(host) = &self.front.read(cx).host {
             host.control(None);
         }
         self.hand.under = None;
         self.hand.turn += 1;
-        self.hand.over = false;
-        self.hand.beat = None;
-        window.keep_input(None::<fn(&PlatformInput, &mut Window, &mut App) -> bool>);
         let busy = under
             .as_ref()
             .is_some_and(|id| self.hand.queue.seat(id).is_some());
@@ -875,11 +1042,6 @@ impl Tabs {
         {
             self.front
                 .update(cx, |editor, cx| editor.hands_free(false, window, cx));
-        }
-        let mut held = None;
-        if let Some(seat) = self.hand.seat_mut(guest) {
-            seat.held = false;
-            held = seat.pointer.holds.take().zip(Some(seat.pointer.at));
         }
         if let Some(step) = under.filter(|_| self.hand.queue.passed(self.owner(guest))) {
             if let Some(own) = self.hand.queue.step_mut(&step)
@@ -891,84 +1053,109 @@ impl Tabs {
             }
             self.land_later(step, cx);
         }
+        self.hand.own_things = self.front.read(cx).engages(cx).is_some();
+        self.release_pointer(guest, window, cx);
+    }
+
+    fn release_pointer(&mut self, guest: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(seat) = self.hand.seat_mut(guest) else {
+            return;
+        };
+        let held = seat.pointer.holds.take();
+        let position = seat.pointer.at;
         self.rest_pointer(guest, 700, window, cx);
-        window.defer(cx, move |window, cx| {
-            if let Some((button, position)) = held {
-                let up = MouseUpEvent {
-                    button,
-                    position,
-                    click_count: 1,
-                    ..MouseUpEvent::default()
-                };
-                window.dispatch_event(PlatformInput::MouseUp(up), cx);
-            }
-            let position = window.mouse_position();
-            let modifiers = window.modifiers();
-            let back = MouseMoveEvent {
+        window.keep_input(None::<fn(&PlatformInput, &mut Window, &mut App) -> bool>);
+        window.release_pointer();
+        if let Some(button) = held.filter(|button| *button != MouseButton::Middle) {
+            self.hand.release = Some(MouseUpEvent {
+                button,
                 position,
-                pressed_button: None,
-                modifiers,
-            };
-            window.dispatch_event(PlatformInput::MouseMove(back), cx);
-        });
+                click_count: 1,
+                ..Default::default()
+            });
+            let tabs = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                let up = tabs
+                    .update(cx, |tabs, _| tabs.hand.release.take())
+                    .ok()
+                    .flatten();
+                if let Some(up) = up {
+                    window.dispatch_event(PlatformInput::MouseUp(up), cx);
+                }
+            });
+        }
         cx.notify();
     }
 
-    fn kept(&mut self, event: &PlatformInput, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.hand.listed && self.hand.list.takes(event) {
-            if std::mem::take(&mut self.hand.over) {
-                cx.notify();
+    fn forget_guest(&mut self, guest: usize, cx: &mut Context<Self>) {
+        self.hand.memory.retain(|owner, _| owner.guest != guest);
+        self.hand.seats.retain(|seat| seat.id != guest);
+        self.hand.queue.wake();
+        self.show_controls(cx);
+        cx.notify();
+    }
+
+    pub(super) fn watch_input(window: &mut Window, cx: &Context<Self>) {
+        let tabs = cx.weak_entity();
+        cx.observe_window_activation(window, |tabs, window, cx| {
+            if !window.is_window_active() {
+                tabs.hand.keys.clear();
+                tabs.hand.pressing = false;
+                tabs.resume(window, cx);
             }
-            return true;
-        }
-        let on = |place: &view::Gap, at: Pos| place.get().contains(&at);
-        let pressed = match event {
-            PlatformInput::MouseDown(e) => (e.button == MouseButton::Left).then_some(e.position),
-            PlatformInput::Touch(e) => (e.phase == TouchPhase::Started).then_some(e.position),
-            _ => None,
-        };
-        if let Some(at) = pressed {
-            if on(&self.hand.chip, at) {
-                self.hand.listed = !self.hand.listed;
-            } else if on(&self.hand.switch, at) {
-                self.took_back(window, cx);
-            } else {
-                self.hand.beat = Some(Instant::now());
+        })
+        .detach();
+        window.before_input(move |event, window, cx| {
+            if !matches!(event, PlatformInput::MouseUp(_)) && view::beyond(event, window, cx) {
+                return true;
             }
-            cx.notify();
-            return false;
+            let Ok((pass, up)) = tabs.update(cx, |tabs, cx| {
+                let pass = tabs.user_input(event, window, cx);
+                (pass, tabs.hand.release.take())
+            }) else {
+                return true;
+            };
+            if let Some(up) = up {
+                window.dispatch_event(PlatformInput::MouseUp(up), cx);
+            }
+            pass
+        });
+    }
+
+    fn user_input(
+        &mut self,
+        event: &PlatformInput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Some(pass) = self.chat_input(event, window, cx) {
+            return pass;
         }
         match event {
-            PlatformInput::MouseMove(e) => {
-                let over = on(&self.hand.switch, e.position);
-                if std::mem::replace(&mut self.hand.over, over) != over {
-                    cx.notify();
-                }
+            PlatformInput::MouseDown(_) => self.hand.pressing = true,
+            PlatformInput::MouseUp(_) if self.hand.pressing => self.hand.pressing = false,
+            PlatformInput::Touch(e) => {
+                self.hand.pressing = matches!(e.phase, TouchPhase::Started | TouchPhase::Moved)
             }
-            PlatformInput::MouseDown(_) | PlatformInput::KeyDown(_) | PlatformInput::Scroll(_) => {
-                self.hand.beat = Some(Instant::now());
-                cx.notify();
+            PlatformInput::KeyDown(e) => {
+                let lost = cfg!(target_os = "macos") && e.keystroke.modifiers.platform;
+                self.hand.keys.extend(e.code.filter(|_| !lost));
             }
-            _ => {}
+            PlatformInput::KeyUp(e) if e.code.is_some_and(|key| self.hand.keys.remove(&key)) => {}
+            PlatformInput::Scroll(_) | PlatformInput::Pinch(_) | PlatformInput::FileDrop(_) => {}
+            _ => return self.hand.holder.is_none(),
         }
-        false
+        self.user_act(window, cx);
+        true
     }
 
-    fn took_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(guest) = self.hand.holder else {
-            return;
-        };
+    pub(in crate::editor) fn user_act(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hand.touched = Some(Instant::now());
         self.take(window, cx);
-        self.hand.news(guest, News::Lost);
-    }
-
-    pub(super) fn switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self
-            .hand
-            .next(self.front.entity_id())
-            .filter(|_| self.hand.holder.is_none());
-        if let Some(guest) = next.map(|seat| seat.id) {
-            self.give(guest, window, cx);
+        self.hand.own_things = false;
+        self.resume(window, cx);
+        if !self.hand.queue.batches.is_empty() {
+            cx.notify();
         }
     }
 
@@ -989,14 +1176,20 @@ impl Tabs {
             return Err(why);
         }
         self.hand.queue.sweep();
-        if self.hand.queue.next(owner).is_none()
-            && let Some(seat) = self.hand.seat_mut(guest)
+        self.update_work();
+        if self.hand.holder == Some(guest)
+            && self.hand.under.as_ref().is_some_and(|id| {
+                self.hand
+                    .queue
+                    .next(owner)
+                    .is_none_or(|step| &step.id != id)
+            })
         {
-            seat.held = false;
+            self.take(window, cx);
         }
         if active {
             self.mark(owner, cx);
-            self.play(window, cx);
+            self.resume(window, cx);
         }
         cx.notify();
         said(self.hand.queue.show(owner))
@@ -1080,30 +1273,6 @@ impl Tabs {
         self.check_removals(owner, cx)
     }
 
-    fn go(&mut self, guest: usize, window: &mut Window, cx: &mut Context<Self>) -> Answer {
-        let owner = Owner {
-            desk: self.know(cx)?,
-            guest,
-        };
-        self.mark(owner, cx);
-        if !self.hand.queue.agree(owner) {
-            return Err(self.hand.queue.show(owner));
-        }
-        if self.hand.holder != Some(guest) {
-            return said(format!(
-                "{USER_HAS} Your queue plays when they hand it over."
-            ));
-        }
-        if let Some(seat) = self.hand.seat_mut(guest) {
-            seat.held = false;
-        }
-        self.play(window, cx);
-        said(match self.hand.queue.next(owner) {
-            Some(_) => "It plays. `wait` tells you when it is done.",
-            None => "Your queue is empty.",
-        })
-    }
-
     fn point_out(
         &mut self,
         guest: usize,
@@ -1132,7 +1301,10 @@ impl Tabs {
             match done {
                 Ok(()) => said(format!("Your pointer is at {}.", spot.name())),
                 Err(Stop::Fails(why)) => Err(why),
-                Err(Stop::Halt) => Err("Your pointer went on to something newer.".into()),
+                Err(Stop::Late(why)) => Err(why.into()),
+                Err(Stop::Halt | Stop::Resized | Stop::Slipped) => {
+                    Err("Your pointer went on to something newer.".into())
+                }
             }
         })
     }
@@ -1150,15 +1322,15 @@ impl Tabs {
         let desk = self.know(cx)?;
         let step = json!({"do": "point", "at": with["at"], "say": with["say"]});
         let deed = self
-            .sight(Owner { desk, guest }, vec![], [true, false], cx)
-            .read(&step)?;
+            .sight(Owner { desk, guest }, &[], cx)
+            .read(&step, self)?;
         let Deed::Point { at, say } = deed else {
             return Err("There is nothing to point at.".into());
         };
         let editor = self.front.read(cx);
         let seen = editor.spot_seen(&at);
-        let window = super::placement::window(window.viewport_size());
-        if !seen.is_some_and(|at| window.contains(&at)) || !editor.shows_cards(cx) {
+        let room = super::placement::window(editor.canvas_size(window));
+        if !seen.is_some_and(|at| room.contains(&at) && editor.canvas_at(at, window, cx)) {
             return Err(format!(
                 "{} is not in sight now. Ask the user to go there, or queue a point step.",
                 at.name()
@@ -1174,6 +1346,7 @@ impl Table for Tabs {
     }
 
     fn meet(&mut self, guest: &Guest, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_chat(cx);
         cx.notify();
         if let Some(seat) = self.hand.seat_mut(guest.id) {
             seat.name.clone_from(&guest.name);
@@ -1199,10 +1372,13 @@ impl Table for Tabs {
             wrist: Wrist::of(guest.id),
             rests: None,
             listens: false,
-            heard: Instant::now(),
-            held: false,
-            silent: false,
-            news: None,
+            away: false,
+            quiet: None,
+            state: String::new(),
+            room: None,
+            left: None,
+            request: None,
+            halt: None,
         });
         self.show_controls(cx);
         self.rest_pointer(guest.id, 1600, window, cx);
@@ -1212,17 +1388,12 @@ impl Table for Tabs {
         if self.hand.holder == Some(guest) {
             self.take(window, cx);
         }
-        self.hand
-            .queue
-            .stop(|owner| owner.guest == guest, "It was called back.");
-        self.hand.memory.retain(|owner, _| owner.guest != guest);
-        self.hand.choice.take_if(|owner| owner.guest == guest);
-        self.hand.seats.retain(|seat| seat.id != guest);
-        self.show_controls(cx);
-        if self.hand.seats.is_empty() {
-            self.hand.listed = false;
-        }
-        cx.notify();
+        self.hand.queue.stop(
+            |batch| batch.owner.guest == guest,
+            "Your connection closed, so Gemma dropped the waiting steps.",
+        );
+        self.forget_guest(guest, cx);
+        self.resume(window, cx);
     }
 
     fn call(
@@ -1233,40 +1404,27 @@ impl Table for Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<Answer> {
-        if let Some(seat) = self.hand.seat_mut(guest) {
-            seat.heard = Instant::now();
-            seat.silent = false;
-        }
         if self.front.read(cx).visit.is_some() {
             return Task::ready(Err(WATCHING.into()));
         }
+        if matches!(tool, "look" | "queue" | "point")
+            && let Some(why) = self.elsewhere(guest)
+        {
+            return Task::ready(Err(why));
+        }
         Task::ready(match tool {
-            "look" => self.look(guest, text(&with, "at").as_deref(), window, cx),
+            "look" => {
+                return self
+                    .look(guest, text(&with, "at").as_deref(), window, cx)
+                    .unwrap_or_else(|why| Task::ready(Err(limited(why, 8192))));
+            }
             "find" => match text(&with, "what") {
                 Some(what) => said(self.front.read(cx).found(&what)),
                 None => Err("Say `what` to look for.".into()),
             },
             "point" => return self.point_out(guest, &with, window, cx),
             "queue" => self.edit_queue(guest, with, window, cx),
-            "go" => self.go(guest, window, cx),
-            "give_back" => {
-                let had = self.hand.holder == Some(guest);
-                if had {
-                    self.take(window, cx);
-                }
-                if let Some(say) = text(&with, "say") {
-                    let wait = 3000 + 2 * reading(&say);
-                    if let Some(seat) = self.hand.seat_mut(guest) {
-                        seat.pointer.says = Some(say);
-                        seat.pointer.home = false;
-                    }
-                    self.rest_pointer(guest, wait, window, cx);
-                }
-                match had {
-                    true => said(format!("{USER_HAS} {}", self.hand.queue.size(guest))),
-                    false => said(USER_HAS),
-                }
-            }
+            "say" => self.say(guest, with, cx),
             _ => Err(format!("There is no tool called {tool}.")),
         })
     }
@@ -1279,13 +1437,27 @@ impl Table for Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let room = self.here();
+        let halted = self.hand.seat(guest).and_then(|seat| seat.halt.as_ref());
+        if halted.is_some_and(chat::Halt::holds) {
+            return Err(
+                "No step was taken over, because the user pressed Stop. Read what they write next before you send steps.".into(),
+            );
+        }
         let order: Order = serde_json::from_value(with).map_err(|error| error.to_string())?;
+        if !self.rejoins(&order.steps, cx) {
+            let away = self
+                .elsewhere(guest)
+                .or_else(|| self.homeless(guest, &order));
+            if let Some(why) = away {
+                return Err(why);
+            }
+        }
         let task = order.task.trim().trim_end_matches('.');
         let long = task.chars().count();
         if !(3..=LONGEST).contains(&long) {
             return Err(format!(
-                "`task` goes on after “{} wants to”: write 3 to {LONGEST} letters, this has {long}.",
-                self.hand.seat(guest).map_or("Claude", |seat| &seat.name)
+                "`task` needs 3 to {LONGEST} letters, this has {long}."
             ));
         }
         if order.steps.is_empty() || order.steps.len() > STEPS {
@@ -1310,21 +1482,31 @@ impl Table for Tabs {
             self.hand.queue.batches.pop();
             return Err(why);
         }
-        self.mark(owner, cx);
         if let Some(seat) = self.hand.seat_mut(guest) {
-            seat.heard = Instant::now();
-            seat.silent = false;
+            seat.room = Some(room);
+            seat.left = None;
         }
+        self.started_work();
+        self.mark(owner, cx);
         if !self.hand.memory.contains_key(&owner) {
             self.learnt(owner, cx);
         }
-        self.play(window, cx);
+        self.resume(window, cx);
         cx.notify();
         Ok(())
     }
 
-    fn recall(&mut self, batch: &str, cx: &mut Context<Self>) {
+    fn recall(&mut self, batch: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.hand.queue.recall(batch);
+        if self
+            .hand
+            .under
+            .as_ref()
+            .is_some_and(|id| self.hand.queue.seat(id).is_none())
+        {
+            self.take(window, cx);
+        }
+        self.resume(window, cx);
         cx.notify();
     }
 
@@ -1332,89 +1514,54 @@ impl Table for Tabs {
         self.hand.holder != Some(guest) && self.hand.queue.all(guest).next().is_none()
     }
 
-    fn stage(&mut self, batch: &str, _: &mut Context<Self>) -> Option<Stage> {
+    fn stage(&mut self, batch: &str, cx: &mut Context<Self>) -> Option<Stage> {
         if let Some(answer) = self.hand.queue.ended(batch) {
             return Some(Stage::Ended(answer));
         }
         let own = self.hand.queue.batches.iter().find(|own| own.id == batch)?;
-        if own.owner.desk != self.front.entity_id() || self.at_home() {
+        if own.owner.desk != self.front.entity_id()
+            && !own
+                .steps
+                .iter()
+                .any(|step| self.hand.changing_project() == Some(&step.id))
+        {
             return Some(Stage::Waits("Its project is not in front.".into()));
         }
-        let seat = self.hand.seat(own.owner.guest)?;
-        Some(match self.hand.holder {
-            Some(holder) if holder == own.owner.guest && !seat.held => {
-                Stage::Plays(self.hand.queue.progress(batch)?)
-            }
-            Some(holder) if holder == own.owner.guest => {
-                Stage::Waits("You have control; put the queue right, then say `go`.".into())
-            }
-            Some(_) => Stage::Waits("Another AI has control.".into()),
-            None => Stage::Waits(USER_HAS.into()),
+        let guest = own.owner.guest;
+        Some(if self.hand.holder == Some(guest) {
+            Stage::Plays(self.hand.queue.progress(batch)?)
+        } else {
+            Stage::Waits(self.activity(guest, cx))
         })
     }
 
     fn news(&mut self, guest: usize, _: &mut Context<Self>) -> Option<Answer> {
-        let holds = self.hand.holder == Some(guest);
-        let seat = self.hand.seat(guest)?;
-        let (news, held) = (seat.news, seat.held);
-        let queued = self.hand.queue.next(self.owner(guest)).is_some();
-        let waits = match holds {
-            true => queued && !held,
-            false => self.hand.queue.passed(self.owner(guest)),
-        };
-        if waits || news.is_none() && !self.hand.queue.untold(guest) {
-            return None;
-        }
-        let mut lines = self.hand.queue.results(guest);
-        let seat = self.hand.seat_mut(guest)?;
-        seat.news = None;
-        if news == Some(News::Got) {
-            let owner = self.owner(guest);
-            let changed = std::mem::take(&mut self.hand.memory.entry(owner).or_default().changed);
-            let changed = match changed.is_empty() {
-                true => "Nothing changed since you last looked.".into(),
-                false => format!("Changed since you last looked: {}.", changed.join("; ")),
-            };
-            lines.insert(0, format!("You have control. {changed}"));
-        } else if news.is_some() {
-            lines.extend(self.hand.queue.begun(guest));
-        }
-        match news {
-            Some(News::Got | News::Stopped) if held => lines.push(format!(
-                "Your queue waits, because something it was meant for has changed. Put it right with `queue`, or leave it as it is, then say `go`.\n{}",
-                self.hand.queue.show(self.owner(guest))
-            )),
-            Some(News::Lost) => lines.push(format!(
-                "The user took control back. {} Ask them before you go on.",
-                self.hand.queue.size(guest)
-            )),
-            Some(News::Left) => lines.push(format!(
-                "The user has control again, because nothing came from you for a while. {}",
-                self.hand.queue.size(guest)
-            )),
-            _ if holds && !queued => {
-                lines.push("Your queue is empty. Go on, or `give_back` control.".into());
-            }
-            _ => {}
-        }
-        Some(said(lines.join("\n\n")))
+        self.hand
+            .queue
+            .untold(guest)
+            .then(|| said(self.hand.queue.results(guest).join("\n\n")))
     }
 
-    fn stands(&mut self, guest: usize, _: &mut Context<Self>) -> String {
-        let queued = self.hand.queue.size(guest);
-        let who = match self.hand.holder {
-            Some(holder) if holder == guest => "You have control.",
-            Some(_) => "Another AI has control.",
-            None => USER_HAS,
-        };
-        format!("{who} {queued}")
+    fn stands(&mut self, guest: usize, cx: &mut Context<Self>) -> String {
+        format!(
+            "{} {}",
+            self.activity(guest, cx),
+            self.hand.queue.size(guest)
+        )
     }
 
     fn listens(&mut self, guest: usize, listens: bool, cx: &mut Context<Self>) {
+        let idle = self.hand.queue.all(guest).next().is_none();
         if let Some(seat) = self.hand.seat_mut(guest) {
             seat.listens = listens;
-            seat.silent = false;
-            seat.heard = Instant::now();
+            if listens && idle {
+                seat.room = None;
+                seat.left = None;
+            }
+            if listens {
+                seat.away = false;
+                seat.state.clear();
+            }
             cx.notify();
         }
     }
@@ -1425,6 +1572,6 @@ impl Table for Tabs {
         let names = self.hand.names.get(&desk)?;
         let card = name.split('.').next().unwrap_or(name);
         let id = names.find(name).or_else(|| names.find(card))?;
-        self.front.read(cx).card_seen(id)
+        self.front.read(cx).card_picture(id)
     }
 }

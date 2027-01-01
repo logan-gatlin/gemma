@@ -1,5 +1,5 @@
 import { gp, type Color, type Degrees, type Percent, type Picture, type Pixels, type Pull, type Several, type Vector2 } from "@gemma/core";
-import { controlDrag, internal, loose, plugged, rowKeys, vectors } from "@gemma/core/internal.ts";
+import { controlling, internal, loose, plugged, rowKeys, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, readout } from "@gemma/ui";
 import { gripLook } from "./board.ts";
 import { grip, guide } from "./ring.ts";
@@ -143,7 +143,7 @@ export default class Gradient {
         const inner = i > 0 && i < last;
         const keys = inner ? [] : angular ? ["rotation"] : radial ? [i ? "scale" : "position"] : locked ? ["rotation", "scale"] : ["position", "rotation", "scale"];
         if (inner || stops.slice(1, last).some(at => at === stops[i] || angular && at === 1)) keys.push("handles");
-        p.circle(...place, inner ? 7.5 : 9, gripLook(12, { onDrag: controlDrag(keys, onDrag), id: used[i] }));
+        p.circle(...place, inner ? 7.5 : 9, gripLook(12, { onDrag: controlling(keys, onDrag), id: used[i] }));
         if (!given.stops) p.circle(...place, inner ? 4.5 : 5.5, { fill: opaque(colors[i]), stroke: "bright", width: 0.8, opacity: loose(...keys) });
       }
       if (given.stops) shade.stops.forEach((t, i) => p.circle(...gp.within(spotAt(t), face, 12), 5, { fill: opaque(colors[i]), stroke: "cable", width: 2 }));

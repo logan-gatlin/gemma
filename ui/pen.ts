@@ -336,7 +336,8 @@ const { painted, inWords, isColored } = (() => {
         if (isColored(value, kind)) return p.swatch(value, x, y, width, height), whole;
         const medium = screenOf(value), model = medium === "mesh" && media().model(value as Mesh);
         if (medium === "texture" || model) {
-          const picture = model || value as Picture, fault = media().mediaError(picture), frame = fitted(picture);
+          const picture = model || value as Picture, frame = fitted(picture), [left, top, w, h] = frame.box;
+          const fault = media().mediaError(picture, pictureRoom(w, h, left, top));
           if (fault) put(placed(instruments.face(width, height, p => instruments.complain(p, fault)), box) as Element);
           else p.picture(picture, x, y, width, height, { backed: !model });
           return place(frame);

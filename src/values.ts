@@ -608,6 +608,13 @@ export default (api: Shared) => {
       const item = copy[key];
       if (item && typeof item === "object" && !owned.has(item)) {
         if (!seen) seen = new Map([[value, copy]]);
+        if (key === "data" && item instanceof Uint8Array && item.length >= (8 << 20) &&
+          typeof copy.width === "number" && typeof copy.height === "number" &&
+          item.length === 4 * copy.width * copy.height && !seen.has(item)) {
+          const pixels = new Uint8Array(new SharedArrayBuffer(item.length));
+          pixels.set(item);
+          seen.set(item, own(pixels));
+        }
         copy[key] = readOnce(item, seen);
       }
     }

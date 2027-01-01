@@ -532,6 +532,42 @@ async fn a_picture_all_around_lights_what_is_dull_and_shows_in_a_mirror() {
 }
 
 #[tokio::test]
+async fn longitude_wraps_after_a_globe_is_copied_and_reshaped() {
+    let fixture = r#"
+        import { copied } from 'ROOT/libraries/scene/copies.ts';
+        import { moved } from 'ROOT/libraries/scene/moved.ts';
+        import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
+        const supply = ({ camera, repeat }) => {
+            const mesh = surfaceOf("Sphere", [400, 400, 400], 16);
+            const geometry = moved(copied(mesh, [[0, 0, 0]], "Origin").copies, () => ({}));
+            const step = { width: 4, height: 2, data: Float32Array.of(1, 1, 0, 0, 1, 1, 0, 0) };
+            const band = { width: 256, height: 128, data: Float32Array.from({ length: 256 * 128 }, (_, i) => +(i % 256 < 8 || i % 256 >= 248)) };
+            const shader = { source: "input band: texture;\nfn shade(s: Surface) -> vec3f { return vec3f(s.color.r, look(band, s.uv).r, 0.5 + 0.5 * s.normal.x); }",
+                images: [{ picture: band }], numbers: [], lists: [] };
+            return { camera, object0: [{ geometry, material: { image: step, heightMap: step, height: 150, shader, repeat: repeat ?? undefined } }] };
+        };"#
+        .replace("ROOT", env!("GEMMA_TEST_ROOT"));
+    let Some(mut engine) = probe("render", &fixture).await else {
+        return;
+    };
+    let camera = camera(
+        json!({"position":[-500,-400,-700], "lens":"Orthographic", "height":440, "frame":[258,258]}),
+    );
+    let mut draw = |repeat: Value| {
+        let graph = alone("render", json!({"camera":camera, "repeat":repeat}));
+        shoot(&mut engine, &graph).light
+    };
+    let once = draw(Value::Null);
+    let twice = draw(json!([1, 2]));
+    for x in [128, 129] {
+        let at = 4 * (129 * 258 + x);
+        assert!((once[at] - 0.5).abs() < 0.01);
+        assert!(once[at + 1] > 0.99);
+        assert!((once[at + 2] - twice[at + 2]).abs() < 0.002);
+    }
+}
+
+#[tokio::test]
 async fn pictures_of_a_material_act_like_the_numbers_and_slopes_they_show() {
     let tilt = (64_f64 / 127.).asin();
     let ramp = |rise: f64| {

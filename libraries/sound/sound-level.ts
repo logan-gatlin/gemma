@@ -1,6 +1,6 @@
 import { delta, type Pull, type Sound, type Vector2, type Hertz } from "@gemma/core";
 import { past } from "@gemma/core/blocks.ts";
-import { controlDrag, clamp, plugged } from "@gemma/core/internal.ts";
+import { controlling, clamp, plugged } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row } from "@gemma/ui";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.ts";
 import { lamps } from "./meter.ts";
@@ -39,7 +39,7 @@ function scope(band: Vector2 | null, shown: readonly number[]) {
     places.forEach((t, i) => {
       const x = at(t), y = i ? foot - 6 : room.y + 3;
       p.path([[x, room.y - 4], [x, foot]], { stroke: free[i] ? "hand" : "cable", width: 1.6 });
-      p.circle(x, y, 6, { fill: "handle", color: "hand", cursor: "ew-resize", onDrag: controlDrag(keys[i], ({ dx }) => ({
+      p.circle(x, y, 6, { fill: "handle", color: "hand", cursor: "ew-resize", onDrag: controlling(keys[i], ({ dx }) => ({
         [keys[i]]: dx ? Number(pitch(moved(t, dx, 1 / room.w, { min: 0, max: 1 })).toPrecision(5)) : band?.[i],
       })) });
     });

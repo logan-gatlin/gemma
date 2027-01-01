@@ -11,7 +11,7 @@
         "Image": null
       },
       "outputs": {
-        "Image": "cel.image"
+        "Image": "rasterize.image"
       },
       "ends": [
         [-440, 220],
@@ -64,8 +64,8 @@
             "image": "in.Image"
           }
         },
-        "cel": {
-          "kind": "cel",
+        "rasterize": {
+          "kind": "rasterize",
           "at": [2430, 0],
           "inputs": {
             "drawing0": "paint.drawing",

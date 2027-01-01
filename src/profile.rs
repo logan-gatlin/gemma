@@ -1,5 +1,6 @@
 mod socket;
 
+use crate::touch::{Numbers, Spread};
 use gemma::profiler::{Recording, Row};
 use gemma_shared::Real as _;
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,7 @@ pub struct Report {
     pub editor: Hello,
     #[serde(flatten)]
     pub recording: Recording,
+    pub touch: Numbers,
     pub state: Option<State>,
 }
 
@@ -193,6 +195,7 @@ impl fmt::Display for Report {
         let Self {
             editor,
             recording,
+            touch,
             state,
         } = self;
         let seconds = recording.seconds;
@@ -205,6 +208,55 @@ impl fmt::Display for Report {
         )?;
         if !editor.optimized {
             writeln!(f, "This is a debug build. Its Rust code is slower.")?;
+        }
+        let title = |id: &str| {
+            let info = state.as_ref().and_then(|state| state.nodes.get(id));
+            info.map_or(id.to_owned(), |info| info.title.clone())
+        };
+        let line = |f: &mut fmt::Formatter<'_>, name: &str, spread: &Spread| {
+            writeln!(
+                f,
+                "{name}: {:.0} ms, 95 % within {:.0} ms, longest {:.0} ms ({} times)",
+                spread.middle_ms, spread.p95_ms, spread.longest_ms, spread.count
+            )
+        };
+        match &touch.picture {
+            Some(picture) => line(f, "From hand to picture", picture)?,
+            None => writeln!(f, "From hand to picture: nothing was changed")?,
+        }
+        if let Some(hand) = &touch.hand {
+            line(f, "From hand to the thing under it", hand)?;
+        }
+        if let Some(worst) = &touch.worst {
+            let said = worst.said(title);
+            writeln!(f, "The longest, {:.0} ms: {said}", worst.longest())?;
+            for part in &worst.chain {
+                write!(f, "{:>9.1} ms  {}", part.ms, part.part)?;
+                if part.times > 1 {
+                    write!(f, ", {} times", part.times)?;
+                }
+                writeln!(f)?;
+            }
+            for ran in &worst.ran {
+                let node = title(&ran.node);
+                writeln!(
+                    f,
+                    "{:>9.1} ms    {} {node}, {} times",
+                    ran.ms, ran.stage, ran.times
+                )?;
+            }
+        }
+        if touch.lost > 0 {
+            writeln!(f, "No picture came: {} times", touch.lost)?;
+        }
+        if let Some(stuck) = &touch.stuck {
+            line(f, "The window did not answer", stuck)?;
+        }
+        if let Some(gaps) = &touch.gaps {
+            line(f, "Gaps between two pictures", gaps)?;
+        }
+        if let Some(ticks) = &touch.late_ticks {
+            line(f, "Ticks came late by", ticks)?;
         }
         match state {
             None => writeln!(f, "The window did not answer. Its main thread is stuck.")?,
@@ -408,6 +460,7 @@ mod tests {
                 ],
                 counters: [("ticks".into(), 1000)].into(),
             },
+            touch: Numbers::default(),
             state: Some(State {
                 running: true,
                 ticks: 1000,

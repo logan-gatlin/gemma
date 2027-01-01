@@ -52,12 +52,9 @@ declare global {
     forDisplay(value: PictureSource): Picture;
     model(mesh: Mesh): Picture | undefined;
     about(picture: Picture): { readonly texture: { readonly format: gemma.Format } };
-    view(picture: PictureSource): Size & { readonly video?: boolean; readonly format: gemma.Format | "bgra8"; readonly print: Print } | null;
-    glance(picture: Picture): gemma.Glance | null;
-    pixelsAs<F extends gemma.Format>(given: gemma.Glance, format: F): gemma.Samples[F];
-    shrink(size: Size & { readonly format: gemma.Format }, data: ArrayLike<number>, columns: number, rows: number): { readonly data: ArrayLike<number> };
+    view(picture: Picture, room: Vector2): Size & { readonly print: Print } | null;
     print(bytes: ArrayLike<number>): Print;
-    mediaError(picture: PictureSource): string | null;
+    mediaError(picture: PictureSource, room?: Vector2): string | null;
     nodeError(): string | null;
     nodeWaits(): string | null;
     kindOf(key: string): Kind | undefined;
@@ -83,10 +80,11 @@ declare global {
     tracks?: Map<string, Travel | Steady | Stay | InkTrace>;
   }
   interface Card {
+    readonly density: number;
     readonly slots?: Table<{ readonly rack: boolean; readonly items: readonly { readonly node: string }[] }>;
     readonly guest?: boolean;
     readonly canvases?: Generator<void, void>[];
-    prepare(paint: () => boolean): boolean;
+    prepare(paint: (limit?: number) => boolean): boolean;
     readonly inputs: Table<"required" | "override" | "optional">;
     readonly refused: Table<Refused>;
     readonly stray: readonly string[];

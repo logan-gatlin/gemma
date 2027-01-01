@@ -74,7 +74,7 @@ export default (api: Surroundings) => {
       const reader = watch.node, own = frame, shut = !!reader?.shut;
       if (reader) reader.shut = false;
       if (own) enter(own.step, own.raw, { data: this, clock: own.clock });
-      const start = probe.on ? probe.now() : 0;
+      const start = probe.on ? probe.now() : 0, at = clocks.wall();
       try {
         const result = own?.clock ? clocks.within(own.clock, work, () => {}) : work();
         if (this.failed) throw this.failed;
@@ -92,6 +92,7 @@ export default (api: Surroundings) => {
         if (own) leave(reader);
         if (own && reader && needed) for (const proof of needed) (reader.proofs ??= new Set()).add(proof);
         if (reader) reader.shut = shut;
+        if (maker && maker.id !== reader?.id) probe.ran("execute", maker.id, clocks.wall() - at);
         if (probe.on && maker && maker.id !== reader?.id) probe.add(previewing || probe.preview ? "preview" : "execute", maker.id, start);
       }
     }

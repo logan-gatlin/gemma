@@ -15,8 +15,10 @@ use std::{
 
 #[derive(Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct PreviewView {
+    pub density: Option<f32>,
     pub rate: Option<f64>,
     pub motion: bool,
+    pub touch: u64,
     pub windows: Value,
     pub held: Option<String>,
     pub popup: Value,
@@ -73,6 +75,8 @@ struct Report {
     sample: Option<String>,
     flowing: Option<Vec<String>>,
     late: bool,
+    touch: u64,
+    behind: HashMap<String, u64>,
 }
 
 impl Samples {
@@ -104,6 +108,22 @@ impl Samples {
             }
             None => self.lost = true,
         }
+    }
+
+    fn released(&self) -> Vec<u64> {
+        let mut actions = self.actions.lock().unwrap();
+        let mut released = std::mem::take(&mut actions.released);
+        if actions.until_sweep == 0 {
+            actions.screens.retain(|key, screen| {
+                screen.displays.retain(|display| display.strong_count() > 0);
+                if screen.displays.is_empty() {
+                    released.push(*key);
+                }
+                !screen.displays.is_empty()
+            });
+            actions.until_sweep = actions.screens.len();
+        }
+        released
     }
 
     fn accept(&mut self, report: &mut Report) {
@@ -139,6 +159,32 @@ impl Bun {
         screen.displays.iter().find_map(Weak::upgrade)
     }
 
+    pub fn landed(&mut self) -> Result<Option<Snapshot>, String> {
+        if self.samples.lost || self.samples.live.is_none() {
+            return Ok(None);
+        }
+        self.samples.lost = true;
+        let released = self.samples.released();
+        let response = self.request(&json!(["landed", released]))?;
+        let (mut report, blocks): (Report, _) = decode(response)?;
+        let ids = report.selected.take().unwrap_or_default();
+        let painted = report.cards.take().ok_or("Missing card drawings")?;
+        let Some(shown) = &mut self.samples.live else {
+            return Ok(None);
+        };
+        let direct = shown.finish(painted, blocks, &self.samples.actions, &ids)?;
+        self.samples.lost = false;
+        Ok((!ids.is_empty()).then(|| Snapshot {
+            direct,
+            revision: 0,
+            parent: None,
+            remote: None,
+            flowing: Arc::default(),
+            later: HashSet::new(),
+            report,
+        }))
+    }
+
     pub fn snapshot(
         &mut self,
         visible: Arc<[String]>,
@@ -151,8 +197,9 @@ impl Bun {
         let revision = NEXT.fetch_add(1, Ordering::Relaxed);
         let (view, _) = request;
         let direct = json!({
-            "rate": view.rate, "motion": view.motion, "windows": view.windows,
-            "held": view.held, "popup": view.popup, "faces": view.faces, "peer":self.samples.peer,
+            "pixels": self.samples.checks.as_ref().map(|_| (RemoteCards::LIMIT - 2 * RemoteCards::BUDGET) / 4),
+            "density": view.density, "rate": view.rate, "motion": view.motion, "windows": view.windows,
+            "held": view.held, "popup": view.popup, "faces": view.faces, "touch": view.touch, "peer":self.samples.peer,
         });
         let fresh = std::mem::replace(&mut self.samples.lost, true);
         let mut later = std::mem::take(&mut self.later);
@@ -173,6 +220,7 @@ impl Bun {
                     && old.revision == ticket.revision
                     && old.starts == self.starts
                     && old.resets == self.resets
+                    && old.view.density == view.density
                     && old.view.rate == view.rate
                     && old.view.motion == view.motion
                     && old.view.windows == view.windows
@@ -219,21 +267,7 @@ impl Bun {
             ids
         });
         let starts = self.starts;
-        let released = {
-            let mut actions = self.samples.actions.lock().unwrap();
-            let mut released = std::mem::take(&mut actions.released);
-            if actions.until_sweep == 0 {
-                actions.screens.retain(|key, screen| {
-                    screen.displays.retain(|display| display.strong_count() > 0);
-                    if screen.displays.is_empty() {
-                        released.push(*key);
-                    }
-                    !screen.displays.is_empty()
-                });
-                actions.until_sweep = actions.screens.len();
-            }
-            released
-        };
+        let released = self.samples.released();
         let channels = std::mem::take(&mut self.channels);
         let response = self.request(&json!(["snapshot", {
             "view": direct, "checks":self.samples.checks,
@@ -261,6 +295,9 @@ impl Bun {
         let painted = report.cards.take().ok_or("Missing card drawings")?;
         self.samples.accept(&mut report);
         let shown = self.samples.live.get_or_insert_with(Shown::default);
+        for id in &painted.hidden {
+            self.samples.sent.rows.remove(id);
+        }
         let direct = shown.finish(painted, blocks, &self.samples.actions, ids)?;
         let remote = self.samples.remote.as_deref();
         let mut flowing = self.samples.flowing.clone();
@@ -352,6 +389,7 @@ impl Snapshot {
         let late = any(|sheet| sheet.waits);
         let late = self.report.late || late;
         Ok(PreviewFrame {
+            hidden: self.direct.hidden.clone(),
             flowing: self.flowing.clone(),
             displays,
             channels: self.report.channels.clone(),
@@ -368,6 +406,8 @@ impl Snapshot {
                 .iter_mut()
                 .flat_map(|sheet| sheet.looked.drain())
                 .collect(),
+            touch: self.report.touch,
+            behind: self.report.behind.clone(),
             basis: Basis {
                 revision: self.revision,
                 parent: self.parent,
@@ -417,6 +457,7 @@ impl<T> Index<&u64> for Numbered<T> {
 }
 
 pub struct PreviewFrame {
+    pub hidden: Vec<String>,
     pub flowing: Arc<HashSet<Endpoint>>,
     pub displays: BTreeMap<String, Arc<RawValue>>,
     pub parts: Numbered<Arc<RawValue>>,
@@ -425,6 +466,8 @@ pub struct PreviewFrame {
     pub sample: Option<String>,
     pub errors: BTreeMap<String, String>,
     pub looked: HashMap<String, bool>,
+    pub touch: u64,
+    pub behind: HashMap<String, u64>,
     pub animate: bool,
     pub late: bool,
     pub transitioning: bool,
@@ -448,6 +491,11 @@ impl Basis {
                 revision: self.revision,
                 again: again.clone(),
             })
+    }
+
+    pub fn again(&self, id: &str) -> bool {
+        let again = self.again.as_deref().unwrap_or_default();
+        again.iter().any(|waiting| waiting == id)
     }
 
     pub fn defer(&mut self) {
@@ -491,6 +539,7 @@ struct Painted {
     parts: Vec<(u64, Arc<RawValue>)>,
     prints: Vec<u64>,
     dropped: Vec<u64>,
+    hidden: Vec<String>,
     waits: bool,
     animate: bool,
     awake: bool,
@@ -509,6 +558,7 @@ pub struct Presenter {
 
 #[derive(Clone, Default)]
 struct Sheet {
+    hidden: Vec<String>,
     used: HashMap<String, Vec<u64>>,
     again: Vec<String>,
     displays: BTreeMap<String, Arc<RawValue>>,
@@ -524,6 +574,9 @@ struct Sheet {
 
 impl Shown {
     fn update(&mut self, painted: &mut Painted, blocks: Vec<Vec<u8>>) -> Result<(), String> {
+        for id in &painted.hidden {
+            self.displays.remove(id);
+        }
         self.displays.extend(painted.displays.drain());
         if !painted.parts.is_empty() || !painted.dropped.is_empty() {
             let parts = Arc::make_mut(&mut self.parts);
@@ -555,7 +608,7 @@ impl Shown {
         actions: &Mutex<Actions>,
         ids: &[String],
     ) -> Result<Sheet, String> {
-        if !painted.hands.is_empty() {
+        if !painted.hands.is_empty() || !painted.hidden.is_empty() {
             let mut actions = actions.lock().unwrap();
             for (id, key, _) in painted.hands.drain(..) {
                 if let Some(display) = painted.displays.get(&id) {
@@ -574,6 +627,7 @@ impl Shown {
             .collect();
         self.update(&mut painted, blocks)?;
         Ok(Sheet {
+            hidden: painted.hidden,
             used: painted.used,
             again: painted.again,
             displays: ids

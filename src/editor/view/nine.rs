@@ -171,7 +171,19 @@ pub(super) fn clockwise(choices: &mut [Choice]) {
     }
 }
 
-pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
+pub(super) fn arrange(mut choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
+    if choices.len() > ORDER.len()
+        && choices
+            .iter()
+            .any(|choice| matches!(choice.item, Item::Untangle(_)))
+    {
+        choices.retain(Choice::there);
+        if choices.len() > ORDER.len() {
+            for choice in &mut choices[ORDER.len() - 2..] {
+                choice.seat = None;
+            }
+        }
+    }
     let mut nine: [Option<Choice>; 9] = array::from_fn(|_| None);
     let mut loose = vec![];
     let fixed = |choice: &Choice| choice.stand == Stand::Always;

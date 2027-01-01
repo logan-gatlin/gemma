@@ -1,9 +1,9 @@
-import { toScreen, type Picture, type Vector2, type Range } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { glance, toScreen, type Picture, type Vector2, type Range } from "@gemma/core";
+import { clamp, diagram } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { lab } from "./matrices.ts";
-import { alike, pixelsAs } from "./pass.ts";
-import { foreseePass, pass } from "./shading.ts";
+import { alike } from "./pass.ts";
+import { foreseePass, pass, shaded } from "./shading.ts";
 import { extent } from "./size.ts";
 
 const width = 512, height = 300, limits = { min: 0, max: 1 };
@@ -26,10 +26,13 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 const probe = `input image: texture;
 input point: vec2f;
-fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(point), 0); }`;
+fn draw(at: vec2f) -> vec4f { return vec4f(textureLoad(image, vec2i(point), 0)[i32(at.x)], 0, 0, 1); }`;
+const single = { format: "r32f" } as const;
 
-function reading(image: Picture, point: Vector2) {
-  const [r, g, b, a] = pixelsAs(pass(probe, { image, point, size: [1, 1] }).image, "rgba16f");
+function reading(pixel: Picture) {
+  const seen = glance(pixel);
+  if (!seen) return;
+  const [r, g, b, a] = seen.data;
   if (!a) return "Transparent";
   const [red, green, blue] = [r, g, b].map(c => Math.round(255 * clamp(toScreen(c / a))));
   const [l, u, v] = lab([r / a, g / a, b / a]).map(n => (Math.round(n * 10) / 10).toFixed(1));
@@ -43,6 +46,8 @@ function framing(image: Picture, place: Vector2, zoom: string) {
   const start = [width, height].map((n, i) => n / 2 - point[i] * by - Math.floor(by / 2));
   return { by, point, start, counts };
 }
+
+interface Seen { readonly view: Picture; readonly pixel: Picture }
 
 type Row = {
   /** The picture to inspect. */
@@ -66,26 +71,25 @@ export default class Loupe {
   clipped = false;
   safe = false;
 
-  private sample?: string;
-
   execute({ image, other }: Row) {
-    foreseePass(() => [code, probe]);
-    this.sample = undefined;
+    foreseePass(() => [code]);
+    foreseePass(() => [probe], single);
     if (other && !alike(image, other)) throw `The pictures must be the same size. They are ${extent(image)} and ${extent(other)}`;
-    const { point } = framing(image, this.place, this.zoom);
-    this.sample = reading(other && Math.round(width * this.split) > width / 2 ? other : image, point);
+    const { by, point, start } = framing(image, this.place, this.zoom), line = other ? Math.round(width * this.split) : 0;
+    diagram({
+      view: pass(code, { image, other: other ?? image, start, zoom: by, line, clipped: this.clipped, size: [width, height] }).image,
+      pixel: shaded(probe, { image: other && line > width / 2 ? other : image, point, size: [4, 1] }, single).image,
+    } satisfies Seen);
   }
 
   display({ image, other }: Partial<Row>) {
-    const { zoom, place, split, clipped, safe } = this;
+    const { zoom, place, split, safe } = this;
     const frame = image && (!other || alike(image, other)) && framing(image, place, zoom);
-    const line = other ? Math.round(width * split) : 0;
-    const view = image && frame && pass(code, { image, other: other ?? image, start: frame.start, zoom: frame.by, line, clipped, size: [width, height] })?.image;
-    const sample = image && frame && this.sample;
+    const seen = frame ? diagram<Seen>() : undefined;
     const picture = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
-      if (!view || !image || !frame) return;
-      p.show(view, 0, 0, width, height);
+      if (!seen || !image || !frame) return;
+      p.show(seen.view, 0, 0, width, height);
       const { by, counts, start } = frame;
       p.rect(0, 0, width, height, { cursor: "grab", onDrag: ({ dx, dy }) => {
         const shift = (axis: 0 | 1, byPixels: number) => counts[axis] ? clamp(place[axis] - byPixels / (counts[axis] * by)) : place[axis];
@@ -105,10 +109,12 @@ export default class Loupe {
         p.path(`M${grip - 3} 10l-3 3 3 3M${grip + 3} 10l3 3-3 3`, { stroke: "bright", width: 1.4 });
         p.rect(grip - 11, 0, 22, height, { cursor: "ew-resize", onDrag: ({ dx }) => { this.split = moved(split, dx, 1 / width, limits); } });
       }
+      if (place.some(at => at !== 0.5)) p.show("Center", width - 76, height - 38, 68, 30, { fill: "key", onPress: () => { this.place = [0.5, 0.5]; } });
     }).overflowHidden().ports({ input: "image" });
     const meter = canvas(width, 26, p => {
       p.rect(0, 0, width, 26, "glass");
-      if (sample) p.show(sample, 8, 0, width - 16, 26, { size: 14, color: "cable" });
+      const words = seen && reading(seen.pixel);
+      if (words) p.show(words, 8, 0, width - 16, 26, { size: 14, color: "cable" });
     }).ports({ input: "other" });
     return plate(picture, meter, row(field("zoom", { label: "" }).width(185), field("clipped").width(148), field("safe", { label: "Safe areas" }).width(165)));
   }

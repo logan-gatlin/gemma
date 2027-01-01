@@ -200,6 +200,12 @@ export default (api: Surroundings) => {
     return false;
   }
 
+  function behind(step: Step, files?: ReadonlyMap<string, string>) {
+    const place = (id: string) => order.findIndex(one => one.id === id);
+    return !!files && files.entries().some(([key, stamp]) => is(key) && !fits(key, stamp) &&
+      (key === prefix ? channels().senders : [winner(key)?.spot[0]]).every(id => id === undefined || place(id) < place(step.id)));
+  }
+
   function learn(roles: Set<string>, id: string) {
     if (roles.has(id)) return;
     roles.add(id);
@@ -400,7 +406,7 @@ export default (api: Surroundings) => {
         group.set(from, strength);
       }
       for (const [name, from] of sending) send(name, from, 0);
-      for (const [id, names] of latest) for (const [name, last] of names) send(name, index.get(id), last);
+      for (const sent of [latest, writing]) for (const [id, names] of sent) for (const [name, last] of names) send(name, index.get(id), last);
       for (const [name, group] of past) if (is(name)) {
         for (const { spot } of group.values()) send(name, index.get(spot[0]), held);
         send(name, index.get(top(group)!.spot[0]), Infinity);
@@ -628,7 +634,7 @@ export default (api: Surroundings) => {
   }
 
   return {
-    begin, within, finish, subscriptions, broadcasts, receive, read, write, release, claim, accept, before: (step: Step) => before.get(step), arrange, reset, is, start: () => ++serial,
+    begin, within, finish, subscriptions, broadcasts, receive, read, write, release, claim, accept, before: (step: Step) => before.get(step), behind, arrange, reset, is, start: () => ++serial,
     released,
     delays(measure: (from: string, to: string, stream: Stream) => void) {
       for (const { id, name, stream } of streams.values()) if (stream.presented !== undefined) {

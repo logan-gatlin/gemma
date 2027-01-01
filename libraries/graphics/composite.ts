@@ -153,7 +153,7 @@ export default class Composite {
   static meta = {
     name: "Composite", accent: "#ff9ec4",
     description: "Lay pictures on one another",
-    tags: ["over", "merge", "blend", "layer", "layers", "stack", "add", "difference", "opacity", "fade", "overlay", "screen", "subtract", "lighten", "darken", "multiply", "soft light", "hard light", "color dodge", "color burn", "hue", "color", "luminosity", "tint", "blend mode", "picture", "crossfade", "dissolve", "transition", "background", "foreground", "on top", "collage", "blend pictures", "mix pictures", "weights", "average", "double exposure"],
+    tags: ["glow", "parallax", "over", "merge", "blend", "layer", "layers", "stack", "add", "difference", "opacity", "fade", "overlay", "screen", "subtract", "lighten", "darken", "multiply", "soft light", "hard light", "color dodge", "color burn", "hue", "color", "luminosity", "tint", "blend mode", "picture", "crossfade", "dissolve", "transition", "background", "foreground", "on top", "collage", "blend pictures", "mix pictures", "weights", "average", "double exposure"],
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
       <path d="M6 5.6V2h10.2v9h-3.6"/>
       <rect x="1.8" y="5.6" width="10.8" height="10.4" rx="1" fill="currentColor" fill-opacity="0.35"/>

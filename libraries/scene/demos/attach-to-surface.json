@@ -103,25 +103,21 @@
       "values": { "intensity": 0.45, "color": [0.8, 0.88, 1, 1] }
     },
     "pin": {
-      "name": "Pin to Face",
+      "name": "Pin to Globe",
       "inputs": { "Item": null, "Mesh": "mesh.mesh" },
       "outputs": { "Result": "attach-to-surface.transform" },
       "nodes": {
         "attach-to-surface": {
           "kind": "attach-to-surface",
-          "inputs": { "across": "math-3.result", "face": "math.result", "mesh": "in.Mesh", "up": "math-6.result" },
-          "values": { "rotation": 0 }
+          "inputs": { "across": "around.result", "mesh": "in.Mesh", "up": "latitude.result" }
         },
-        "math": { "kind": "@gemma/math#math", "inputs": {"a": "math-2.result"}, "values": {"op": "Floor"} },
-        "math-2": { "kind": "@gemma/math#math", "inputs": {"a": "in.Item"}, "values": {"op": "Divide", "b": 9} },
-        "math-3": { "kind": "@gemma/math#math", "inputs": {"a": "math-4.result"}, "values": {"op": "Divide", "b": 3} },
-        "math-4": { "kind": "@gemma/math#math", "inputs": {"a": "math-5.result"}, "values": {"op": "Add", "b": 0.5} },
-        "math-5": { "kind": "@gemma/math#math", "inputs": {"a": "in.Item"}, "values": {"op": "Mod", "b": 3} },
-        "math-6": { "kind": "@gemma/math#math", "inputs": {"a": "math-7.result"}, "values": {"op": "Divide", "b": 3} },
-        "math-7": { "kind": "@gemma/math#math", "inputs": {"a": "math-8.result"}, "values": {"op": "Add", "b": 0.5} },
-        "math-8": { "kind": "@gemma/math#math", "inputs": {"a": "math-9.result"}, "values": {"op": "Mod", "b": 3} },
-        "math-9": { "kind": "@gemma/math#math", "inputs": {"a": "math-10.result"}, "values": {"op": "Floor"} },
-        "math-10": { "kind": "@gemma/math#math", "inputs": {"a": "in.Item"}, "values": {"op": "Divide", "b": 3} }
+        "around": { "kind": "@gemma/math#math", "inputs": { "a": "in.Item" }, "values": { "op": "Multiply", "b": 0.381966 } },
+        "height": { "kind": "@gemma/math#math", "inputs": { "a": "in.Item" }, "values": { "op": "Subtract", "b": 26.5 } },
+        "level": { "kind": "@gemma/math#math", "inputs": { "a": "height.result" }, "values": { "op": "Divide", "b": 27 } },
+        "cube": { "kind": "@gemma/math#math", "inputs": { "a": "level.result" }, "values": { "op": "Power", "b": 3 } },
+        "spread": { "kind": "@gemma/math#math", "inputs": { "a": "cube.result" }, "values": { "op": "Multiply", "b": 0.36 } },
+        "angle": { "kind": "@gemma/math#math", "inputs": { "a": "level.result", "b": "spread.result" } },
+        "latitude": { "kind": "@gemma/math#linear-interpolate", "inputs": { "progress": "angle.result" }, "values": { "toLow": 0.5, "toHigh": 0.8 } }
       }
     },
     "places": {

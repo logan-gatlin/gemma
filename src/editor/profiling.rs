@@ -1,10 +1,15 @@
-use super::{Editor, Tabs};
-use crate::profile::{self, Ask, NodeInfo, State};
+use super::{Drag, Editor, Tabs};
+use crate::{
+    profile::{self, Ask, NodeInfo, State},
+    touch,
+};
 use futures::{StreamExt as _, channel::mpsc};
 use gemma::profiler::{self, Span};
-use gpui::{AnyElement, Context, IntoElement as _, Styled as _, canvas};
+use gpui::{AnyElement, Context, IntoElement as _, Styled as _, Window, canvas};
+use serde_json::json;
 use std::{
     cell::RefCell,
+    collections::BTreeMap,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -36,6 +41,123 @@ impl Tabs {
             }
         })
         .detach();
+    }
+}
+
+impl Tabs {
+    pub(super) fn serve_touch(window: &mut Window, cx: &mut Context<Self>) {
+        let mut asked = crate::touch::watch(window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(ask) = asked.next().await {
+                match ask {
+                    touch::Ask::Alive(at) => {
+                        let Ok(dirty) = cx.update(|window, _| window.is_dirty()) else {
+                            break;
+                        };
+                        touch::alive(at, dirty);
+                    }
+                    touch::Ask::Scene(whole, reply) => {
+                        let scene = this.update_in(cx, |tabs, window, cx| {
+                            let editor = tabs.front.clone();
+                            let mut scene =
+                                editor.update(cx, |editor, _| editor.slow_scene(whole, window));
+                            scene.facts["an AI at work"] = json!(tabs.hand.holder.is_some());
+                            scene
+                        });
+                        if let Ok(scene) = scene {
+                            let _ = reply.send(scene);
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+}
+
+impl Editor {
+    fn slow_scene(&mut self, whole: bool, window: &Window) -> touch::Scene {
+        let worker = &self.worker;
+        let graph = &worker.snapshot.graph;
+        let mut names = BTreeMap::new();
+        let mut kinds = BTreeMap::<&str, usize>::new();
+        for node in &graph.nodes {
+            let kind = worker.library.get(&node.kind);
+            let kind = kind.map_or(node.kind.as_str(), |entry| entry.stem.as_str());
+            *kinds.entry(kind).or_default() += 1;
+            names.insert(
+                node.id.clone(),
+                (worker.title(node).to_owned(), kind.to_owned()),
+            );
+        }
+        let seen = self.canvas.in_sight();
+        let seen = seen
+            .iter()
+            .map(|id| names.get(id).map_or(id, |(title, _)| title));
+        let size = window.viewport_size();
+        let card = window.gpu_specs();
+        let facts = json!({
+            "window": [f32::from(size.width), f32::from(size.height)],
+            "density": window.scale_factor(),
+            "graphics card": card.map(|card| format!("{} {}", card.device_name, card.driver_info)),
+            "kinds": kinds,
+            "cables": graph.connections.len(),
+            "groups": graph.groups.len(),
+            "view": [self.camera.pan.x, self.camera.pan.y, self.camera.scale()],
+            "in sight": seen.collect::<Vec<_>>(),
+            "running": worker.status.runs(),
+            "speed": worker.status.speed,
+            "ticks": graph.ticks,
+            "exports": self.exports.len(),
+            "films": self.film.is_some(),
+        });
+        let ready = whole && !worker.starting();
+        let sizes = ready.then(|| worker.ask(|live| live.sizes().unwrap_or_default()));
+        let root = worker.file().and_then(|file| file.parent());
+        let root = root.map(std::path::Path::to_owned);
+        let workspace = (ready && root.is_some()).then(|| {
+            let layout = self.layout();
+            let workspace = self.worker.capture(layout);
+            Box::new(move || workspace.text()) as Box<dyn FnOnce() -> String + Send>
+        });
+        touch::Scene {
+            root,
+            names,
+            facts,
+            sizes,
+            workspace,
+        }
+    }
+}
+
+impl Editor {
+    pub(super) fn tell_drag(&self) {
+        thread_local!(static SHOWN: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) });
+        let shown = [
+            usize::from(self.library_open()),
+            usize::from(self.popup.is_some() || self.picker.is_some() && !self.library_open()),
+            self.levels.groups().len(),
+        ];
+        let was = SHOWN.replace(shown);
+        if shown[0] > was[0] {
+            crate::touch::does(crate::touch::LIBRARY, "", "");
+        } else if shown[1] > was[1] {
+            crate::touch::does(crate::touch::MENU, "", "");
+        } else if shown[2] != was[2] {
+            crate::touch::does(crate::touch::GROUP, "", "");
+        }
+        let (verb, node) = match &self.drag {
+            Some(Drag::Create { kind, .. }) => ("carried", kind.as_str()),
+            Some(Drag::Swap(swap, _)) => ("carried", swap.kind.as_str()),
+            Some(Drag::Move(carry)) => ("moved", carry.grip().as_str()),
+            Some(Drag::Clip(_)) => ("moved a clip", ""),
+            Some(Drag::Marquee { .. }) => ("selected cards", ""),
+            Some(Drag::Pan { .. }) => ("moved the canvas", ""),
+            Some(Drag::Wire { .. }) => ("pulled a cable", ""),
+            Some(Drag::Jack { socket, .. }) => ("pulled a cable", socket.endpoint.node.as_str()),
+            Some(Drag::Control(_)) | None => return,
+        };
+        crate::touch::does(verb, node, "");
     }
 }
 

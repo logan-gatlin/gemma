@@ -41,7 +41,7 @@ export default class Render {
   static meta = {
     name: "Render",
     description: "Draw meshes, dots, lines and Gaussian splats through a camera, with a depth map and an object map",
-    tags: ["3d", "gaussian splat", "draw", "picture", "image", "mesh", "surface", "shade", "shading", "light", "lighting", "lamp", "depth",
+    tags: ["stars", "particles", "dots", "3d", "gaussian splat", "draw", "picture", "image", "mesh", "surface", "shade", "shading", "light", "lighting", "lamp", "depth",
       "depth map", "occlusion", "antialiasing", "anti-aliasing", "aa", "camera", "scene", "view", "raster", "resolution"],
     accent: "#8fd0c0",
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

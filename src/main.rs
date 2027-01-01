@@ -26,6 +26,7 @@ mod shot;
 #[path = "../tests/shown/mod.rs"]
 mod shown;
 mod sound_file;
+mod touch;
 mod vector;
 mod windows;
 
@@ -171,6 +172,7 @@ fn main() {
             return;
         }
         Some("profile") => exit(profile::command(words)),
+        Some("slow") => exit(touch::command(words)),
         Some("export") => exit(export::command(words, setup)),
         Some("retry") => {
             let (Some(name), Some(reason)) = (words.next(), words.next()) else {
@@ -198,7 +200,7 @@ fn main() {
         Some(path) if editor::ask_for(path) => begin(),
         Some(_) => {
             eprintln!(
-                "Usage: gemma [PROJECT | play | lend | pack | page | profile | export | shot | demos | windows | kinds | mcp | version | install | remove]"
+                "Usage: gemma [PROJECT | play | lend | pack | page | profile | slow | export | shot | demos | windows | kinds | mcp | version | install | remove]"
             );
             exit(2)
         }

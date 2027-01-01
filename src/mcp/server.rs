@@ -29,17 +29,14 @@ const BAD_WORDS: i32 = -32602;
 const BAD_JSON: i32 = -32700;
 const OTHER_VERSION: i32 = -32022;
 
-const FIRST: &str = "Gemma is a node editor that is open on the user's screen. You sit beside them at the same table: you have a pointer of your own with your name on it, and they see what you do.
+const FIRST: &str = "Gemma is open on the user’s screen. Start with `call_me`, then use its mark as `as` in every call.
+Listen with `wait` and renew it after a quiet timeout. End your turn when asked to leave or after half an hour of quiet. If your client moves `wait` to the background, end your turn. Its answer wakes you.
+User messages come first in any reply. Use `look` to see the project. Questions need no edits. Work only when asked.
+`do` starts automatically and pauses for the user. If a message arrives mid-batch, the steps continue. Revise with `queue` or `wait` for the result. Never resend a batch.
+Search by purpose with `find` and connect small existing nodes so the user can change each part. Only write a node for a step no combination can do, and explain why.
+Check the result with `picture` or `film`. Answer in `say`, then return to `wait`.";
 
-- Begin with `call_me`: say your name and get your mark, the `as` of every other call. Then `look`: it says in text what the user sees. That is enough to find your way; `picture` and `film` are only for judging how something looks or moves.
-- Only one of you has control at a time, at first the user. A switch on their screen hands it over. While the user has it you may `look`, `find` and `point`; what you `do` goes into your queue, and the switch says “Claude wants to <task>”. So write `task` as a short, honest sentence (“count the button presses”).
-- `wait` for control. Meanwhile you can still `look` and change your queue. If control doesn't come, end your turn and tell the user that the switch in Gemma lets you go on. Never send a batch twice.
-- When control comes, `wait` tells what the user changed and which queued steps no longer fit. Put them right with `queue`, then `go`.
-- While you have control your steps are played before the user's eyes and their hands are off the project. `give_back` as soon as you are done or need an answer from them.
-- `point` at things when you explain them, and leave alone what you were not asked about.
-- `docs` has the pages of the website about writing nodes, with a link for every part. Give the user these links.";
-
-const WAIT: &str = "Wait until there is something for you: control comes to you, the user takes it back or changes what your queue builds on, or the given batch has ended. Your other calls go on meanwhile. Ends by itself after a while; then wait again or end your turn.";
+const WAIT: &str = "Listen for the user’s message, answer, Stop or a batch result. A quiet timeout means you can listen again.";
 const CALL_ME: &str = "Take a seat: your name on your pointer as the user should read it, e.g. \"Claude\". Answers with your mark, the `as` of every other call. Once at the start of a conversation; with `as`, a new name for the pointer you have.";
 const MARK: &str = "Your mark, from `call_me`.";
 const CLOSED: &str = "Gemma was closed before it answered. The next call opens it again. `look` at what is there before you do anything again.";
@@ -58,29 +55,33 @@ struct Desk {
     count: u64,
     editor: Option<Arc<Socket>>,
     patience: u64,
+    post: Option<std::sync::mpsc::Sender<Post>>,
 }
 
 enum Post {
     Order(u64, Value),
     Back(u64),
+    Read(u64),
 }
 
 #[derive(Clone, Default)]
 struct Server(Arc<Mutex<Desk>>);
 
-fn send(message: &Value) {
+fn send(message: &Value) -> bool {
     let mut line = message.to_string();
     line.push('\n');
     let mut out = stdout().lock();
-    let _ = out.write_all(line.as_bytes()).and_then(|()| out.flush());
+    out.write_all(line.as_bytes())
+        .and_then(|()| out.flush())
+        .is_ok()
 }
 
-fn answer(id: &Value, new: bool, mut result: Value) {
+fn answer(id: &Value, new: bool, mut result: Value) -> bool {
     if new {
         result["resultType"] = "complete".into();
         result["_meta"] = json!({ format!("{META}/serverInfo"): own() });
     }
-    send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+    send(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
 fn refuse(id: &Value, code: i32, message: &str, data: Value) {
@@ -147,14 +148,24 @@ fn tools() -> Vec<Value> {
     let door = [
         tool("call_me", CALL_ME, seated(name, false), Does::Shows),
         tool("wait", WAIT, seated(wait, true), Does::Reads),
-        tool("docs", docs::TOLD, docs::schema(), Does::Reads),
+        tool(
+            "docs",
+            docs::TOLD,
+            seated(docs::schema(), false),
+            Does::Reads,
+        ),
         tool(
             "picture",
             picture::PICTURE,
-            picture::schema(false),
+            seated(picture::schema(false), false),
             Does::Reads,
         ),
-        tool("film", picture::FILM, picture::schema(true), Does::Reads),
+        tool(
+            "film",
+            picture::FILM,
+            seated(picture::schema(true), false),
+            Does::Reads,
+        ),
     ];
     table.chain(door).collect()
 }
@@ -222,7 +233,7 @@ fn wrong(name: &str, schema: &Value, with: &mut Value) -> Option<String> {
 fn patience(client: &Value) -> u64 {
     let name = client["name"].as_str().unwrap_or_default();
     if name.starts_with("claude-code") {
-        3600
+        28800
     } else if name.starts_with("codex") {
         270
     } else {
@@ -280,22 +291,33 @@ impl Server {
             return;
         };
         drop(desk);
-        let result =
-            match told["failed"].as_str() {
-                Some(why) => said(why, true),
-                None => {
-                    let content = told["said"].as_array().into_iter().flatten();
-                    let content = content.map(|part| match part["picture"].as_str() {
-                    Some(data) => {
-                        let kind = if data.starts_with("/9j/") { "jpeg" } else { "png" };
-                        json!({"type": "image", "data": data, "mimeType": format!("image/{kind}")})
-                    }
-                    None => json!({"type": "text", "text": part["text"]}),
-                });
-                    json!({"content": content.collect::<Vec<_>>(), "isError": false})
+        let mut content: Vec<_> = told["said"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|part| match part["picture"].as_str() {
+                Some(data) => {
+                    let kind = if data.starts_with("/9j/") {
+                        "jpeg"
+                    } else {
+                        "png"
+                    };
+                    json!({"type": "image", "data": data, "mimeType": format!("image/{kind}")})
                 }
-            };
-        answer(&call.id, call.new, result);
+                None => json!({"type": "text", "text": part["text"]}),
+            })
+            .collect();
+        let failed = told["failed"].as_str();
+        if let Some(why) = failed {
+            content.push(json!({"type":"text", "text":why}));
+        }
+        let result = json!({"content":content, "isError":failed.is_some()});
+        if answer(&call.id, call.new, result)
+            && told["receipt"] == true
+            && let Some(post) = &self.desk().post
+        {
+            let _ = post.send(Post::Read(at));
+        }
     }
 
     fn carry(&self, posts: &Receiver<Post>) {
@@ -307,6 +329,12 @@ impl Server {
                         && let Some(call) = self.desk().calls.remove(&at)
                     {
                         answer(&call.id, call.new, said(&why, true));
+                    }
+                }
+                Post::Read(at) => {
+                    let editor = self.desk().editor.clone();
+                    if let Some(editor) = editor {
+                        let _ = wire::say(&editor, &json!({ "read": at }));
                     }
                 }
                 Post::Back(at) => {
@@ -351,8 +379,14 @@ impl Server {
         if let Some(own) = own {
             order["as"] = own;
         }
-        if tool == "wait" {
-            order["patience"] = patience.into();
+        if matches!(tool, "wait" | "do") {
+            let progress = tool == "wait" && desk.calls[&at].token.is_some();
+            order["patience"] = if progress {
+                patience
+            } else {
+                patience.min(1500)
+            }
+            .into();
         }
         Post::Order(at, order)
     }
@@ -373,6 +407,7 @@ pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
 fn serve() {
     let server = Server::default();
     let (post, posts) = channel();
+    server.desk().post = Some(post.clone());
     let carrier = server.clone();
     thread::spawn(move || carrier.carry(&posts));
     for line in stdin().lock().lines().map_while(Result::ok) {
@@ -433,7 +468,9 @@ fn serve() {
                 let hello = json!({"supportedVersions": [NEW], "capabilities": can, "instructions": FIRST, "ttlMs": FRESH, "cacheScope": "public"});
                 answer(id, true, hello);
             }
-            "ping" => answer(id, new, json!({})),
+            "ping" => {
+                answer(id, new, json!({}));
+            }
             "tools/list" => {
                 let mut list = json!({ "tools": tools() });
                 if new {
@@ -453,7 +490,7 @@ fn serve() {
                 let mut with = words["arguments"].clone();
                 if let Some(why) = wrong(tool, &own["inputSchema"], &mut with) {
                     answer(id, new, said(&why, true));
-                } else if tool == "docs" {
+                } else if tool == "docs" && with["as"].is_null() {
                     let told = docs::answer(&with);
                     let failed = told.is_err();
                     answer(id, new, said(&told.unwrap_or_else(|why| why), failed));

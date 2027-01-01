@@ -57,6 +57,28 @@ fn inference_uses_saved_values_on_numbered_inputs_inside_a_group() {
 }
 
 #[test]
+fn a_cable_is_refused_in_advance_only_if_no_other_cable_could_make_it_fit() {
+    let graph = graph(json!({
+        "vector": {"kind": "@gemma/basics#vector"},
+        "list": {"kind": "@gemma/basics#list"},
+        "text": {"kind": "@gemma/basics#text"},
+        "move": {"kind": "@gemma/scene#transform"}
+    }));
+    let engine = crate::common::shipped().engine(&graph).unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    let mut unplaced = |kind: &str| live.template(kind, &[]).unwrap().0;
+    let taker = unplaced("@gemma/scene#transform");
+    let mut could = |name: &str| {
+        let giver = unplaced(&format!("@gemma/basics#{name}"));
+        let output = giver.outputs.keys().next().unwrap();
+        giver.could_feed(output, &taker, "position")
+    };
+    assert!(could("vector"));
+    assert!(!could("list"));
+    assert!(!could("text"));
+}
+
+#[test]
 fn a_saved_value_that_does_not_fit_gives_way_to_the_first_one() {
     let mut engine = engine(&[
         GIVES,

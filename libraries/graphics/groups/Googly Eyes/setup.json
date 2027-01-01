@@ -73,7 +73,7 @@
         },
         "both": { "kind": "@gemma/scene#instance", "at": [2740, 0], "inputs": {"original": "paint.drawing", "places": "eyes-turned.list"} },
         "size": { "kind": "image-size", "at": [2740, 700], "inputs": { "image": "in.Image" } },
-        "sheet": { "kind": "cel", "at": [3260, 0], "inputs": { "drawing0": "both.copies", "size": "size.size" } },
+        "sheet": { "kind": "rasterize", "at": [3260, 0], "inputs": { "drawing0": "both.copies", "size": "size.size" } },
         "over": { "kind": "composite", "at": [3800, 0], "inputs": { "background": "in.Image", "layer0": "sheet.image" } },
         "eyes-turned": {
           "kind": "@gemma/basics#map",

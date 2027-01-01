@@ -1,5 +1,5 @@
 import { type Pull, type Picture, type Percent } from "@gemma/core";
-import { controlDrag, clamp, plugged } from "@gemma/core/internal.ts";
+import { controlling, clamp, plugged } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row } from "@gemma/ui";
 import { gripLook } from "./board.ts";
 import { data } from "./drawing.ts";
@@ -83,7 +83,7 @@ export default class Trace {
       const limits = { min: 0, max: 1 };
       p.rect(0, 0, strip.width, strip.height, { cursor: "ew-resize", onDrag: ({ from, dx }: Pull) => ({ threshold: moved(0, from.x - room.x + dx, 1 / room.w, limits) }) });
       p.path(`M${x} ${room.y - 3}V${rail}`, { stroke: plugged("threshold") ? "cable" : "hand", width: 1.6 });
-      p.circle(x, rail, 8, gripLook(14, { color: "hand", cursor: "ew-resize", onDrag: controlDrag("threshold", ({ dx }: Pull) => ({ threshold: dx ? moved(share, dx, 1 / room.w, limits) : threshold })) }));
+      p.circle(x, rail, 8, gripLook(14, { color: "hand", cursor: "ew-resize", onDrag: controlling("threshold", ({ dx }: Pull) => ({ threshold: dx ? moved(share, dx, 1 / room.w, limits) : threshold })) }));
     });
     return plate(face, row(field("threshold").size(side, strip.height).fontSize(17), cut));
   }

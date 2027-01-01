@@ -1002,8 +1002,103 @@ impl Browser {
         }
     }
 
-    pub(in crate::editor) fn ready_for_path(&self, window: &Window, cx: &gpui::App) -> bool {
-        !self.base.as_os_str().is_empty() && self.input.focus_handle(cx).is_focused(window)
+    pub(super) fn describe(&self, recording: bool, cx: &gpui::App) -> String {
+        if recording {
+            return format!(
+                "Recording. Waiting for a length, now “{}”.",
+                self.length.read(cx).value()
+            );
+        }
+        let mut text = format!("{}.", self.title());
+        if self.arrived() {
+            text += &format!(" Folder “{}”.", self.folder.display());
+        }
+        let field = if self.saves() {
+            "Name"
+        } else {
+            "Search or path"
+        };
+        if !self.text.is_empty() {
+            text += &format!(" {field} “{}”.", self.text);
+        }
+        if self.films() {
+            text += &format!(
+                " {}, length “{}”.",
+                film_label(self.film_format()),
+                self.length.read(cx).value()
+            );
+        }
+        if let Some(why) = &self.trouble {
+            return format!("{text} {why} Choose another path.");
+        }
+        if !self.listing.whole {
+            return format!("{text} Reading the folder.");
+        }
+        if let Some(marked) = self.at().and_then(|at| self.entry(at)) {
+            text += &format!(" Selected “{}”.", marked.text);
+        }
+        if let Some(Err(why)) = &self.goods {
+            text += &format!(" {why}");
+        } else if self.saves() {
+            let next = match self.deed(cx) {
+                Deed::Wrong(why) => why,
+                Deed::Length => "Give a length.".into(),
+                Deed::Nothing if self.name.is_empty() => "Give a file name.".into(),
+                Deed::Nothing => "Preparing the export.".into(),
+                Deed::Pick(path) => format!("Ready to choose “{}”.", path.display()),
+                Deed::Put(put, false) if put.ware == Ware::Project => {
+                    "Ready to save the project.".into()
+                }
+                Deed::Put(put, there) => {
+                    let action = if there { "replace" } else { "save" };
+                    format!("Ready to {action} “{}”.", put.path.display())
+                }
+            };
+            text += &format!(" {next}");
+        } else {
+            text += match self.wish.errand {
+                Errand::Folder => " Choose a folder.",
+                Errand::Package => " Choose a package folder or a .tgz file.",
+                Errand::Open | Errand::Compare => " Choose a project file or folder.",
+                _ => " Choose a file.",
+            };
+        }
+        let entries = self
+            .shown
+            .iter()
+            .take(24)
+            .map(|&at| {
+                let entry = &self.listing.entries[at as usize];
+                let suffix = if entry.kind.is_folder() { "/" } else { "" };
+                format!("“{}{suffix}”", entry.text)
+            })
+            .collect::<Vec<_>>();
+        if entries.is_empty() {
+            text += " No entries shown.";
+        } else {
+            text += &format!(" Showing {}", entries.join(", "));
+            if self.shown.len() > entries.len() {
+                text += &format!(" and {} more", self.shown.len() - entries.len());
+            }
+            text.push('.');
+        }
+        text
+    }
+
+    pub(in crate::editor) fn ready_for_path(
+        &self,
+        errand: Option<Errand>,
+        window: &Window,
+        cx: &gpui::App,
+    ) -> bool {
+        let right = match errand {
+            Some(errand) => self.wish.errand == errand,
+            None => matches!(
+                self.wish.errand,
+                Errand::File | Errand::Folder | Errand::Target
+            ),
+        };
+        right && !self.base.as_os_str().is_empty() && self.input.focus_handle(cx).is_focused(window)
     }
 
     pub(in crate::editor) fn offers_path(
@@ -1011,29 +1106,41 @@ impl Browser {
         text: &str,
         wanted: &Path,
         cx: &gpui::App,
-    ) -> Option<bool> {
+    ) -> Option<Result<PathBuf, String>> {
         if self.text != text {
             return None;
         }
-        if self.trouble.is_some() {
-            return Some(false);
+        if let Some(why) = &self.trouble {
+            return Some(Err(why.clone()));
         }
         if !self.arrived() || !self.listing.whole {
             return None;
         }
-        let offered = match self.wish.errand {
-            Errand::File => self
-                .at()
-                .and_then(|at| self.entry(at))
-                .filter(|entry| !entry.kind.is_folder())
-                .map(|entry| self.shown_by(entry)),
-            Errand::Folder | Errand::Target if !self.seeks() => match self.deed(cx) {
-                Deed::Pick(path) => Some(path),
-                _ => None,
-            },
-            _ => None,
-        };
-        Some(offered.as_deref() == Some(wanted))
+        let missing = || Err(format!("Gemma's file window does not offer “{text}”."));
+        if self.seeks() || self.chosen {
+            let Some(entry) = self.at().and_then(|at| self.entry(at)) else {
+                return Some(missing());
+            };
+            let file = matches!(entry.kind, Kind::Project { .. } | Kind::File);
+            let exact = self.visited.join(&entry.name) == wanted;
+            return Some(if file && exact && !self.saves() {
+                Ok(self.shown_by(entry))
+            } else {
+                missing()
+            });
+        }
+        if let Some(Err(why)) = &self.goods {
+            return Some(Err(why.clone()));
+        }
+        let exact = self.visited.join(&self.name) == wanted;
+        Some(match self.deed(cx) {
+            Deed::Put(put, _) if exact => Ok(put.path),
+            Deed::Pick(path) if exact => Ok(path),
+            Deed::Wrong(why) => Err(why),
+            Deed::Length => Err("Give a length for the film.".into()),
+            Deed::Nothing if self.wish.errand.exports() && self.goods.is_none() => return None,
+            _ => missing(),
+        })
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {

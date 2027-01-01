@@ -394,8 +394,8 @@ impl Editor {
             let color = visit.holder.as_ref().map(|(_, color)| *color);
             return Some(
                 strip()
-                    .child(super::hand::sign(color, f32::from(color.is_some())))
-                    .child(format!("{who} has control")),
+                    .children(color.map(|color| super::hand::arrow(color, 0.8)))
+                    .child(format!("{who} is working")),
             );
         }
         let host = self.host.as_ref()?;

@@ -78,7 +78,16 @@ impl Editor {
                 }
             }
             FileEvent::Send(request) => match request.clone() {
-                Request::Open(path) if self.at_home() => return cx.emit(TabEvent::Goes(path)),
+                Request::Open(path) if self.at_home() => {
+                    let target = self
+                        .gallery
+                        .as_ref()
+                        .filter(|_| !bar.read(cx).filing())
+                        .and_then(|gallery| gallery.read(cx).target(&path));
+                    return cx.emit(TabEvent::Goes(
+                        target.unwrap_or_else(|| projects::Target::new(path)),
+                    ));
+                }
                 Request::Open(path) => self.open_file(path, cx),
                 Request::Stop if self.at_home() => return cx.emit(TabEvent::Stays),
                 Request::Stop => {
@@ -264,8 +273,18 @@ impl Editor {
                     bar.update(cx, |bar, cx| bar.command(Command::Open, window, cx));
                 }
                 GalleryEvent::Name(at) => cx.emit(TabEvent::About(*at)),
-                GalleryEvent::Menu(path, at) => {
-                    let whose = Whose::Thing(Thing::Project(path.clone()), None);
+                GalleryEvent::Changed(path) => {
+                    let menu = this.choices().map(|choices| &choices.whose);
+                    if matches!(menu, Some(Whose::Thing(Thing::Project(project), _)) if project.path == *path)
+                        || this.renames_in_place() == Some(path)
+                    {
+                        this.shut_popup(window, cx);
+                        this.refuse("This project has moved or been replaced.");
+                        cx.notify();
+                    }
+                }
+                GalleryEvent::Menu(project, at) => {
+                    let whose = Whose::Thing(Thing::Project(project.clone()), None);
                     this.open_choices(whose, *at, window, cx);
                 }
                 GalleryEvent::Ground(at) => this.open_choices(Whose::Start, *at, window, cx),
@@ -591,7 +610,10 @@ impl Editor {
             gallery.update(cx, |gallery, cx| gallery.pick(cx));
         } else if let Some((path, at)) = gallery.read(cx).chosen() {
             let free = tabs::may_rename(&path, cx);
-            let thing = Thing::Project(path);
+            let Some(project) = gallery.read(cx).target(&path) else {
+                return true;
+            };
+            let thing = Thing::Project(project);
             if key == "f2" && free {
                 self.rename_thing(thing, at, window, cx);
             } else {
@@ -699,7 +721,8 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn out_of_sight(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn out_of_sight(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.aimed.typing_path = false;
         self.browser.update(cx, |browser, _| browser.rest());
         self.file_bar.update(cx, |bar, cx| {
             if !bar.making() {
@@ -752,7 +775,7 @@ impl Editor {
             cx.notify();
             return;
         }
-        crate::profile::focus(self.worker.owner);
+        crate::touch::front(self.worker.owner);
         if anew {
             self.look_for_projects(cx);
         }
