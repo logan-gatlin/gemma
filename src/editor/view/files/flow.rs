@@ -1,7 +1,10 @@
 use super::{super::kit::answered, names};
 pub(super) use crate::editor::files::{Failure, Put, Ware};
-use crate::editor::{Pos, worker::FOREIGN, workspace::UNLOADED};
-use gpui::{App, EntityId, Keystroke};
+use crate::{
+    editor::{Pos, worker::FOREIGN, workspace::UNLOADED},
+    settings::keys::{self, Tabs},
+};
+use gpui::{EntityId, Keystroke};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -18,6 +21,7 @@ pub enum Command {
     StartPage,
     NextTab,
     Again,
+    Settings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +30,7 @@ pub enum Rescue {
     Save,
     SaveAs,
     Again,
+    Settings,
 }
 
 impl Rescue {
@@ -35,6 +40,7 @@ impl Rescue {
             Self::Save => "Save",
             Self::SaveAs => "Save as",
             Self::Again => "Open again",
+            Self::Settings => "Settings",
         }
     }
 
@@ -44,31 +50,22 @@ impl Rescue {
             Self::Save => Command::Save,
             Self::SaveAs => Command::SaveAs,
             Self::Again => Command::Again,
+            Self::Settings => Command::Settings,
         }
     }
 }
 
 impl Command {
-    pub fn pressed(stroke: &Keystroke, cx: &App) -> Option<Self> {
-        Self::called(stroke, stroke.modifiers.secondary(cx))
-    }
-
-    fn called(stroke: &Keystroke, secondary: bool) -> Option<Self> {
-        let held = stroke.modifiers;
-        if stroke.key == "tab" && held.control && held.number_of_modifiers() == 1 {
-            return Some(Self::NextTab);
-        }
-        if !secondary || held.number_of_modifiers() != 1 + u8::from(held.shift) {
-            return None;
-        }
-        match (stroke.key.to_ascii_lowercase().as_str(), held.shift) {
-            ("n", false) => Some(Self::New),
-            ("o", false) => Some(Self::Open),
-            ("s", false) => Some(Self::Save),
-            ("s", true) => Some(Self::SaveAs),
-            ("w", false) => Some(Self::Close),
-            ("t", false) => Some(Self::StartPage),
-            _ => None,
+    pub fn pressed(stroke: &Keystroke) -> Option<Self> {
+        match keys::tabs(stroke)? {
+            Tabs::New => Some(Self::New),
+            Tabs::Open => Some(Self::Open),
+            Tabs::Save => Some(Self::Save),
+            Tabs::SaveAs => Some(Self::SaveAs),
+            Tabs::Close => Some(Self::Close),
+            Tabs::Start => Some(Self::StartPage),
+            Tabs::Next => Some(Self::NextTab),
+            Tabs::Previous | Tabs::At | Tabs::Settings => None,
         }
     }
 }
@@ -271,10 +268,10 @@ pub enum Recovery {
 
 impl Recovery {
     pub fn options(self) -> (&'static [Rescue], Option<Rescue>) {
-        use Rescue::{Again, New, Save, SaveAs};
+        use Rescue::{Again, New, Save, SaveAs, Settings};
         match self {
             Self::None => (&[], None),
-            Self::New => (&[New], None),
+            Self::New => (&[New, Settings], None),
             Self::Retry => (&[Save, SaveAs], Some(SaveAs)),
             Self::Copy => (&[SaveAs], Some(SaveAs)),
             Self::Again => (&[Again], None),
@@ -397,7 +394,11 @@ impl Flow {
         let shell = match command {
             Command::New | Command::Open => !self.homeless,
             Command::Save | Command::SaveAs | Command::Export => false,
-            Command::Close | Command::StartPage | Command::NextTab | Command::Again => true,
+            Command::Close
+            | Command::StartPage
+            | Command::NextTab
+            | Command::Again
+            | Command::Settings => true,
         };
         if shell {
             return Next::Shell(command);
@@ -764,28 +765,6 @@ mod tests {
     const COPY: &str = "/w/copy.json";
 
     #[test]
-    fn shortcuts_need_their_exact_modifiers() {
-        let pressed = |stroke: &'static str| {
-            let stroke = Keystroke::parse(stroke).unwrap();
-            Command::called(&stroke, stroke.modifiers.control)
-        };
-        assert_eq!(pressed("ctrl-o"), Some(Command::Open));
-        assert_eq!(pressed("ctrl-s"), Some(Command::Save));
-        assert_eq!(pressed("ctrl-shift-s"), Some(Command::SaveAs));
-        for other in [
-            "o",
-            "s",
-            "shift-s",
-            "alt-s",
-            "ctrl-alt-s",
-            "ctrl-shift-o",
-            "ctrl-shift-w",
-        ] {
-            assert_eq!(pressed(other), None, "{other}");
-        }
-    }
-
-    #[test]
     fn one_command_runs_at_a_time_and_a_cancelled_browser_asks_for_nothing() {
         let mut flow = Flow::default();
         flow.choose(Errand::File, None);
@@ -850,7 +829,7 @@ mod tests {
             panic!("{:?}", flow.step)
         };
         assert_eq!(flow.step, Step::Browsing);
-        assert_eq!(trouble.ways(), [Rescue::New]);
+        assert_eq!(trouble.ways(), [Rescue::New, Rescue::Settings]);
         flow.begin(Command::New);
         assert_eq!(flow.picked("/w/a.json".into()), open("/w/a.json"));
         assert_eq!(flow.made(3, Ok(new())), Next::Nothing);

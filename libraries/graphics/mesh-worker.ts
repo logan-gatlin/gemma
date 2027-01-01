@@ -127,20 +127,20 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
 
   function pipeOf(part: Part, module: GPUShaderModule, stage: keyof Stages) {
     const between = stage === "over" && hazy;
-    const entry = between ? "between" : part[stage], count = stage === "peel" ? 1 : samples, writes = stage === "ahead" || stage === "solid" || stage === "peel", biased = early && stage === "solid";
+    const entry = between ? "between" : part[stage], count = stage === "peel" ? 1 : samples, after = early && stage === "solid", writes = stage === "ahead" || stage === "peel" || stage === "solid" && !(after && "ahead" in part);
     const formats: GPUColorTargetState[] = stage === "thin" ? [thinning] : stage === "solid" ? colors.map(({ format }) => ({ format })) : stage === "blend" || stage === "over" ? [{ format: tint, blend: { color: over, alpha: over } }] : [];
     const buffers = columns.map(([format, arrayStride], shaderLocation): GPUVertexBufferLayout => {
       const [kind, stride] = part.wide && shaderLocation === tints ? ["float32x4", 16] as const : [format, arrayStride];
       return { arrayStride: part.columns[shaderLocation] ? stride : 0, ...(part.each && { stepMode: "instance" }), attributes: [{ shaderLocation, offset: 0, format: kind }] };
     });
     buffers.push({ arrayStride: part.copied ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
-    const key = ["mesh", serials.get(module), part.vertex, entry, count, writes, biased, part.wide, part.each, part.own === undefined ? "" : sizesOf(job.own[part.own]), ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format), JSON.stringify(part.constants)], { constants } = part;
+    const key = ["mesh", serials.get(module), part.vertex, entry, count, writes, after, part.wide, part.each, part.own === undefined ? "" : sizesOf(job.own[part.own]), ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format), JSON.stringify(part.constants)], { constants } = part;
     return made(key.join(), () => device.createRenderPipelineAsync({
       layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(stage === "lay" ? [kit.layers] : stage === "peel" || stage === "blend" || between ? [kit.peels] : [])] }),
       vertex: { module, entryPoint: part.vertex, buffers, constants },
       ...(entry && { fragment: { module, entryPoint: entry, targets: formats, constants } }),
       multisample: { count },
-      depthStencil: { format, depthWriteEnabled: writes, depthCompare: stage === "lay" ? "always" : biased ? "greater-equal" : "greater", depthBias: Number(biased) },
+      depthStencil: { format, depthWriteEnabled: writes, depthCompare: stage === "lay" ? "always" : after ? "greater-equal" : "greater" },
     }));
   }
 

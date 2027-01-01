@@ -5,9 +5,12 @@ use super::{
     },
     *,
 };
-use crate::editor::{
-    stash::nodes::SHELF,
-    typing::{Typing, Typist},
+use crate::{
+    editor::{
+        stash::nodes::SHELF,
+        typing::{Typing, Typist},
+    },
+    settings::keys::Command as _,
 };
 
 const HEAD: f32 = BAR + TOP;
@@ -222,7 +225,7 @@ impl Draft {
         let wrap = code.then(|| {
             let press = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                 this.focus.focus(window, cx);
-                this.surface.toggle_wrap();
+                settings::set("wrap_lines", !settings::wrap_lines(), cx);
             };
             switch("Wrap lines", self.surface.wrap, cx, press)
         });
@@ -239,15 +242,11 @@ impl Draft {
                 this.open_tool(Tool::Find, window, cx);
             }
         });
-        let shortcut = if cfg!(target_os = "macos") {
-            "⌘S"
-        } else {
-            "Ctrl+S"
-        };
         let done = self.writable().then(|| {
             let done = button(action, YELLOW, cx, Self::submit);
             let done = done.h(px(FIELD)).px(px(20.)).ml(px(8.));
-            tipped(done, "apply-draft".into(), shortcut)
+            let save = keys::shown(keys::Tabs::Save.key()).unwrap_or_else(|| action.into());
+            tipped(done, "apply-draft".into(), &save)
         });
         let owner = self.foreign().filter(|_| !self.nested).map(str::to_owned);
         let copy = owner.map(|owner| {

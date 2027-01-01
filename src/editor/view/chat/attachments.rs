@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::hand::chat::{Attachment, fresh};
+use crate::editor::hand::chat::{Attachment, sign};
 use gpui::{ClipboardEntry, ExternalPaths};
 use std::{
     io::Cursor,
@@ -39,9 +39,10 @@ fn picture(source: Source) -> Option<Attachment> {
         .to_rgba8()
         .write_with_encoder(PngEncoder::new(&mut bytes))
         .ok()?;
+    let file = sign(&bytes) + ".png";
     let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
     Some(Attachment::Image {
-        file: format!("{:016x}.png", fresh()),
+        file,
         image: Some(Arc::new(image)),
     })
 }

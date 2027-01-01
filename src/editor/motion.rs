@@ -1,4 +1,5 @@
 mod ease;
+use crate::settings::{self, Animations};
 pub use ease::ease;
 use gpui::{Bounds, Pixels, point, size};
 use std::{
@@ -12,13 +13,19 @@ pub const TRAVEL: Duration = Duration::from_millis(300);
 pub const NOTCH: Duration = Duration::from_millis(128);
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
+static STILL: AtomicBool = AtomicBool::new(false);
 
 pub fn enabled() -> bool {
-    !REDUCED.load(Ordering::Relaxed)
+    !STILL.load(Ordering::Relaxed)
+        && match settings::animations() {
+            Animations::System => !REDUCED.load(Ordering::Relaxed),
+            Animations::Full => true,
+            Animations::Reduced => false,
+        }
 }
 
 pub fn reduce() {
-    REDUCED.store(true, Ordering::Relaxed);
+    STILL.store(true, Ordering::Relaxed);
 }
 
 pub fn span(milliseconds: u64) -> Duration {
@@ -30,27 +37,40 @@ pub fn span(milliseconds: u64) -> Duration {
 }
 
 pub fn ask(cx: &gpui::App) {
-    if let Some(choice) = std::env::var_os("GEMMA_REDUCE_MOTION") {
-        REDUCED.store(choice != "0", Ordering::Relaxed);
-        return;
-    }
-    #[cfg(target_os = "linux")]
     cx.background_executor()
-        .spawn(async {
-            if still_desktop().await.unwrap_or(false) {
-                reduce();
-            }
-        })
+        .spawn(async { REDUCED.store(still_desktop().await, Ordering::Relaxed) })
         .detach();
-    #[cfg(not(target_os = "linux"))]
-    let _ = cx;
 }
 
 #[cfg(target_os = "linux")]
-async fn still_desktop() -> ashpd::Result<bool> {
-    let settings = ashpd::desktop::settings::Settings::new().await?;
-    let animated = settings.read::<bool>("org.gnome.desktop.interface", "enable-animations");
-    animated.await.map(|animated| !animated)
+async fn still_desktop() -> bool {
+    let Ok(system) = ashpd::desktop::settings::Settings::new().await else {
+        return false;
+    };
+    let wished = system.read::<u32>("org.freedesktop.appearance", "reduced-motion");
+    let gnome = system.read::<bool>("org.gnome.desktop.interface", "enable-animations");
+    let plasma = system.read::<String>("org.kde.kdeglobals.KDE", "AnimationDurationFactor");
+    wished.await.is_ok_and(|wish| wish == 1)
+        || gnome.await.is_ok_and(|animated| !animated)
+        || plasma.await.is_ok_and(|factor| factor.parse() == Ok(0.))
+}
+
+#[cfg(target_os = "macos")]
+async fn still_desktop() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
+#[cfg(windows)]
+async fn still_desktop() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut animated = 1;
+    let asked = unsafe {
+        let answer = std::ptr::from_mut(&mut animated).cast();
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, answer, 0)
+    };
+    asked != 0 && animated == 0_i32
 }
 
 #[derive(Clone, Copy, Debug, Default)]

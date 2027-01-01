@@ -156,8 +156,8 @@ fn settle(root: &Path) -> io::Result<()> {
     unsafe {
         std::env::set_var("GEMMA_LIBRARY", root.join(LIBRARY));
         std::env::set_var("GEMMA_READS", reads);
-        std::env::set_var("GEMMA_LENT_CACHE", root.join(gemma_start::CACHE));
     }
+    gemma::load_into(Some(root.join(gemma_start::CACHE)));
     Ok(())
 }
 

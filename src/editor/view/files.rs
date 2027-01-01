@@ -449,7 +449,7 @@ impl FileBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if let Some(command) = Command::pressed(&e.keystroke, cx) {
+        if let Some(command) = Command::pressed(&e.keystroke) {
             if !e.is_held && !self.status.editing {
                 self.command(command, window, cx);
             }

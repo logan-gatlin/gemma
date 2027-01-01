@@ -5,6 +5,7 @@ use crate::{
         projects,
     },
     mcp::{Content, Heard, NAME, Program, STARTS, Table as _, Why},
+    settings,
 };
 use futures::{StreamExt as _, channel::mpsc::unbounded};
 use gpui::{Context, Window};
@@ -124,7 +125,7 @@ impl Tabs {
 
     pub(in crate::editor) fn ask_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut messages = self.chat().messages.iter_mut().rev();
-        if let Some(message) = messages.find(|message| message.user) {
+        if let Some(message) = messages.find(|message| message.user && !message.old) {
             message.pending = true;
             message.sent = Some(Instant::now());
         }
@@ -187,6 +188,10 @@ impl Tabs {
         let Some(chat) = self.hand.chats.get_mut(&room) else {
             return;
         };
+        if !settings::allow_ai() {
+            chat.refused = Some(Why::Off);
+            return cx.notify();
+        }
         let talk = chat.talk.clone();
         let Some(folder) = projects::memory("ai") else {
             chat.refused = Some(Why::Failed("Gemma has no folder of its own.".into()));
@@ -445,6 +450,17 @@ impl Tabs {
         cx.notify();
     }
 
+    pub(in crate::editor) fn send_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let guests: Vec<_> = self.hand.seats.iter().map(|seat| seat.id).collect();
+        for guest in guests {
+            if self.hand.own.contains_key(&guest) {
+                self.end_own(guest, window, cx);
+            } else {
+                self.part(guest, window, cx);
+            }
+        }
+    }
+
     fn end_own(&mut self, guest: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.hand.said_all(guest);
         let Some(own) = self.hand.own.remove(&guest) else {
@@ -467,7 +483,7 @@ impl Tabs {
 }
 
 fn told<'a>(messages: impl DoubleEndedIterator<Item = &'a Message>) -> Option<String> {
-    let old = messages.filter(|message| !message.pending);
+    let old = messages.filter(|message| !message.pending && !message.old);
     let mut lines = vec![];
     let mut room = TOLD;
     for message in old.rev() {

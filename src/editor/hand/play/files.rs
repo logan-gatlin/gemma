@@ -1,18 +1,15 @@
 use super::*;
 use crate::editor::{hand::step::file_path, view::files::Errand};
+use gpui_component::input::SelectAll;
 use std::path::{Path, PathBuf};
 
 impl Player {
-    fn shortcut(&mut self, key: &str) -> Does<()> {
-        self.key(Keystroke {
-            key: key.into(),
-            modifiers: Modifiers {
-                control: !cfg!(target_os = "macos"),
-                platform: cfg!(target_os = "macos"),
-                ..Default::default()
-            },
-            ..Default::default()
-        })
+    fn mark_all(&mut self) -> Does<()> {
+        self.stands()?;
+        let marked = self.cx.update(|window, cx| {
+            crate::touch::by_guest(|| window.dispatch_action(Box::new(SelectAll), cx));
+        });
+        marked.map_err(|_| Stop::Halt)
     }
 
     pub(super) async fn type_path(
@@ -37,7 +34,7 @@ impl Player {
         )
         .await?;
         self.beat(Beat::Seen).await?;
-        self.shortcut("a")?;
+        self.mark_all()?;
         self.write(&text).await?;
         let offered = self
             .until(

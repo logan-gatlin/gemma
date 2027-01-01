@@ -21,7 +21,7 @@ use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 pub(super) use store::import_files;
 pub use store::{
     Draft, NODES, Refusal, Setup, alike, bring, equal, folder, list, picture, relocate, remove,
-    rename, save, title,
+    rename, save, title, usual,
 };
 pub use trash::{Manifest, Note, Trashed, discard};
 

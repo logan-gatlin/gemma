@@ -3,6 +3,7 @@ use super::{
     *,
 };
 use crate::editor::{packages::Action, playback::Command, worker::Notice};
+use crate::settings::keys;
 
 const APART: f32 = 8.;
 const ANEW: &str = "Started over";
@@ -125,7 +126,7 @@ impl Editor {
                     .bg(rgb(YELLOW))
                     .child(symbol("play.svg", px(9.), INK)),
             )
-            .children(self.hover_tip("resume".into(), "Play (Space)"))
+            .children(self.hover_tip("resume".into(), &keys::beside("Play", keys::Canvas::Play)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {

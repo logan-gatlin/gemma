@@ -14,7 +14,14 @@ use crate::editor::{
     },
     motion::{self, Glide},
 };
-use crate::mcp::{STARTS, Why, found};
+use crate::{
+    habits,
+    mcp::{STARTS, Why, found},
+    settings::{
+        self,
+        keys::{self, Edit},
+    },
+};
 use gpui::{
     App, ClipboardItem, FollowMode, HighlightStyle, ListAlignment, ListState, PlatformInput,
     ScrollHandle, Size, StyledText,
@@ -73,7 +80,7 @@ impl Default for Chat {
         Self {
             open: false,
             slide: Glide::rest(0.),
-            width: 340.,
+            width: habits::known(|habits| habits.chat).unwrap_or(340.),
             resizing: false,
             drafts: HashMap::new(),
             left: HashMap::new(),
@@ -100,6 +107,10 @@ impl Chat {
         if let Some(draft) = self.left.remove(path) {
             self.drafts.entry(room).or_insert(draft);
         }
+    }
+
+    pub(super) fn rest(&mut self) {
+        self.typing = false;
     }
 
     pub(in crate::editor) fn write(&mut self) {
@@ -137,7 +148,12 @@ fn tried(status: Option<u64>) -> String {
 }
 
 fn refusal(why: &Why, cx: &Context<Tabs>) -> Div {
+    let shut = *why == Why::Off && !settings::allow_ai();
     let said = match why {
+        Why::Off if shut => {
+            "AI is not allowed to work in Gemma. You turned it off in the settings.".into()
+        }
+        Why::Off => "AI is allowed to work in Gemma again.".into(),
         Why::Missing => {
             "Claude is not installed here. Get Claude Code, sign in to it and try again.".into()
         }
@@ -158,12 +174,16 @@ fn refusal(why: &Why, cx: &Context<Tabs>) -> Div {
         Why::Forgot => "Claude could not open this conversation. Try again.".into(),
         Why::Failed(said) => format!("Claude could not answer. {said}"),
     };
-    let again = quiet_button("Try again", cx, Tabs::ask_again).bg(rgb(CREAM));
+    let button = match shut {
+        true => quiet_button("Settings", cx, Tabs::toggle_settings),
+        false => quiet_button("Try again", cx, Tabs::ask_again),
+    };
     let get = (*why == Why::Missing).then(|| {
         let get = quiet_button("Get Claude Code", cx, |_, _, cx| cx.open_url(GET));
         get.bg(rgb(CREAM))
     });
-    notice(said).child(row().gap(px(6.)).children(get).child(again))
+    let buttons = row().gap(px(6.)).children(get);
+    notice(said).child(buttons.child(button.bg(rgb(CREAM))))
 }
 
 fn copy(text: String, cx: &mut App) {
@@ -356,6 +376,8 @@ impl Tabs {
             match event {
                 PlatformInput::MouseUp(_) => {
                     panel.resizing = false;
+                    let width = panel.width;
+                    habits::learn(move |habits| habits.chat = Some(width));
                     return Some(false);
                 }
                 PlatformInput::MouseMove(e) if e.pressed_button == Some(MouseButton::Left) => {
@@ -415,20 +437,30 @@ impl Tabs {
                 let ctrl = key.modifiers.control || key.modifiers.platform;
                 let shift = key.modifiers.shift;
                 let b = &mut panel.drafts.entry(room).or_default().buffer;
+                let marks = !b.selection.empty();
+                let edit = keys::edit(key).filter(|_| marks || key.key != "delete");
                 match key.key.as_str() {
+                    _ if keys::tabs(key) == Some(keys::Tabs::Settings) => {
+                        if !e.is_held {
+                            self.toggle_settings(window, cx);
+                        }
+                    }
+                    _ if let Some(edit) = edit => match edit {
+                        Edit::Undo | Edit::Redo => b.undo(edit == Edit::Redo),
+                        Edit::Cut | Edit::Copy => {
+                            copy(b.selected(), cx);
+                            if edit == Edit::Cut {
+                                b.replace(b.selection.range(), "");
+                            }
+                        }
+                        Edit::Paste => self.paste_chat(cx),
+                        Edit::SelectAll => b.select(0..b.text.len()),
+                        Edit::Find => {}
+                    },
                     "escape" => self.toggle_chat(None, cx),
                     "enter" if shift => b.newline(),
                     "enter" if !e.is_held => self.submit(window, cx),
                     "backspace" | "delete" => b.delete(key.key == "delete", ctrl),
-                    "a" if ctrl => b.select(0..b.text.len()),
-                    "c" | "x" if ctrl => {
-                        copy(b.selected(), cx);
-                        if key.key == "x" {
-                            b.replace(b.selection.range(), "");
-                        }
-                    }
-                    "v" if ctrl => self.paste_chat(cx),
-                    "z" if ctrl => b.undo(shift),
                     "left" | "right" => b.horizontal(key.key == "right", shift, ctrl),
                     "up" | "down" => {
                         if let Some(layout) = &panel.text
@@ -542,6 +574,17 @@ impl Tabs {
         };
         let id = message.id;
         let mut block = column().w_full().px(px(18.)).py(px(8.)).gap(px(6.));
+        let old = message.old;
+        if old {
+            block = block.opacity(0.6);
+            if index == 0 || !chat.messages[index - 1].old {
+                let told = div()
+                    .self_center()
+                    .text_color(rgb(FADED))
+                    .text_size(px(12.));
+                block = block.child(told.child("An old chat that came with this project"));
+            }
+        }
         if let Some(work) = &message.work {
             let hue = if work.error.is_some() {
                 0xa82f1b
@@ -696,7 +739,7 @@ impl Tabs {
                     cx.notify();
                 },
             ));
-            if *user {
+            if *user && !old {
                 let text = message.text.clone();
                 let items = message.attachments.clone();
                 menu = menu
@@ -907,6 +950,7 @@ impl Tabs {
         chat.mark(false);
         let first = chat.messages.first().map(|message| message.id);
         let count = chat.messages.len();
+        let shut = !settings::allow_ai();
         let mut header = row()
             .px(px(18.))
             .py(px(14.))
@@ -947,6 +991,7 @@ impl Tabs {
             header = header.child(bold("Chat", 16.).flex_1()).child(
                 div().text_color(rgb(FADED)).text_size(px(12.)).child(
                     match self.hand.panel.found {
+                        _ if shut => "AI is off",
                         Some(true) => "Claude starts when you write",
                         Some(false) => "No AI connected",
                         None => "",
@@ -956,7 +1001,10 @@ impl Tabs {
         }
         panel = panel.child(header.child(cross(INK, cx, |this, _, cx| this.toggle_chat(None, cx))));
         let chat = self.hand.chats.get(&room);
-        let refused = chat.and_then(|chat| chat.refused.clone());
+        let refused = match shut {
+            true => Some(Why::Off),
+            false => chat.and_then(|chat| chat.refused.clone()),
+        };
         let alone = self.speaking_to().is_none();
         let mut own = self.hand.own.iter();
         let own = own.find(|(guest, _)| {
@@ -972,7 +1020,7 @@ impl Tabs {
             });
             let connect = connect.text_color(rgb(FADED)).text_size(px(12.));
             panel = panel.child(row().p(px(14.)).child(connect));
-        } else if alone && (found == Some(false) || others || refused.is_some()) {
+        } else if alone && !shut && (found == Some(false) || others || refused.is_some()) {
             let mut help = column()
                 .p(px(14.))
                 .gap(px(6.))

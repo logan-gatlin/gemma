@@ -73,6 +73,7 @@ impl Drop for Helper {
 
 impl Helper {
     fn start(root: &Path) -> io::Result<Self> {
+        crate::trust::check(root).map_err(io::Error::other)?;
         let types = declarations().map_err(io::Error::other)?;
         let home = libraries().unwrap().parent().unwrap();
         let script = if SHIPPED {

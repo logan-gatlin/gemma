@@ -88,6 +88,42 @@ pub fn open(device: &str) -> (Mic, Ear) {
     (Mic { _open: tx }, ear)
 }
 
+pub struct Meter {
+    source: Arc<Source>,
+    read: u64,
+    level: f32,
+    _mic: Mic,
+}
+
+impl Meter {
+    pub fn open() -> Self {
+        let (mic, ear) = open("");
+        Self {
+            source: ear.source,
+            read: 0,
+            level: 0.,
+            _mic: mic,
+        }
+    }
+
+    pub fn hears(&self) -> bool {
+        self.source.status.load(Relaxed) == 1
+    }
+
+    pub fn level(&mut self) -> f32 {
+        let end = self.source.end.load(Acquire);
+        let start = self.read.max(end.saturating_sub(RATE.into()));
+        let peak = (start..end).fold(0., |peak: f32, frame| {
+            let both = self.source.frames[frame as usize % HELD].load(Relaxed);
+            let [left, right] = [both as u32, (both >> 32) as u32].map(f32::from_bits);
+            peak.max(left.abs()).max(right.abs())
+        });
+        self.read = end;
+        self.level = peak.max(self.level * 0.92);
+        self.level
+    }
+}
+
 pub fn pair() -> (Arc<Source>, Ear) {
     let source = Arc::new(Source {
         frames: (0..HELD).map(|_| AtomicU64::new(0)).collect(),

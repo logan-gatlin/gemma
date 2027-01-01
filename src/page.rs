@@ -520,6 +520,7 @@ fn pack(order: &Order<'_>, kit: &Kit, folder: &Path) -> Result<Made, Failure> {
         fs::write(folder.join(format!("page/{name}.bin")), bytes)?;
     }
     let mut packer = bun_command()
+        .current_dir(folder)
         .arg(folder.join("page/pack.ts"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -997,6 +998,7 @@ mod tests {
         "#;
         assert!(
             bun_command()
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
                 .args(["-e", check])
                 .status()
                 .unwrap()
@@ -1071,6 +1073,7 @@ mod tests {
         "#;
         assert!(
             bun_command()
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
                 .args(["-e", check])
                 .status()
                 .unwrap()
@@ -1132,6 +1135,7 @@ mod tests {
         "#;
         assert!(
             bun_command()
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
                 .args(["-e", check])
                 .status()
                 .unwrap()
@@ -1141,7 +1145,7 @@ mod tests {
 
     #[test]
     fn the_page_takes_the_same_image_with_a_space_and_a_literal_escape() {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("target").unwrap();
         let root = home.path().join("Photo");
         fs::create_dir_all(root.join("nodes")).unwrap();
         let name = " my picture%3F.png";
@@ -1163,7 +1167,7 @@ mod tests {
 
     #[test]
     fn an_export_takes_what_the_picture_needs_and_replaces_only_its_own_files() {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("target").unwrap();
         let project = home.path().join("own");
         fs::create_dir_all(project.join("nodes")).unwrap();
         let dot = "import { readFile } from 'node:fs/promises';
@@ -1243,7 +1247,7 @@ mod tests {
 
     #[test]
     fn an_export_asks_once_for_all_it_replaces_and_loses_no_file() {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("target").unwrap();
         let [made, out] = ["made", "page"].map(|name| home.path().join(name));
         let ready = made.join(READY);
         fs::create_dir_all(&ready).unwrap();
@@ -1312,7 +1316,7 @@ mod tests {
 
     #[test]
     fn a_recording_hears_every_channel_and_stops_only_for_its_own_nodes() {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("target").unwrap();
         fs::create_dir(home.path().join("nodes")).unwrap();
         let own = [
             ("half", "return { value: 0.5 };"),
@@ -1364,7 +1368,7 @@ mod tests {
         let graph = select(&project, &mut engine, &subject.graph, None)
             .unwrap()
             .graph;
-        let folder = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir_in("target").unwrap();
         let (recorded, notes) = record(&mut engine, &graph, folder.path()).unwrap();
         let recorded = recorded
             .iter()
@@ -1383,7 +1387,7 @@ mod tests {
 
     #[test]
     fn a_page_keeps_the_step_of_a_shader_input_without_its_card() {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("target").unwrap();
         let project = home.path().join("Tint.json");
         let shader = "input gain: f32 = 0.25, 0 to 1;\nfn draw(at: vec2f) -> vec4f { return vec4f(gain, 0, 0, 1); }";
         let cards = json!({"nodes": {
@@ -1405,7 +1409,7 @@ mod tests {
 
     #[test]
     fn a_project_can_read_a_library_card_and_import_a_shader_as_text() {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("target").unwrap();
         let project = home.path().join("Own");
         fs::create_dir_all(project.join("nodes")).unwrap();
         fs::write(project.join("nodes/look.shader"), "fn draw() {}").unwrap();
@@ -1432,7 +1436,7 @@ mod tests {
 
     #[test]
     fn a_page_keeps_who_sends_on_a_channel_that_was_silent_in_the_trial() {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("target").unwrap();
         let project = home.path().join("Quiet");
         fs::create_dir_all(project.join("nodes")).unwrap();
         let send = "import { write } from '@gemma/core'; export default class {
@@ -1467,7 +1471,7 @@ mod tests {
 
     #[test]
     fn a_page_tells_nothing_that_its_scene_does_not_use() {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("target").unwrap();
         let project = home.path().join("Open");
         let place = |path: &str| project.join(path);
         fs::create_dir_all(place("nodes")).unwrap();

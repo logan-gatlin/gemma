@@ -28,17 +28,10 @@ pub(super) enum Clip {
 
 impl Transfer {
     pub fn of(stroke: &Keystroke) -> Option<Self> {
-        let held = stroke.modifiers;
-        if held.alt {
-            return None;
-        }
-        let command = held.control || held.platform;
-        match stroke.key.as_str() {
-            "x" if command => Some(Self::Cut),
-            "c" | "insert" if command => Some(Self::Copy),
-            "v" if command => Some(Self::Paste),
-            "delete" if held.shift && !command => Some(Self::Cut),
-            "insert" if held.shift => Some(Self::Paste),
+        match keys::edit(stroke)? {
+            keys::Edit::Cut => Some(Self::Cut),
+            keys::Edit::Copy => Some(Self::Copy),
+            keys::Edit::Paste => Some(Self::Paste),
             _ => None,
         }
     }
@@ -493,32 +486,5 @@ mod tests {
         catalog.give_back(&mut doc, brought).unwrap();
         assert!(!picture.exists() && !own.exists() && !sums.exists());
         assert!(!catalog.sources.nodes.contains_key("own-2"));
-    }
-
-    #[test]
-    fn both_families_of_shortcuts_mean_the_same() {
-        let of = |text: &'static str| Transfer::of(&Keystroke::parse(text).unwrap());
-        for (text, transfer) in [
-            ("ctrl-x", Transfer::Cut),
-            ("shift-delete", Transfer::Cut),
-            ("ctrl-c", Transfer::Copy),
-            ("ctrl-insert", Transfer::Copy),
-            ("ctrl-shift-c", Transfer::Copy),
-            ("cmd-v", Transfer::Paste),
-            ("shift-insert", Transfer::Paste),
-            ("ctrl-shift-v", Transfer::Paste),
-        ] {
-            assert_eq!(of(text), Some(transfer), "{text}");
-        }
-        for text in [
-            "c",
-            "shift-v",
-            "delete",
-            "ctrl-delete",
-            "insert",
-            "ctrl-alt-v",
-        ] {
-            assert_eq!(of(text), None, "{text}");
-        }
     }
 }

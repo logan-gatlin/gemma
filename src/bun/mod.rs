@@ -519,12 +519,23 @@ pub fn program(name: &str) -> PathBuf {
 
 static STAYS: AtomicBool = AtomicBool::new(false);
 
+static LOADS: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn load_into(folder: Option<PathBuf>) {
+    *LOADS.lock().unwrap() = folder;
+}
+
 pub fn stay() {
     STAYS.store(true, Ordering::Relaxed);
 }
 
 pub fn bun_command() -> Command {
-    helper("gemma-engine")
+    let mut command = helper("gemma-engine");
+    let home = Path::new(command.get_program()).parent();
+    if let Some(home) = home.filter(|home| home.is_dir()).map(Path::to_owned) {
+        command.current_dir(home);
+    }
+    command
 }
 
 pub fn helper(name: &str) -> Command {
@@ -621,6 +632,8 @@ impl Bun {
     }
 
     pub fn move_to(&mut self, from: &Path, to: &Path, copied: bool) -> Result<(), String> {
+        #[cfg(not(target_family = "wasm"))]
+        crate::trust::check(to)?;
         self.root = moved(&self.root, from, to);
         let linked = crate::project::linked(&self.root);
         for command in Arc::make_mut(&mut self.setup) {

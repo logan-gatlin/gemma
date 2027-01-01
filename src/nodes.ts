@@ -858,7 +858,7 @@ export default (given: Given) => {
     return ids.length ? ids : undefined;
   }
 
-  const about = () => ({ published: radio.publish(), broadcasts: radio.announce(), watched: addresses.lines(), presents: addresses.presents(), sent: sentBy(), taken: savers.taken(ranAt(graph.live)), asked: addresses.asked(), said: addresses.said() });
+  const about = () => ({ drew: drew(), published: radio.publish(), broadcasts: radio.announce(), watched: addresses.lines(), presents: addresses.presents(), sent: sentBy(), taken: savers.taken(ranAt(graph.live)), asked: addresses.asked(), said: addresses.said() });
 
   function deliver(progress: object) {
     const { gifts, blocks } = ferry.take();
@@ -1012,7 +1012,7 @@ export default (given: Given) => {
   const makeInspector = () => given.inspector?.({ wall: clocks.wall, graph, lists, values, media, steps, radio, seen, faultOf });
   let inspect: ReturnType<typeof makeInspector>;
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, readWarnings, works, Simulation, groups, radio });
-  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, previewSnapshot, landed, forgetRows, uiAction, aim, describe } = cards;
+  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, previewSnapshot, landed, page, drew, forgetRows, uiAction, aim, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
@@ -1142,7 +1142,9 @@ export default (given: Given) => {
       case "misfits":
         return JSON.stringify(misfits(arg, config));
       case "print": return JSON.stringify(print(arg));
-      case "ports": return JSON.stringify(kinds.resolveGraph(arg));
+      case "ports":
+        if (cards.inEditor()) pictures.open();
+        return JSON.stringify(kinds.resolveGraph(arg));
       case "execute":
         exposed.clear();
         return Promise.resolve(inMode("exact", () => patiently(() => standalone(arg, config, values)))).then(result => JSON.stringify(briefly(expose(arg, result))));
@@ -1168,6 +1170,7 @@ export default (given: Given) => {
         return patiently(() => previewSnapshot(arg), playing ? "preview" : "calm");
       }
       case "landed": return patiently(() => landed(arg), "preview");
+      case "page": return patiently(() => page(arg, config, values), config === null ? "calm" : "preview");
       case "live": {
         exposed.clear();
         const prior = graph.live.hz === values ? graph.live : undefined;

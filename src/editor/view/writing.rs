@@ -6,12 +6,16 @@ use super::{
     popup::Face,
     *,
 };
-use crate::editor::{
-    buffer::{Buffer, LineEdit},
-    history::Way,
+use crate::{
+    editor::buffer::{Buffer, LineEdit},
+    settings::keys::{self, Code, Edit},
 };
-use gpui::{App, Entity, Focusable, Keystroke};
+use gpui::{Action, App, Entity, Focusable, KeyBinding, KeyContext};
 use gpui_component::input::{self, InputHitArea, InputState};
+
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+static LISTENING: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone)]
 pub(super) enum Writing {
@@ -27,7 +31,7 @@ impl Writing {
         };
         probe(line, cx, |cx| {
             let (text, marked) = (line.read(cx).value(), line.read(cx).selections());
-            let ways = [("z", "y"), ("y", "z")].map(|(way, back)| {
+            let ways = [(Edit::Undo, Edit::Redo), (Edit::Redo, Edit::Undo)].map(|(way, back)| {
                 act(line, way, window, cx);
                 let moved = line.read(cx).value() != text;
                 if moved {
@@ -79,30 +83,63 @@ impl AskWriting {
     }
 }
 
-fn struck(key: &'static str, cx: &App) -> KeyDownEvent {
-    KeyDownEvent {
-        keystroke: Keystroke {
-            modifiers: gpui::Modifiers::secondary_key(cx),
-            key: key.to_owned(),
-            ..Default::default()
-        },
-        code: None,
-        is_held: false,
-        prefer_character_input: false,
+fn action(edit: Edit) -> &'static dyn Action {
+    match edit {
+        Edit::Undo => &input::Undo,
+        Edit::Redo => &input::Redo,
+        Edit::Cut => &input::Cut,
+        Edit::Copy => &input::Copy,
+        Edit::Paste => &input::Paste,
+        Edit::SelectAll => &input::SelectAll,
+        Edit::Find => &input::Search,
     }
 }
 
-fn act(line: &Entity<InputState>, key: &str, window: &mut Window, cx: &mut App) {
-    let action: &dyn gpui::Action = match key {
-        "z" => &input::Undo,
-        "y" => &input::Redo,
-        "x" => &input::Cut,
-        "c" => &input::Copy,
-        "v" => &input::Paste,
-        "a" => &input::SelectAll,
-        _ => return,
+fn act(line: &Entity<InputState>, edit: Edit, window: &mut Window, cx: &mut App) {
+    line.focus_handle(cx)
+        .dispatch_action(action(edit), window, cx);
+}
+
+pub(super) struct Listening(());
+
+impl Listening {
+    pub fn begin() -> Self {
+        LISTENING.fetch_add(1, Relaxed);
+        Self(())
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        LISTENING.fetch_sub(1, Relaxed);
+    }
+}
+
+pub(super) fn bind_edits(cx: &mut App) {
+    let keys = cx.key_bindings();
+    let edits = |key: &KeyBinding| {
+        let mut edits = Edit::ALL.iter().map(|edit| action(*edit));
+        edits.any(|edit| edit.partial_eq(key.action()))
     };
-    line.focus_handle(cx).dispatch_action(action, window, cx);
+    let kept: Vec<_> = keys.borrow().bindings().cloned().collect();
+    let kept: Vec<_> = kept.into_iter().filter(|key| !edits(key)).collect();
+    cx.clear_key_bindings();
+    cx.bind_keys(kept);
+    cx.intercept_keystrokes(|e, window, cx| {
+        let types = |stack: &[KeyContext]| stack.last().is_some_and(|it| it.contains("Input"));
+        if LISTENING.load(Relaxed) > 0
+            || !types(&e.context_stack)
+            || !window.is_action_available(&input::SelectAll, cx)
+        {
+            return;
+        }
+        let edit = keys::edit(&e.keystroke).map(action);
+        if let Some(edit) = edit.filter(|edit| window.is_action_available(*edit, cx)) {
+            cx.stop_propagation();
+            window.dispatch_action(edit.boxed_clone(), cx);
+        }
+    })
+    .detach();
 }
 
 impl Editor {
@@ -165,21 +202,28 @@ impl Editor {
             writes,
             travels: [undoes, redoes],
         } = written;
-        let choice = |key, keys, text: &str, art, color, seat| {
-            let choice = Choice::new(Item::Strike(writing.clone(), key), text);
-            choice.placed(art, color, seat).keys(keys)
+        let choice = |edits: &'static [Edit], text: &str, art, color, seat| {
+            let choice = Choice::new(Item::Strike(writing.clone(), edits), text);
+            let choice = choice.placed(art, color, seat);
+            match edits {
+                [edit] => choice.keys(*edit),
+                _ => choice,
+            }
         };
-        let (copy, cut) = match marked {
-            true => (("c", "Ctrl+C", "Copy"), ("x", "Ctrl+X", "Cut")),
-            false => (("ac", "", "Copy all"), ("ax", "", "Cut all")),
+        let (copy, cut): ((&[_], _), (&[_], _)) = match marked {
+            true => ((&[Edit::Copy], "Copy"), (&[Edit::Cut], "Cut")),
+            false => (
+                (&[Edit::SelectAll, Edit::Copy], "Copy all"),
+                (&[Edit::SelectAll, Edit::Cut], "Cut all"),
+            ),
         };
-        let copy = choice(copy.0, copy.1, copy.2, Art::Copy, SKY, 5);
-        let cut = choice(cut.0, cut.1, cut.2, Art::Cut, ORANGE, 3);
+        let copy = choice(copy.0, copy.1, Art::Copy, SKY, 5);
+        let cut = choice(cut.0, cut.1, Art::Cut, ORANGE, 3);
         let mut list = vec![copy];
         if writes {
-            let undo = choice("z", Way::Undo.keys(), "Undo", Art::Undo, PINK, 0);
-            let redo = choice("y", Way::Redo.keys(), "Redo", Art::Redo, PINK, 2);
-            let paste = choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, 7);
+            let undo = choice(&[Edit::Undo], "Undo", Art::Undo, PINK, 0);
+            let redo = choice(&[Edit::Redo], "Redo", Art::Redo, PINK, 2);
+            let paste = choice(&[Edit::Paste], "Paste", Art::Paste, GREEN, 7);
             list.extend([
                 cut,
                 paste.sometimes(asked.pastes),
@@ -190,9 +234,9 @@ impl Editor {
         if matches!(writing, Writing::Code) {
             let turn = |page, text: &str| Choice::new(Item::Turn(page), text);
             list.extend([
-                choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, TOP),
+                choice(&[Edit::Find], "Find", Art::Find, ROYAL, TOP),
                 turn(Page::Line, "Lines").placed(Art::Line(0), VIOLET, 8),
-                turn(Page::Letters, "Letter size").placed(Art::Letter, YELLOW, 6),
+                turn(Page::Letters, "Font size").placed(Art::Letter, YELLOW, 6),
             ]);
         } else {
             list.push(self.all_choice(writing, TOP));
@@ -201,23 +245,33 @@ impl Editor {
     }
 
     fn all_choice(&self, writing: &Writing, seat: usize) -> Choice {
-        let choice = Choice::new(Item::Strike(writing.clone(), "a"), "Select all");
-        choice.placed(Art::Dots, CREAM, seat).keys("Ctrl+A")
+        let choice = Choice::new(
+            Item::Strike(writing.clone(), &[Edit::SelectAll]),
+            "Select all",
+        );
+        choice.placed(Art::Dots, CREAM, seat).keys(Edit::SelectAll)
     }
 
     pub(super) fn line_choices(&self, cx: &App) -> Vec<Choice> {
         let written = self.code_written(cx);
         let writes = written.is_some_and(|written| written.writes);
-        let choice = |edit, keys, text: &str, art, color, seat| {
+        let choice = |edit, keys: Code, text: &str, art, color, seat| {
             let choice = Choice::new(Item::Line(edit), text);
             choice.placed(art, color, seat).keys(keys)
         };
-        let comment = choice(LineEdit::Comment, "Ctrl+/", "Comment", Art::Code, ORANGE, 0);
+        let comment = choice(
+            LineEdit::Comment,
+            Code::Comment,
+            "Comment",
+            Art::Code,
+            ORANGE,
+            0,
+        );
         let comment = self.code_comments(cx).then_some(comment);
         let edits = [
             choice(
                 LineEdit::MoveUp,
-                "Alt+Up",
+                Code::Rise,
                 "Move up",
                 Art::Line(-90),
                 SKY,
@@ -225,7 +279,7 @@ impl Editor {
             ),
             choice(
                 LineEdit::Duplicate,
-                "Ctrl+Shift+D",
+                Code::Double,
                 "Duplicate",
                 Art::Duplicate,
                 VIOLET,
@@ -233,22 +287,29 @@ impl Editor {
             ),
             choice(
                 LineEdit::Outdent,
-                "Ctrl+[",
+                Code::Outdent,
                 "Outdent",
                 Art::Line(180),
                 PINK,
                 3,
             ),
-            choice(LineEdit::Indent, "Ctrl+]", "Indent", Art::Line(0), GREEN, 5),
+            choice(
+                LineEdit::Indent,
+                Code::Indent,
+                "Indent",
+                Art::Line(0),
+                GREEN,
+                5,
+            ),
             choice(
                 LineEdit::MoveDown,
-                "Alt+Down",
+                Code::Sink,
                 "Move down",
                 Art::Line(90),
                 YELLOW,
                 7,
             ),
-            choice(LineEdit::Delete, "Ctrl+Shift+K", "Delete", Art::Bin, RED, 8),
+            choice(LineEdit::Delete, Code::Remove, "Delete", Art::Bin, RED, 8),
         ];
         let edits = comment.into_iter().chain(edits).filter(|_| writes);
         edits.chain([self.all_choice(&Writing::Code, 6)]).collect()
@@ -258,36 +319,33 @@ impl Editor {
         vec![
             Choice::new(Item::Letters(-1), "Smaller")
                 .placed(Art::Smaller, PINK, 3)
-                .keys("Ctrl+-"),
+                .keys(Code::Decrease),
             Choice::new(Item::Letters(0), "Normal")
                 .placed(Art::Letter, YELLOW, TOP)
-                .keys("Ctrl+0"),
+                .keys(Code::Reset),
             Choice::new(Item::Letters(1), "Larger")
                 .placed(Art::Bigger, GREEN, 5)
-                .keys("Ctrl+="),
+                .keys(Code::Increase),
         ]
     }
 
     pub(super) fn strike(
         &mut self,
         writing: &Writing,
-        key: &'static str,
+        edits: &[Edit],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.return_to(writing, window, cx);
         let held = || cx.read_from_clipboard()?.text();
-        if key == "v" && held().is_none() {
+        if edits == [Edit::Paste] && held().is_none() {
             return self.refuse("The clipboard has no text.");
         }
-        for key in key.split("").filter(|key| !key.is_empty()) {
+        for &edit in edits {
             match writing {
-                Writing::Code => {
-                    let press = struck(key, cx);
-                    self.strike_code(&press, window, cx);
-                }
-                Writing::Entry => _ = self.edit_key(&struck(key, cx), window, cx),
-                Writing::Line(line) => act(line, key, window, cx),
+                Writing::Code => self.strike_code(edit, window, cx),
+                Writing::Entry => _ = self.edit_entry(edit, window, cx),
+                Writing::Line(line) => act(line, edit, window, cx),
             }
         }
         if self.choices().is_some() {

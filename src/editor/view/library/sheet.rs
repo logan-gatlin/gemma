@@ -97,16 +97,6 @@ fn ended(words: &str) -> String {
     }
 }
 
-fn plus(color: u32) -> Div {
-    let bar = || div().absolute().rounded_full().bg(rgb(color));
-    div()
-        .relative()
-        .flex_none()
-        .size(px(14.))
-        .child(bar().left_0().right_0().top(px(5.75)).h(px(2.5)))
-        .child(bar().top_0().bottom_0().left(px(5.75)).w(px(2.5)))
-}
-
 fn circle(color: u32, size: f32) -> Div {
     div()
         .flex_none()

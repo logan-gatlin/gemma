@@ -1,6 +1,8 @@
 #[cfg(not(target_family = "wasm"))]
+use crate::trust;
+use crate::words::misread;
+#[cfg(not(target_family = "wasm"))]
 use crate::{Engine, Error, Graph};
-use crate::{bun_command, words::misread};
 use gemma_shared::Real as _;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -570,14 +572,17 @@ impl Project {
         );
     }
 
+    #[cfg(not(target_family = "wasm"))]
     pub fn restore(root: &Path) -> Result<bool, String> {
         Self::install(root, false)
     }
 
+    #[cfg(not(target_family = "wasm"))]
     pub fn reinstall(root: &Path) -> Result<bool, String> {
         Self::install(root, true)
     }
 
+    #[cfg(not(target_family = "wasm"))]
     fn install(root: &Path, again: bool) -> Result<bool, String> {
         let Ok(wanted) = fs::read(root.join("bun.lock")) else {
             return Ok(false);
@@ -599,8 +604,7 @@ impl Project {
         if !again && present == wanted[..] {
             return Ok(false);
         }
-        let output = bun_command()
-            .current_dir(root)
+        let output = trust::bun(root)?
             .args([
                 "install",
                 "--frozen-lockfile",

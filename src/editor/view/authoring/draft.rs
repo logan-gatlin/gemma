@@ -588,8 +588,11 @@ impl Draft {
             mods.control
         };
         let query = self.tool.as_ref().and_then(|t| t.focused(window, cx));
-        let code = self.buffer.language.code();
         let revision = self.buffer.revision;
+        let stroke = &e.keystroke;
+        let (tabs, command) = (keys::tabs(stroke), keys::code(stroke));
+        let marks = !self.buffer.selection.empty();
+        let edit = keys::edit(stroke).filter(|_| marks || key != "delete");
         let mut vertical = false;
         if query.is_none()
             && matches!(
@@ -604,8 +607,8 @@ impl Draft {
             "escape" if self.tool.is_some() => self.close_tool(window, cx),
             "escape" if self.buffer.marked.is_some() => {}
             "escape" => self.cancel(window, cx),
-            "s" if cmd => self.submit(window, cx),
-            "w" if cmd && self.can_edit() => self.cancel(window, cx),
+            _ if tabs == Some(keys::Tabs::Save) => self.submit(window, cx),
+            _ if tabs == Some(keys::Tabs::Close) && self.can_edit() => self.cancel(window, cx),
             "tab" if self.mode.asks() => self.tab(shift, window, cx),
             _ if self.mode.asks() => {
                 let chosen = answered(key, &mut self.answer, self.mode.answers().len());
@@ -613,78 +616,25 @@ impl Draft {
                     self.accept(chosen, window, cx);
                 }
             }
+            _ if tabs.is_some() => return,
             _ if !self.can_edit() => {}
-            "b" if cmd && self.origin.is_some() => self.toggle_imports(cx),
+            _ if edit.is_some() || command.is_some() => {
+                let done = edit.is_some_and(|edit| self.edit(edit, window, cx));
+                if !done && !command.is_some_and(|command| self.command(command, window, cx)) {
+                    return;
+                }
+            }
             _ if !self.writable()
                 && query.is_none()
                 && !matches!(
                     key,
-                    "up" | "down"
-                        | "left"
-                        | "right"
-                        | "home"
-                        | "end"
-                        | "pageup"
-                        | "pagedown"
-                        | "f3"
-                )
-                && !(cmd
-                    && matches!(
-                        key,
-                        "a" | "c" | "f" | "g" | "l" | "insert" | "=" | "+" | "-" | "0"
-                    )) => {}
-            "h" if mods.control => self.open_tool(Tool::Replace, window, cx),
-            "f" if mods.platform && mods.alt => self.open_tool(Tool::Replace, window, cx),
-            "f" | "g" if cmd => self.open_tool(Tool::Find, window, cx),
-            "f3" => self.next_result(shift, window, cx),
+                    "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+                ) => {}
             "enter" | "return" if query == Some(Tool::Replace) => self.replace_match(false, cx),
             "enter" | "return" if query.is_some() => self.next_result(shift, window, cx),
             _ if query.is_some() => return,
-            "enter" | "return" if cmd => self.submit(window, cx),
             "enter" | "return" => self.buffer.newline(),
             "tab" => self.tab(shift, window, cx),
-            "a" if cmd => self.buffer.select(0..self.buffer.text.len()),
-            "l" if cmd => self.buffer.select(
-                self.buffer
-                    .line_with_break(self.buffer.row(self.buffer.selection.head)),
-            ),
-            "c" | "insert" if cmd => self.clipboard(false, cx),
-            "x" if cmd => self.clipboard(true, cx),
-            "delete" if shift && !cmd && !self.buffer.selection.empty() => self.clipboard(true, cx),
-            "v" | "insert" if cmd || (key == "insert" && shift) => {
-                if let Some(item) = cx.read_from_clipboard()
-                    && let Some(value) = item.text()
-                {
-                    self.buffer
-                        .paste(&value, item.metadata().is_some_and(|m| m == LINE_CLIPBOARD));
-                }
-            }
-            "z" if cmd => self.buffer.undo(shift),
-            "y" if cmd => self.buffer.undo(true),
-            "z" if mods.alt && code => self.surface.toggle_wrap(),
-            "=" | "+" | "-" | "0" if cmd => {
-                let delta = match key {
-                    "-" => -1,
-                    "0" => 0,
-                    _ => 1,
-                };
-                self.surface.change_size(code, delta);
-            }
-            "[" | "]" if cmd => self.buffer.lines(if key == "[" {
-                LineEdit::Outdent
-            } else {
-                LineEdit::Indent
-            }),
-            "/" if cmd && self.buffer.language.comments() => self.buffer.lines(LineEdit::Comment),
-            "k" if cmd && shift => self.buffer.lines(LineEdit::Delete),
-            "d" if cmd && shift => self.buffer.lines(LineEdit::Duplicate),
-            "up" | "down" if mods.alt && !cfg!(target_os = "macos") => {
-                self.buffer.lines(if key == "up" {
-                    LineEdit::MoveUp
-                } else {
-                    LineEdit::MoveDown
-                });
-            }
             "up" | "down" if mods.platform => {
                 self.buffer.move_to(
                     if key == "up" {
@@ -728,6 +678,10 @@ impl Draft {
         }
         window.prevent_default();
         cx.stop_propagation();
+        self.settle(revision, vertical, cx);
+    }
+
+    fn settle(&mut self, revision: usize, vertical: bool, cx: &mut Context<Self>) {
         self.buffer.marked = None;
         if self.buffer.revision != revision {
             self.changed(cx);
@@ -736,17 +690,91 @@ impl Draft {
         }
     }
 
+    pub fn strike(&mut self, edit: keys::Edit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.can_edit() {
+            let revision = self.buffer.revision;
+            self.edit(edit, window, cx);
+            self.settle(revision, false, cx);
+        }
+    }
+
+    fn searches(&self, window: &Window, cx: &App) -> bool {
+        let tool = self.tool.as_ref();
+        tool.is_some_and(|tool| tool.focused(window, cx).is_some())
+    }
+
+    fn edit(&mut self, edit: keys::Edit, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use keys::Edit;
+        let writes = self.writable();
+        match edit {
+            Edit::Find => self.open_tool(Tool::Find, window, cx),
+            _ if self.searches(window, cx) => return false,
+            Edit::SelectAll => self.buffer.select(0..self.buffer.text.len()),
+            Edit::Copy => self.clipboard(false, cx),
+            _ if !writes => {}
+            Edit::Cut => self.clipboard(true, cx),
+            Edit::Undo => self.buffer.undo(false),
+            Edit::Redo => self.buffer.undo(true),
+            Edit::Paste => {
+                if let Some(item) = cx.read_from_clipboard()
+                    && let Some(value) = item.text()
+                {
+                    self.buffer
+                        .paste(&value, item.metadata().is_some_and(|m| m == LINE_CLIPBOARD));
+                }
+            }
+        }
+        true
+    }
+
+    fn command(
+        &mut self,
+        command: keys::Code,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use keys::Code;
+        let writes = self.writable();
+        match command {
+            Code::Increase => change_font_size(1, cx),
+            Code::Decrease => change_font_size(-1, cx),
+            Code::Reset => change_font_size(0, cx),
+            Code::Next => self.next_result(false, window, cx),
+            Code::Previous => self.next_result(true, window, cx),
+            Code::Replace => self.open_tool(Tool::Replace, window, cx),
+            Code::Imports if self.origin.is_some() => self.toggle_imports(cx),
+            Code::Imports => {}
+            _ if self.searches(window, cx) => return false,
+            Code::Line => self.buffer.select(
+                self.buffer
+                    .line_with_break(self.buffer.row(self.buffer.selection.head)),
+            ),
+            Code::Wrap if self.buffer.language.code() => {
+                settings::set("wrap_lines", !settings::wrap_lines(), cx);
+            }
+            Code::Wrap => {}
+            _ if !writes => {}
+            Code::Save => self.submit(window, cx),
+            Code::Comment if self.buffer.language.comments() => {
+                self.buffer.lines(LineEdit::Comment);
+            }
+            Code::Comment => {}
+            Code::Indent => self.buffer.lines(LineEdit::Indent),
+            Code::Outdent => self.buffer.lines(LineEdit::Outdent),
+            Code::Rise => self.buffer.lines(LineEdit::MoveUp),
+            Code::Sink => self.buffer.lines(LineEdit::MoveDown),
+            Code::Double => self.buffer.lines(LineEdit::Duplicate),
+            Code::Remove => self.buffer.lines(LineEdit::Delete),
+        }
+        true
+    }
+
     pub fn edit_line(&mut self, edit: LineEdit, cx: &mut Context<Self>) {
         if self.can_edit() && self.writable() {
             self.buffer.lines(edit);
             self.buffer.marked = None;
             self.changed(cx);
         }
-    }
-
-    pub fn change_letters(&mut self, delta: i32, cx: &mut Context<Self>) {
-        self.surface.change_size(self.buffer.language.code(), delta);
-        cx.notify();
     }
 
     fn point(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {

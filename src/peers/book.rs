@@ -159,6 +159,13 @@ pub fn admit(key: Key, name: &str) -> bool {
     matches!(known, Some(Ok(())))
 }
 
+pub fn dismiss(key: Key) -> std::io::Result<()> {
+    let Some(file) = memory(GUESTS) else {
+        return Ok(());
+    };
+    revise(&file, |guests: &mut Guests| drop(guests.remove(&key)))
+}
+
 pub fn forget() -> std::io::Result<Vec<String>> {
     let known = guests();
     if let Some(file) = memory(GUESTS) {

@@ -110,7 +110,10 @@ jobs:
       - name: Node pictures
         if: env.GEMMA != '' && !env.GEMMA_NO_GRAPHICS && !cancelled()
         timeout-minutes: 8
-        run: '"$GEMMA" shot number button color shape --state default --out target/report/cards'
+        run: |
+          mkdir -p target/report
+          cd target/report
+          "$GEMMA" shot number button color shape --state default --out cards
       - name: Installed editor
         if: env.GEMMA != '' && !env.GEMMA_NO_GRAPHICS && !cancelled()
         timeout-minutes: 17

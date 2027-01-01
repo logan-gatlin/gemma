@@ -8,8 +8,8 @@ use crate::{
 };
 use gpui::{Context, Task, Window};
 pub(in crate::editor) use journal::finish;
-pub(crate) use journal::picture;
 use journal::{Line, Past, Place};
+pub(crate) use journal::{picture, sign};
 pub(in crate::editor) use own::Own;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,6 +19,8 @@ use std::{
     sync::Arc,
     time::Instant,
 };
+
+pub(crate) const FROM_USER: &str = "User in Gemma:";
 
 pub(in crate::editor) type Id = u64;
 type Receipt = (usize, u64);
@@ -52,6 +54,8 @@ pub(in crate::editor) struct Message {
     pub work: Option<Work>,
     pub user: bool,
     pub pending: bool,
+    #[serde(skip)]
+    pub old: bool,
     #[serde(skip)]
     pub undo: Option<Request>,
     #[serde(skip)]
@@ -461,15 +465,13 @@ impl Tabs {
                 }
                 request = Some(message.id);
                 message.sending = Some(receipt);
-                let mut text = format!("User in Gemma:\n{}", message.text);
+                let mut text = format!("{FROM_USER}\n{}", message.text);
                 for item in &message.attachments {
                     if let Attachment::Card { id, name } = item {
-                        text.push_str("\nCard: ");
-                        if let Some(now) = names.and_then(|names| names.of(id)) {
-                            text.push_str(now)
-                        } else {
-                            text.push_str(&format!("{name} (no longer here)"))
-                        }
+                        text.push_str(&match names.and_then(|names| names.of(id)) {
+                            Some(now) => format!("\nCard: “{now}”"),
+                            None => format!("\nCard: “{name}” (no longer here)"),
+                        });
                     }
                 }
                 parts.push(Content::Text(text));

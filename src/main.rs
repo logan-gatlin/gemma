@@ -5,6 +5,7 @@ mod export;
 mod fixture;
 mod fonts;
 mod glsl;
+mod habits;
 mod icons;
 mod keeping;
 mod mcp;
@@ -21,6 +22,7 @@ mod profile;
 mod release;
 mod saver;
 mod saving;
+mod settings;
 mod shot;
 #[cfg(test)]
 #[path = "../tests/shown/mod.rs"]
@@ -31,7 +33,7 @@ mod vector;
 mod windows;
 
 use editor::{Editor, Ended, Tabs, Told};
-use gpui::{AnyView, App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui::{AnyView, App, AppContext, Bounds, DisplayId, WindowBounds, WindowOptions, px, size};
 use gpui_component::{
     Root,
     highlighter::{LanguageConfig, LanguageRegistry},
@@ -50,13 +52,14 @@ enum Shown {
 }
 
 impl Shown {
-    fn bounds(&self, cx: &App) -> Bounds<gpui::Pixels> {
+    fn bounds(&self, cx: &App) -> (WindowBounds, Option<DisplayId>) {
         let extent = match self {
-            Self::Tabs => size(px(1180.), px(760.)),
+            Self::Tabs => return habits::frame(cx),
             Self::Scenes(_) => {
                 let (width, height) = shot::VIEW;
                 let extent = size(px(width.into()), px(height.into()));
-                return Bounds::new(Default::default(), extent);
+                let bounds = Bounds::new(Default::default(), extent);
+                return (WindowBounds::Windowed(bounds), None);
             }
             Self::Told([_, note]) | Self::Retry([_, note]) => {
                 let more = note.matches("\n\n").take(3).count() as f32;
@@ -64,7 +67,8 @@ impl Shown {
             }
             Self::Crash(_) | Self::Farewell => Told::SIZE,
         };
-        Bounds::centered(None, extent, cx)
+        let bounds = Bounds::centered(None, extent, cx);
+        (WindowBounds::Windowed(bounds), None)
     }
 
     fn least(&self) -> gpui::Size<gpui::Pixels> {
@@ -158,6 +162,10 @@ fn main() {
     if let Some("pack" | "page" | "demos" | "shot") = first.as_deref() {
         gemma::rehearse();
     }
+    if let Some("demos" | "shot") = first.as_deref() {
+        settings::stay_usual();
+    }
+    settings::prepare();
     let shown = match first.as_deref() {
         None if called.ends_with("Install Gemma") => Shown::Told(release::install().1),
         None => begin(),
@@ -225,6 +233,7 @@ fn main() {
         }
         fonts::warm(cx);
         gpui_component::init(cx);
+        settings::follow(cx);
         Editor::bind_keys(cx);
         Editor::dress(cx);
         LanguageRegistry::singleton().register(
@@ -266,9 +275,11 @@ fn main() {
             }
         })
         .detach();
+        let (bounds, display_id) = shown.bounds(cx);
         let window = cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(shown.bounds(cx))),
+                window_bounds: Some(bounds),
+                display_id,
                 window_min_size: Some(shown.least()),
                 app_id: Some("gemma".into()),
                 icon: Some(icons::program().into()),
@@ -293,6 +304,8 @@ fn main() {
         gemma_start::watch::closed();
     }
     editor::release();
+    settings::finish();
+    habits::finish();
     peers::part();
     release::end();
     gemma::left();

@@ -842,6 +842,7 @@ mod tests {
             console.log(JSON.stringify(Object.fromEntries(sites)));";
         let mut website = gemma::bun_command();
         let website = website
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
             .args(["-e", script])
             .stderr(Stdio::inherit())
             .output();

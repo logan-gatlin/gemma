@@ -4,6 +4,7 @@ use super::{
     needs::told,
     record::{Record, own},
 };
+use crate::settings::{self, Updates};
 use ed25519_dalek::{Signature, VerifyingKey};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gemma_shared::system;
@@ -32,6 +33,12 @@ const SOON: Duration = Duration::from_secs(20);
 const OFTEN: Duration = Duration::from_mins(30);
 const TICK: Duration = Duration::from_secs(3);
 const TRIAL: Duration = Duration::from_mins(2);
+
+pub enum Order {
+    Look,
+    Again,
+    Load,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
@@ -207,7 +214,13 @@ fn known(home: &Home) -> Result<Version, Trouble> {
     Ok(record.opens().version().max(own()))
 }
 
-fn look(home: &Home, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
+enum Found {
+    Nothing,
+    There(Version),
+    Cut,
+}
+
+fn look(home: &Home, loads: bool, tell: &dyn Fn(News)) -> Result<Found, Trouble> {
     tell(News::Looking);
     let site = env::var("GEMMA_SITE").unwrap_or_else(|_| SITE.into());
     let letter = tempfile::NamedTempFile::new().map_err(local)?;
@@ -217,8 +230,12 @@ fn look(home: &Home, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
     let key = KEY.trim().trim_matches('"');
     let found = opened(&letter, key, &known(home)?).map_err(|()| wrong())?;
     let Some((version, parcel)) = found else {
-        return Ok(true);
+        return Ok(Found::Nothing);
     };
+    let refused = |what: &str| home.record().is_some_and(|record| record.refuses(what));
+    if !loads && !refused(&version.to_string()) {
+        return Ok(Found::There(version));
+    }
     tell(News::There(version.clone()));
     let part = home.loading().join(&parcel.sha256);
     let report = || {
@@ -234,9 +251,8 @@ fn look(home: &Home, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
         thread::sleep(TICK);
     }
     if version <= known(home)? {
-        return Ok(true);
+        return Ok(Found::Nothing);
     }
-    let refused = |what: &str| home.record().is_some_and(|record| record.refuses(what));
     if refused(&number) {
         return Err(unfit(&version));
     }
@@ -266,7 +282,7 @@ fn look(home: &Home, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
         };
         if let Err(error) = fetch(&url, &part, parcel.size, calm) {
             match error.kind() {
-                io::ErrorKind::Interrupted => return Ok(false),
+                io::ErrorKind::Interrupted => return Ok(Found::Cut),
                 io::ErrorKind::StorageFull => return Err(full(error)),
                 io::ErrorKind::InvalidData => {}
                 _ => return Err(silent(error)),
@@ -294,24 +310,27 @@ fn look(home: &Home, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
     .map_err(local)?;
     let _ = fs::remove_file(&part);
     if works {
-        Ok(true)
+        Ok(Found::Nothing)
     } else {
         Err(unfit(&version))
     }
 }
 
-fn watch(home: &Home, orders: &Receiver<bool>, news: &UnboundedSender<News>) {
+fn watch(home: &Home, orders: &Receiver<Order>, news: &UnboundedSender<News>) {
     system::step_back(10);
     system::spare_disk();
     let tell = |news_: News| drop(news.unbounded_send(news_));
     let (mut found, mut last) = (None, None);
     let mut due = Instant::now() + SOON;
+    let (mut asked, mut loads) = (false, false);
     loop {
         match orders.recv_timeout(TICK) {
             Ok(order) => {
-                if order {
+                if matches!(order, Order::Again) {
                     let _ = home.change(Record::forgive);
                 }
+                asked = true;
+                loads |= matches!(order, Order::Load);
                 last = None;
                 due = Instant::now();
             }
@@ -319,12 +338,16 @@ fn watch(home: &Home, orders: &Receiver<bool>, news: &UnboundedSender<News>) {
             Err(RecvTimeoutError::Disconnected) => return,
         }
         let calm = !gemma_shared::performing();
-        if calm && Instant::now() >= due {
-            match look(home, &tell) {
-                Ok(false) => continue,
-                Ok(true) => found = Some(None),
-                Err(Trouble(said)) => found = Some(Some(said)),
-            }
+        let way = settings::updates();
+        let looks = asked || way != Updates::Manual;
+        if calm && looks && Instant::now() >= due {
+            found = Some(match look(home, loads || way == Updates::Install, &tell) {
+                Ok(Found::Cut) => continue,
+                Ok(Found::Nothing) => News::Newest,
+                Ok(Found::There(version)) => News::There(version),
+                Err(Trouble(said)) => News::Trouble(said),
+            });
+            (asked, loads) = (false, false);
             home.clear();
             last = None;
             due = Instant::now() + OFTEN;
@@ -333,8 +356,7 @@ fn watch(home: &Home, orders: &Receiver<bool>, news: &UnboundedSender<News>) {
         let now = match (newer, &found) {
             (Some(next), _) if calm => News::Ready(next),
             (Some(next), _) => News::Later(next),
-            (None, Some(Some(said))) => News::Trouble(said.clone()),
-            (None, Some(None)) => News::Newest,
+            (None, Some(news)) => news.clone(),
             (None, None) => continue,
         };
         if last.as_ref() != Some(&now) {
@@ -344,7 +366,7 @@ fn watch(home: &Home, orders: &Receiver<bool>, news: &UnboundedSender<News>) {
     }
 }
 
-pub fn start() -> Option<(Sender<bool>, UnboundedReceiver<News>)> {
+pub fn start() -> Option<(Sender<Order>, UnboundedReceiver<News>)> {
     let home = Home::here()?;
     let ((order, orders), (tell, news)) = (channel(), unbounded());
     let thread = thread::Builder::new().name("gemma-update".into());

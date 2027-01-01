@@ -372,7 +372,7 @@ async fn request_replaces_a_slow_reply_and_keeps_the_last_good_one() {
     let folder = tempfile::tempdir_in("target").unwrap();
     let cache = json!(folder.path().real().unwrap());
     let source = format!(
-        "process.env.GEMMA_LENT_CACHE = {cache}; {}",
+        "process.env.GEMMA_LOADS = {cache}; {}",
         library_node("request")
     );
     let signature = gemma::signatures::shipped(crate::common::node_file("request")).unwrap();

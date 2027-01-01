@@ -1,3 +1,4 @@
+use crate::settings;
 use gemma::sound::{self, Sample};
 use std::sync::{Arc, LazyLock};
 
@@ -24,8 +25,11 @@ impl Click {
     }
 
     pub fn play(self) {
-        if !cfg!(test) {
-            sound::click(self.sound().clone());
+        let volume = settings::cable_click_volume() / 100.;
+        if volume > 0. && !cfg!(test) {
+            let sound = self.sound().iter();
+            let sound = sound.map(|sample| sample.map(|n| n * volume as f32));
+            sound::click(sound.collect());
         }
     }
 }

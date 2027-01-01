@@ -25,7 +25,11 @@ use crate::editor::{
     stash::{Fit, Goal, Saved},
     tabs::{Deed, TabEvent},
 };
-use crate::{peers::Key, release};
+use crate::{
+    peers::Key,
+    release,
+    settings::keys::{Command, Things},
+};
 use gpui::Keystroke;
 use std::{
     net::SocketAddr,
@@ -148,6 +152,7 @@ pub(super) enum Item {
     Version,
     Connect,
     Licenses,
+    Settings,
     Turn(Page),
     More,
     Playback,
@@ -218,7 +223,7 @@ pub(super) enum Item {
     Unplug(Socket),
     Between(Between, WireSource, Endpoint),
     See(String),
-    Strike(Writing, &'static str),
+    Strike(Writing, &'static [keys::Edit]),
     Line(LineEdit),
     Letters(i32),
     Screen(Target, String, Option<[i32; 2]>),
@@ -229,7 +234,13 @@ impl Item {
     pub fn stays(&self) -> bool {
         matches!(
             self,
-            Self::Travel(_) | Self::Strike(_, "z" | "y" | "a") | Self::Line(_) | Self::Letters(_)
+            Self::Travel(_)
+                | Self::Strike(
+                    _,
+                    [keys::Edit::Undo | keys::Edit::Redo | keys::Edit::SelectAll]
+                )
+                | Self::Line(_)
+                | Self::Letters(_)
         )
     }
 
@@ -247,6 +258,7 @@ impl Item {
             Self::Version => (Art::Update, GREEN, TOP),
             Self::Connect => (Art::Plug, VIOLET, 5),
             Self::Licenses => (Art::Words, SKY, 7),
+            Self::Settings => (Art::Settings, YELLOW, 3),
             Self::Travel(Way::Undo) => (Art::Undo, PINK, 0),
             Self::Transfer(Transfer::Cut) => (Art::Cut, ORANGE, 0),
             Self::Factory(_) | Self::Turn(Page::Reset) => (Art::Factory, ORANGE, 0),
@@ -353,7 +365,7 @@ pub(super) struct Choice {
     pub art: Art,
     pub color: u32,
     pub seat: Option<usize>,
-    pub keys: &'static str,
+    pub keys: Keys,
     pub side: Option<String>,
     pub under: Option<String>,
     pub icon: Option<Arc<gpui::RenderImage>>,
@@ -370,7 +382,7 @@ impl Choice {
             art,
             color,
             seat,
-            keys: "",
+            keys: Keys::None,
             side: None,
             under: None,
             icon: None,
@@ -385,7 +397,7 @@ impl Choice {
     }
 
     pub fn ungroup() -> Self {
-        Self::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G")
+        Self::new(Item::Ungroup, "Ungroup").keys(keys::Canvas::Ungroup)
     }
 
     pub fn write_node(home: Destination) -> Self {
@@ -417,10 +429,7 @@ impl Choice {
     }
 
     pub fn hint(&self, clipped: bool) -> Option<String> {
-        let detail = self
-            .under
-            .clone()
-            .or_else(|| (!self.keys.is_empty()).then(|| printed(self.keys)));
+        let detail = self.under.clone().or_else(|| self.keys.shown());
         if !clipped {
             return detail;
         }
@@ -453,7 +462,8 @@ impl Choice {
         }
     }
 
-    pub fn keys(self, keys: &'static str) -> Self {
+    pub fn keys(self, keys: impl Into<Keys>) -> Self {
+        let keys = keys.into();
         Self { keys, ..self }
     }
 
@@ -510,31 +520,37 @@ impl Choice {
     }
 }
 
-fn pressed(stroke: &Keystroke) -> String {
-    let held = stroke.modifiers;
-    let mut text = String::new();
-    for (held, name) in [
-        (held.control || held.platform, "Ctrl+"),
-        (held.alt, "Alt+"),
-        (held.shift, "Shift+"),
-    ] {
-        text.push_str(if held { name } else { "" });
-    }
-    let key = match stroke.key.as_str() {
-        "delete" | "backspace" => "del",
-        "return" => "enter",
-        key => key,
-    };
-    let mut letters = key.chars();
-    text.extend(letters.next().map(|first| first.to_ascii_uppercase()));
-    text + letters.as_str()
+#[derive(Clone, Copy, Default)]
+pub(super) enum Keys {
+    #[default]
+    None,
+    Fixed(&'static str),
+    Of(&'static str),
 }
 
-pub(super) fn printed(keys: &str) -> String {
-    if cfg!(target_os = "macos") {
-        keys.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘")
-    } else {
-        keys.to_owned()
+impl From<&'static str> for Keys {
+    fn from(text: &'static str) -> Self {
+        Self::Fixed(text)
+    }
+}
+
+impl<C: Command> From<C> for Keys {
+    fn from(command: C) -> Self {
+        Self::Of(command.key())
+    }
+}
+
+impl Keys {
+    fn shown(self) -> Option<String> {
+        match self {
+            Self::None => None,
+            Self::Fixed(text) => Some(text.into()),
+            Self::Of(key) => keys::shown(key),
+        }
+    }
+
+    fn heard(self, stroke: &Keystroke) -> bool {
+        matches!(self, Self::Of(key) if keys::heard(key, stroke))
     }
 }
 
@@ -959,9 +975,10 @@ impl Editor {
                 let version = Choice::new(Item::Version, version);
                 let connect = Choice::new(Item::Connect, "Connect an AI");
                 let chat = Choice::new(Item::Chat, "Chat");
+                let settings = Choice::new(Item::Settings, "Settings").keys(keys::Tabs::Settings);
                 licenses
                     .into_iter()
-                    .chain([version, connect, chat])
+                    .chain([version, connect, chat, settings])
                     .collect()
             }
             (Whose::Start, _) => vec![
@@ -975,7 +992,9 @@ impl Editor {
             (Whose::Canvas, Page::All) => self.all_choices(),
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
             (Whose::Cards(cards), Page::Groups) => {
-                let group = Choice::new(Item::Group, "Group").keys("Ctrl+G").seat(TOP);
+                let group = Choice::new(Item::Group, "Group")
+                    .keys(keys::Canvas::Group)
+                    .seat(TOP);
                 let ungroup = self.ungroups(cards).then(|| Choice::ungroup().seat(7));
                 [group].into_iter().chain(ungroup).collect()
             }
@@ -1106,7 +1125,7 @@ impl Editor {
     pub(super) fn way_choices(&self) -> Vec<Choice> {
         let ways = [Way::Undo, Way::Redo].map(|way| {
             let step = self.history.name(way);
-            let choice = Choice::new(Item::Travel(way), way.name()).keys(way.keys());
+            let choice = Choice::new(Item::Travel(way), way.name()).keys(way.command());
             choice
                 .sometimes(step.is_some())
                 .side(step.map(str::to_owned))
@@ -1258,9 +1277,9 @@ impl Editor {
 
     fn canvas_choices(&self, pastes: bool) -> Vec<Choice> {
         let rest = [
-            Choice::new(Item::AddNode, "New node").keys("Tab"),
+            Choice::new(Item::AddNode, "New node").keys(keys::Canvas::Library),
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
-                .keys("Ctrl+V")
+                .keys(keys::Edit::Paste)
                 .sometimes(pastes),
             match self.open_group() {
                 Some(_) => Choice::new(Item::Leave, "Leave group").keys("Esc"),
@@ -1277,7 +1296,7 @@ impl Editor {
     fn all_choices(&self) -> Vec<Choice> {
         let selects = self.selectable_cards().next().is_some();
         let select = Choice::new(Item::SelectAll, "Select all")
-            .keys("Ctrl+A")
+            .keys(keys::Edit::SelectAll)
             .seat(TOP);
         let untangle = Choice::new(Item::Untangle(None), "Untangle").seat(7);
         let untangles = self.canvas_cards().nth(1).is_some();
@@ -1308,17 +1327,17 @@ impl Editor {
     }
 
     fn tab_choices(&self, tab: &Tab, renames: bool) -> Vec<Choice> {
-        let deed = |deed, text: &str, keys| {
+        let deed = |deed, text: &str, keys: Keys| {
             let choice = Choice::new(Item::Tab(tab.id, deed), text);
-            choice.keys(if tab.front { keys } else { "" })
+            choice.keys(if tab.front { keys } else { Keys::None })
         };
         let export = match tab.front {
             true => Choice::new(Item::Turn(Page::Ship), "Export").sometimes(true),
-            false => deed(Deed::Export, "Export", "").sometimes(tab.ships),
+            false => deed(Deed::Export, "Export", Keys::None).sometimes(tab.ships),
         };
         let mut choices = vec![
-            deed(Deed::Rename, "Rename", "F2").sometimes(renames),
-            deed(Deed::SaveAs, "Save as", "Ctrl+Shift+S"),
+            deed(Deed::Rename, "Rename", keys::Things::Rename.into()).sometimes(renames),
+            deed(Deed::SaveAs, "Save as", keys::Tabs::SaveAs.into()),
             Choice::new(Item::Folder(tab.path.clone()), "Show its folder").placed(
                 Art::Folder,
                 YELLOW,
@@ -1327,7 +1346,8 @@ impl Editor {
             export,
         ];
         if tab.front {
-            choices.push(Choice::new(Item::FindInProject, "Find in project").keys("Ctrl+F"));
+            choices
+                .push(Choice::new(Item::FindInProject, "Find in project").keys(keys::Edit::Find));
             choices.push(Choice::new(Item::Turn(Page::Compare), "Compare with").seat(5));
         }
         choices
@@ -1372,15 +1392,17 @@ impl Editor {
         let plain = !stroke.modifiers.modified();
         match stroke.key.as_str() {
             "backspace" if first && plain && deep => self.step_back(cx),
-            "escape" | "f10" | "menu" if first => self.shut_popup(window, cx),
+            "escape" if first => self.shut_popup(window, cx),
+            _ if first && matches!(keys::things(stroke), Some(Things::Menu | Things::Own)) => {
+                self.shut_popup(window, cx);
+            }
             key @ ("up" | "down" | "left" | "right") if plain => self.move_mark(key),
             key => {
                 let marked = matches!(key, "enter" | "return" | "space") && plain;
-                let keys = pressed(stroke);
                 let nine = self.nine(choices, cx);
                 let called = |at: &usize| {
                     let choice = nine[*at].as_ref();
-                    choice.is_some_and(|choice| choice.keys == keys)
+                    choice.is_some_and(|choice| choice.keys.heard(stroke))
                 };
                 match mark
                     .filter(|at| marked && *at != HUB)
@@ -1460,6 +1482,7 @@ impl Editor {
             Item::Transfer(transfer) => self.transfer_cards(transfer, Some(at), view, cx),
             Item::SelectAll => self.select_all_cards(),
             Item::Chat => cx.emit(TabEvent::Chat),
+            Item::Settings => cx.emit(TabEvent::Settings),
             Item::Untangle(cards) => self.untangle(cards, cx),
             Item::Channels => self.open_channels(None, window, cx),
             Item::Wireless(wires) => self.make_wireless(wires, window.viewport_size()),
@@ -1557,9 +1580,9 @@ impl Editor {
             Item::Between((kind, saved), wire, end) => {
                 self.put_between(kind, saved, wire, end, view);
             }
-            Item::Strike(writing, key) => self.strike(&writing, key, window, cx),
+            Item::Strike(writing, edits) => self.strike(&writing, edits, window, cx),
             Item::Line(edit) => self.edit_line(edit, window, cx),
-            Item::Letters(delta) => self.change_letters(delta, window, cx),
+            Item::Letters(delta) => authoring::change_font_size(delta, cx),
             Item::See(id) => self.look_at(&HashSet::from([id])),
             Item::Screen(target, address, position) => {
                 self.choose_screen(target, address, position, press, window, cx)
@@ -1578,38 +1601,88 @@ impl Editor {
 
     pub(super) fn canvas_key(
         &mut self,
-        key: &Keystroke,
+        stroke: &Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.canvas_free() {
-            return false;
+        let edit = keys::edit(stroke);
+        let things = keys::things(stroke);
+        let canvas = keys::canvas(stroke);
+        edit.is_some_and(|edit| self.edit_cards(edit, window, cx))
+            || things.is_some_and(|things| self.name_or_ask(things, window, cx))
+            || canvas.is_some_and(|canvas| self.canvas_command(canvas, window, cx))
+    }
+
+    fn edit_cards(
+        &mut self,
+        edit: keys::Edit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use keys::Edit;
+        let first = !self.held_key.repeats;
+        let (aim, view) = (Some(self.pointer), window.viewport_size());
+        match edit {
+            Edit::Undo => self.travel_by_key(Way::Undo, cx),
+            Edit::Redo => self.travel_by_key(Way::Redo, cx),
+            Edit::Find => return false,
+            _ if !self.canvas_free() => return false,
+            Edit::Cut | Edit::Copy if self.groupable().is_empty() => return false,
+            _ if !first => {}
+            Edit::Cut => self.transfer_cards(Transfer::Cut, aim, view, cx),
+            Edit::Copy => self.transfer_cards(Transfer::Copy, aim, view, cx),
+            Edit::Paste => self.transfer_cards(Transfer::Paste, aim, view, cx),
+            Edit::SelectAll => self.select_all_cards(),
         }
-        let (held, first) = (key.modifiers, !self.held_key.repeats);
+        true
+    }
+
+    fn name_or_ask(
+        &mut self,
+        things: keys::Things,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use keys::Things;
+        let mut cards = self.selected.iter();
+        let (one, more) = (cards.next().cloned(), cards.next().is_some());
+        match things {
+            _ if !self.canvas_free() => return false,
+            _ if self.held_key.repeats => {}
+            Things::Menu => self.open_canvas_menu(self.pointer, window, cx),
+            Things::Own => self.open_selection_menu(window, cx),
+            Things::Rename if more => return false,
+            Things::Rename => match one {
+                Some(id) => self.begin_rename(&id),
+                None => cx.emit(TabEvent::Names),
+            },
+        }
+        true
+    }
+
+    pub(super) fn canvas_command(
+        &mut self,
+        command: keys::Canvas,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use keys::Canvas;
         let view = window.viewport_size();
-        let cards = !self.groupable().is_empty();
-        let transfer = Transfer::of(key).filter(|transfer| cards || *transfer == Transfer::Paste);
-        if let Some(transfer) = transfer {
-            if first {
-                self.transfer_cards(transfer, Some(self.pointer), view, cx);
-            }
-            return true;
-        }
-        let command = held.secondary(cx) && held.number_of_modifiers() == 1;
-        let menu = key.key == "menu" || held.shift && held.number_of_modifiers() == 1;
-        match key.key.as_str() {
-            "f10" if !held.modified() && first => self.open_canvas_menu(self.pointer, window, cx),
-            "menu" | "f10" if menu && first => self.open_selection_menu(window, cx),
-            "f2" if !held.modified() && first && self.selected.is_empty() => {
-                cx.emit(TabEvent::Names);
-            }
-            "a" if command && first => self.select_all_cards(),
-            "d" if command && first => self.duplicate_cards(),
-            "f" | "home" if !held.modified() && first => {
-                self.frame_cards(key.key == "f" && !self.selected.is_empty(), view);
-            }
-            "menu" | "f10" | "a" | "d" | "f" | "home" => return !first,
-            _ => return false,
+        match command {
+            Canvas::Delete => self.delete(),
+            _ if self.held_key.repeats => {}
+            Canvas::Play => self.worker.play_or_pause(),
+            Canvas::Step if self.worker.status.fault.is_some() => return false,
+            Canvas::Step => self.worker.queue(Edit::Transport(playback::Command::Step)),
+            Canvas::Group => self.group_selection(),
+            Canvas::Ungroup => self.ungroup_selection(),
+            Canvas::Open => return self.enter_selected(window, cx),
+            _ if !self.canvas_free() => return false,
+            Canvas::Library => self.toggle_library(false, Some(self.pointer), window, cx),
+            Canvas::Replace => self.toggle_library(true, Some(self.pointer), window, cx),
+            Canvas::Duplicate => self.duplicate_cards(),
+            Canvas::Selection => self.frame_cards(!self.selected.is_empty(), view),
+            Canvas::Fit => self.frame_cards(false, view),
         }
         true
     }
@@ -1635,19 +1708,5 @@ mod tests {
         assert!(matches!(one.item, Item::Web));
         assert_eq!(one.text, "Export");
         assert_eq!(one.side.as_deref(), Some("Web page"));
-    }
-
-    #[test]
-    fn a_pressed_key_reads_as_it_stands_in_the_menu() {
-        for (stroke, keys) in [
-            ("ctrl-shift-g", "Ctrl+Shift+G"),
-            ("ctrl-c", "Ctrl+C"),
-            ("shift-tab", "Shift+Tab"),
-            ("delete", "Del"),
-            ("f2", "F2"),
-            ("space", "Space"),
-        ] {
-            assert_eq!(pressed(&Keystroke::parse(stroke).unwrap()), keys);
-        }
     }
 }

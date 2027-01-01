@@ -478,3 +478,26 @@ pub fn settle(made: &Path) -> io::Result<()> {
         .open(made)?
         .sync_all()
 }
+
+#[cfg(target_os = "linux")]
+pub fn renumbered(folder: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt as _;
+    const FAT: [i64; 2] = [0x4d44, 0x2011_bab0];
+    let kind = rustix::fs::statfs(folder).ok()?.f_type;
+    FAT.iter().find(|fat| **fat == kind as i64)?;
+    let device = fs::metadata(folder).ok()?.dev();
+    let inside = |dir: &&Path| fs::metadata(dir).is_ok_and(|dir| dir.dev() == device);
+    let top = folder.ancestors().take_while(inside).last()?;
+    let volumes = fs::read_dir("/dev/disk/by-uuid").ok()?;
+    let volume = volumes.flatten().find(|volume| {
+        let real = fs::metadata(volume.path());
+        real.is_ok_and(|real| real.rdev() == device)
+    })?;
+    let (volume, place) = (volume.file_name(), folder.strip_prefix(top).ok()?);
+    Some(format!("{} {}", volume.display(), place.display()))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn renumbered(_: &Path) -> Option<String> {
+    None
+}

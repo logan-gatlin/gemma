@@ -214,8 +214,28 @@ fn default_port() -> Option<Device> {
     }
 }
 
+static PREFERRED: Mutex<[String; 2]> = Mutex::new([String::new(), String::new()]);
+
+pub fn prefer(speakers: &str, microphone: &str) {
+    *PREFERRED.lock().unwrap_or_else(PoisonError::into_inner) =
+        [speakers, microphone].map(str::to_owned);
+}
+
+fn preferred(input: bool) -> Option<Device> {
+    let names = PREFERRED.lock().unwrap_or_else(PoisonError::into_inner);
+    let name = names[usize::from(input)].clone();
+    drop(names);
+    if name.is_empty() {
+        return None;
+    }
+    known(&named()?, input)?.remove(&name)
+}
+
 pub fn output(name: &str) -> Option<Device> {
     if name.is_empty() {
+        if let Some(device) = preferred(false) {
+            return Some(device);
+        }
         #[cfg(target_os = "linux")]
         if let Some(device) = default_port() {
             return Some(device);
@@ -235,6 +255,7 @@ pub fn output(name: &str) -> Option<Device> {
 #[cfg(target_os = "linux")]
 pub fn playback(name: &str, device: Device) -> Device {
     if name.is_empty()
+        && preferred(false).is_none()
         && device
             .id()
             .is_ok_and(|id| id.host() == cpal::HostId::PulseAudio)
@@ -248,7 +269,7 @@ pub fn playback(name: &str, device: Device) -> Device {
 
 pub fn input(name: &str) -> Option<Device> {
     if name.is_empty() {
-        return usual().default_input_device();
+        return preferred(true).or_else(|| usual().default_input_device());
     }
     known(&named()?, true)?.remove(name)
 }

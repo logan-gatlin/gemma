@@ -1242,6 +1242,8 @@ pub struct Progress {
     #[serde(default)]
     pub pending: bool,
     pub look: Option<f64>,
+    #[serde(default)]
+    pub drew: f64,
     #[serde(skip)]
     pub restarted: bool,
 }
@@ -2189,6 +2191,22 @@ impl LiveGraph {
                 .and_then(|frame| presenter.render(&frame))
                 .map_err(Error::Execution)
         })
+    }
+
+    pub fn page(
+        &mut self,
+        ids: &[String],
+        room: Option<Duration>,
+        begins: bool,
+    ) -> Result<(crate::PreviewFrame, Vec<String>), Error> {
+        let page = self.engine.runtime.page(ids, room, begins);
+        match page.map_err(Error::Execution)? {
+            Some(page) => Ok(page),
+            None => {
+                let whole = self.draw_frame(ids.into(), None, false, false, None);
+                Ok((whole(&mut crate::Presenter::default())?, vec![]))
+            }
+        }
     }
 
     fn draw_frame(

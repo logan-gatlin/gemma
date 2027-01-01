@@ -34,6 +34,70 @@ fn arrived(
 }
 
 #[test]
+fn a_page_of_cards_drawn_one_by_one_leaves_the_next_frame_as_it_was() {
+    let mut engine = editor();
+    engine
+        .fixture("number", common::library_node("number"))
+        .unwrap();
+    let graph = json!({"nodes": {"a": {"kind": "number"}, "b": {"kind": "number"}, "c": {"kind": "number"}}});
+    let mut live = engine
+        .live(&serde_json::from_value(graph).unwrap())
+        .unwrap();
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    let seen = ["a".to_owned()];
+    let before = arrived(&mut live, &mut presenter, &seen);
+    let mut left: Vec<_> = ["a", "b", "c"].map(str::to_owned).into();
+    let mut page: Option<gemma::PreviewFrame> = None;
+    for rest in [1, 0] {
+        let (piece, more) = live.page(&left, Some(Duration::ZERO), rest == 1).unwrap();
+        assert_eq!(more.len(), rest);
+        left = more;
+        match &mut page {
+            Some(page) => page.join(piece),
+            None => page = Some(piece),
+        }
+    }
+    let page = page.unwrap();
+    assert!(page.displays.keys().eq(["a", "b", "c"]));
+    let after = arrived(&mut live, &mut presenter, &seen);
+    assert_eq!(after.displays["a"].get(), before.displays["a"].get());
+    assert_eq!(page.displays["a"].get(), before.displays["a"].get());
+}
+
+#[test]
+fn a_card_in_view_is_drawn_though_the_pieces_of_a_page_stop() {
+    let mut engine = editor();
+    engine
+        .fixture("number", common::library_node("number"))
+        .unwrap();
+    let graph = json!({"nodes": {"a": {"kind": "number"}, "b": {"kind": "number"}}});
+    let mut live = engine
+        .live(&serde_json::from_value(graph).unwrap())
+        .unwrap();
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    let mut basis = gemma::Basis::default();
+    let mut shows = |live: &mut gemma::LiveGraph| {
+        let view = gemma::PreviewView {
+            rate: Some(1.),
+            ..Default::default()
+        };
+        let draw = live.prepare_changes(["a".into()].into(), None, false, view, basis.ticket());
+        let frame = draw(&mut presenter).unwrap();
+        basis.update(frame.basis);
+        frame.displays.contains_key("a")
+    };
+    assert!(!shows(&mut live));
+    let all = ["a", "b"].map(str::to_owned);
+    live.page(&all, Some(Duration::ZERO), true).unwrap();
+    assert!((1..=40).any(|tick| {
+        live.play_to(Duration::from_secs(tick) / 60).unwrap();
+        shows(&mut live)
+    }));
+}
+
+#[test]
 fn a_preview_without_a_guest_omits_hand_details() {
     let mut engine = editor();
     engine

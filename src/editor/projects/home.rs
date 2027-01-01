@@ -3,12 +3,13 @@ use crate::{
     editor::{
         disk,
         project_preview::{copy_preview, forget_preview},
-        sources::Code,
+        sources::{Code, Paths},
         stash::{self, Refusal, Trashed, discard},
         workspace::{EMPTY, Workspace},
     },
     naming::flaw,
 };
+use gemma::trust;
 use gemma_shared::{Real as _, Stamp, publish_folder, system};
 use std::{
     collections::HashSet,
@@ -25,15 +26,19 @@ const BYTES: u64 = 4 << 30;
 
 static KNOWN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
+pub fn usual() -> Option<PathBuf> {
+    let documents = dirs::document_dir();
+    let documents = documents.or_else(|| Some(dirs::home_dir()?.join("Documents")));
+    Some(documents?.join("Gemma").join("Projects"))
+}
+
 pub fn folder() -> Option<PathBuf> {
     #[cfg(test)]
     let folder = tests::FOLDER.get().cloned();
     #[cfg(not(test))]
     let folder = match std::env::var_os("GEMMA_PROJECTS").filter(|dir| !dir.is_empty()) {
         Some(dir) => std::path::absolute(dir).ok(),
-        None => dirs::document_dir()
-            .or_else(|| Some(dirs::home_dir()?.join("Documents")))
-            .map(|dir| dir.join("Gemma").join("Projects")),
+        None => crate::settings::folder(&crate::settings::projects_folder()).or_else(usual),
     };
     let folder = folder.map(|dir| dir.real().unwrap_or(dir));
     (KNOWN.lock().unwrap_or_else(PoisonError::into_inner)).clone_from(&folder);
@@ -112,7 +117,12 @@ fn untitled(name: &str) -> bool {
 
 pub fn begin() -> io::Result<PathBuf> {
     let folder = folder().ok_or_else(|| io::Error::other("There is no folder for projects."))?;
-    create(&free(&folder, UNTITLED)?, EMPTY.as_bytes())
+    let made = free(&folder, UNTITLED).and_then(|place| create(&place, EMPTY.as_bytes()));
+    made.map_err(|error| {
+        let (kind, why, folder) = (error.kind(), disk::plain(error), folder.display());
+        let said = format!("Gemma can't write to the projects folder {folder}: {why}");
+        io::Error::new(kind, said)
+    })
 }
 
 pub fn unnamed(project: &Path, home: Option<&Path>) -> bool {
@@ -144,7 +154,9 @@ pub fn sweep(project: &Path) {
     if bare && empty() && Stamp::entry(project).is_ok_and(|now| now == there) {
         let _ = fs::remove_file(project);
         let _ = fs::remove_dir(folder.join("nodes"));
-        let _ = fs::remove_dir(folder);
+        if fs::remove_dir(folder).is_ok() {
+            trust::forget(folder);
+        }
     }
 }
 
@@ -257,6 +269,7 @@ pub fn create(chosen: &Path, workspace: &[u8]) -> io::Result<PathBuf> {
     };
     make(&folder, |stage| write(&stage.join(&file), workspace))?;
     let project = folder.join(file).real()?;
+    trust::allow(&project, &folder);
     forget_preview(&project);
     tints::free(&project);
     Ok(project)
@@ -497,6 +510,7 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
     disk::closed(project, Some(project), Some(&from), None)?;
     let chats = (chat(&from), chat(&to));
     stash::relocate(&from, &to)?;
+    trust::follow(&from, &to);
     if !to.is_dir() && !chats.1.exists() {
         let _ = fs::rename(chats.0, chats.1);
     }
@@ -534,6 +548,11 @@ pub fn duplicate(project: &Path) -> io::Result<PathBuf> {
         write(&to, text.as_bytes())?;
         to.real()?
     };
+    let named = Workspace::read(&old).ok().and_then(|own| own.project);
+    let roots = [&old, &new].map(|file| Paths::of(file, named.as_deref()).root);
+    if trust::opens(&old, &roots[0]) {
+        trust::allow(&new, &roots[1]);
+    }
     copy_preview(&old, &new);
     Ok(new)
 }

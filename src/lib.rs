@@ -27,10 +27,12 @@ mod scripts;
 mod shapes;
 pub mod signatures;
 pub use gemma_sound as sound;
+#[cfg(not(target_family = "wasm"))]
+pub mod trust;
 pub mod words;
 pub use bun::{
     Basis, Interrupt, Numbered, Presenter, PreviewFrame, PreviewTicket, PreviewView, RemoteCards,
-    Starved, bun_command, helper, program, rehearse, stay,
+    Starved, bun_command, helper, load_into, program, rehearse, stay,
 };
 #[cfg(not(target_family = "wasm"))]
 pub use bun::{force, script};

@@ -478,6 +478,13 @@ impl Paths {
         })
     }
 
+    pub fn scene() -> Self {
+        match gemma::SHIPPED {
+            true => Self::chosen().unwrap_or_else(Self::bare_home),
+            false => Self::local(),
+        }
+    }
+
     pub fn bare_home() -> Self {
         let root = dirs::cache_dir()
             .unwrap_or_else(std::env::temp_dir)

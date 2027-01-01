@@ -28,6 +28,7 @@ use std::{
 };
 use surface::Shown;
 pub(in crate::editor) use surface::Surface as Leaf;
+pub(super) use surface::change_font_size;
 
 const WRONG: u32 = 0xb92a1a;
 
@@ -562,6 +563,29 @@ impl Editor {
         self.read_code(file, card, Some(trace), true, window, cx);
     }
 
+    pub(super) fn enter_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(group) = self.selected_group() {
+            let id = group.id.clone();
+            self.enter_group(&id, window.viewport_size());
+            return true;
+        }
+        let mut cards = self.selected.iter();
+        let (Some(id), None) = (cards.next().cloned(), cards.next()) else {
+            return false;
+        };
+        let Some((field, text)) = self.text_at(&id, None) else {
+            return false;
+        };
+        match field.paper.filter(|paper| paper.holds(&text, cx)) {
+            Some(paper) => {
+                let target = Target::new(&id, &field.key);
+                self.type_here(target, paper, &text, None, window, cx);
+            }
+            None => self.edit_text(&id, None, window, cx),
+        }
+        true
+    }
+
     fn text_at(&self, id: &str, key: Option<&str>) -> Option<(&TextField, String)> {
         let display = self.worker.previews.displays.get(id);
         let field = self.layouts[id].text_fields.iter().find(|field| {
@@ -980,8 +1004,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let key = e.keystroke.key.as_str();
-        let cmd = e.keystroke.modifiers.control || e.keystroke.modifiers.platform;
         let code =
             self.authoring.editing() && self.popup.is_none() && !self.file_bar.read(cx).covers();
         if code {
@@ -997,30 +1019,14 @@ impl Editor {
                 return;
             }
         } else if self.at_home() {
-            if !self.gallery_key(key, window, cx) {
+            if !self.gallery_key(&e.keystroke, window, cx) {
                 return;
             }
         } else if self.authoring.editing() {
             return;
         } else if self.picker.is_some() {
-            if !self.library_key(key, cmd, window, cx) {
+            if !self.library_key(&e.keystroke, window, cx) {
                 return;
-            }
-        } else if self.controls.entry.is_none()
-            && self.selected.len() == 1
-            && !cmd
-            && matches!(key, "enter" | "return")
-        {
-            let id = self.selected.iter().next().unwrap().clone();
-            let Some((field, text)) = self.text_at(&id, None) else {
-                return;
-            };
-            match field.paper.filter(|paper| paper.holds(&text, cx)) {
-                Some(paper) => {
-                    let target = Target::new(&id, &field.key);
-                    self.type_here(target, paper, &text, None, window, cx);
-                }
-                None => self.edit_text(&id, None, window, cx),
             }
         } else {
             return;
@@ -1050,12 +1056,12 @@ impl Editor {
 
     pub(super) fn strike_code(
         &mut self,
-        press: &KeyDownEvent,
+        edit: keys::Edit,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(draft) = self.authoring.draft.clone() {
-            draft.update(cx, |draft, cx| draft.key(press, window, cx));
+            draft.update(cx, |draft, cx| draft.strike(edit, window, cx));
         }
     }
 
@@ -1066,15 +1072,6 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.with_draft(window, cx, |draft, cx| draft.edit_line(edit, cx));
-    }
-
-    pub(super) fn change_letters(
-        &mut self,
-        delta: i32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_draft(window, cx, |draft, cx| draft.change_letters(delta, cx));
     }
 
     fn with_draft(

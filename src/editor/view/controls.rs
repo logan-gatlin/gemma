@@ -75,14 +75,15 @@ pub(super) fn draggable(
             this.worker.begin_drag(&drag.gesture.target().node);
         }
         let turns = held && this.turn_of(drag.gesture.target()).is_some();
-        let hold = turns.then(|| this.cursor.hold(e.position, window, cx));
+        let hold =
+            (turns && settings::wrap_pointer()).then(|| this.cursor.hold(e.position, window, cx));
         let hold = hold.flatten();
         if hold.is_some() {
             this.feel(window, cx);
         }
         if let Gesture::Scrub { scrub, .. } = &mut drag.gesture {
             *scrub = Scrub::at(e.position);
-            drag.travel = hold.unwrap_or_else(|| this.cursor.begin(window, cx));
+            drag.travel = hold.unwrap_or_else(|| this.sets_out(window, cx));
         } else {
             drag.travel = hold.unwrap_or_default();
             this.update_control(&mut drag, e.position, e.modifiers.shift);
@@ -222,6 +223,14 @@ fn typed_line(
 }
 
 impl Editor {
+    fn sets_out(&mut self, window: &Window, cx: &gpui::App) -> wrap::Travel {
+        if settings::wrap_pointer() {
+            self.cursor.begin(window, cx)
+        } else {
+            Default::default()
+        }
+    }
+
     pub(super) fn typing_shortcuts(surface: Div, cx: &Context<Self>) -> Div {
         surface
             .key_context(TYPING_CONTEXT)
@@ -431,7 +440,7 @@ impl Editor {
                     this.drag = Some(Drag::Control(Box::new(ControlDrag {
                         shown: Default::default(),
                         last: (e.position, e.modifiers.shift),
-                        travel: this.cursor.begin(window, cx),
+                        travel: this.sets_out(window, cx),
                         gesture: Gesture::Draw {
                             field: field.clone(),
                             draw: Draw::at(e.position),

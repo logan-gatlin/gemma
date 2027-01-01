@@ -244,6 +244,11 @@ impl Item {
 }
 
 pub fn name() -> String {
+    let own = crate::settings::computer_name();
+    if own.is_empty() { usual() } else { plain(&own) }
+}
+
+pub fn usual() -> String {
     let name = gethostname::gethostname().to_string_lossy().into_owned();
     plain(name.split('.').next().unwrap_or_default())
 }

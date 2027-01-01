@@ -58,6 +58,9 @@ impl Tabs {
         let Some(tab) = tab.filter(|tab| !tab.watch && self.may_peek(cx)) else {
             return;
         };
+        let Some(rest) = hints_after(REST) else {
+            return;
+        };
         let id = tab.id;
         self.peek.over = Some(id);
         let (path, front) = (tab.path.clone(), self.on_paper(tab));
@@ -69,7 +72,7 @@ impl Tabs {
             return;
         }
         self.peek.wait = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(REST).await;
+            cx.background_executor().timer(rest).await;
             let _ = this.update(cx, |this, cx| {
                 this.peek.target = Some((id, front));
                 cx.notify();

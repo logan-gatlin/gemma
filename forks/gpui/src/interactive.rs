@@ -830,6 +830,38 @@ pub enum PlatformInput {
 }
 
 impl PlatformInput {
+    pub(crate) fn magnified(mut self, by: f32) -> Self {
+        if by == 1. {
+            return self;
+        }
+        let place = |at: &mut Point<Pixels>| *at = *at / by;
+        match &mut self {
+            Self::MouseDown(e) => place(&mut e.position),
+            Self::MouseUp(e) => place(&mut e.position),
+            Self::MousePressure(e) => place(&mut e.position),
+            Self::MouseMove(e) => place(&mut e.position),
+            Self::MouseExited(e) => place(&mut e.position),
+            Self::Scroll(e) => {
+                place(&mut e.position);
+                if let ScrollDelta::Pixels(delta) = &mut e.delta {
+                    place(delta);
+                }
+            }
+            Self::Pinch(e) => place(&mut e.position),
+            Self::Touch(e) => {
+                place(&mut e.position);
+                e.predicted_position.iter_mut().for_each(place);
+            }
+            Self::FileDrop(
+                FileDropEvent::Entered { position, .. }
+                | FileDropEvent::Pending { position }
+                | FileDropEvent::Submit { position },
+            ) => place(position),
+            _ => {}
+        }
+        self
+    }
+
     pub(crate) fn mouse_event(&self) -> Option<&dyn Any> {
         match self {
             PlatformInput::KeyDown { .. } => None,

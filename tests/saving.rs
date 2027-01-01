@@ -90,6 +90,7 @@ impl Desk {
 
     fn around(place: &str, paints: &[(&'static str, &str)]) -> Self {
         let folder = tempfile::tempdir_in(place).unwrap();
+        gemma::trust::allow(&folder.path().join("workspace.json"), folder.path());
         let prelude = include_str!("../src/prelude.ts");
         let mut engine =
             Engine::in_project(folder.path(), prelude, Some(Duration::from_secs(5))).unwrap();

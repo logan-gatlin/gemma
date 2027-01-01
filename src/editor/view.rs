@@ -13,6 +13,7 @@ mod controls;
 mod costs;
 mod device;
 mod diagnostics;
+mod dials;
 pub(super) mod ear;
 mod envelope;
 pub(super) mod files;
@@ -53,6 +54,7 @@ mod remark;
 mod shift;
 mod sights;
 pub(super) mod sketch;
+mod start;
 mod stash;
 mod strip;
 mod surface;
@@ -69,7 +71,10 @@ use super::{
     wires::{Flow, Light, Look},
     *,
 };
-use crate::{export, fonts};
+use crate::{
+    export, fonts,
+    settings::{self, Tooltips},
+};
 pub(super) use authoring::{Authoring, Leaf};
 pub(super) use backdrop::Cable;
 use cables::{Face, Jack, Ports, Ring};
@@ -77,6 +82,7 @@ use calm::Strung;
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
 pub(super) use chat::Chat;
+pub(super) use dials::{Dials, Heeded};
 pub(super) use envelope::Envelope;
 pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Sought, Stakes};
 use gemma::Place;
@@ -1238,16 +1244,15 @@ impl Editor {
     pub(crate) fn bind_keys(cx: &mut gpui::App) {
         use controls::{NextField, PreviousField, TYPING_CONTEXT};
         use gpui::KeyBinding;
-        use gpui_component::input::Redo;
-        use library::{CANVAS_CONTEXT, OpenLibrary, ReplaceNode};
+        use library::{CANVAS_CONTEXT, ShiftTab, Tab};
         let (canvas, typing) = (Some(CANVAS_CONTEXT), Some(TYPING_CONTEXT));
         cx.bind_keys([
-            KeyBinding::new("tab", OpenLibrary, canvas),
-            KeyBinding::new("shift-tab", ReplaceNode, canvas),
+            KeyBinding::new("tab", Tab, canvas),
+            KeyBinding::new("shift-tab", ShiftTab, canvas),
             KeyBinding::new("tab", NextField, typing),
             KeyBinding::new("shift-tab", PreviousField, typing),
-            KeyBinding::new("ctrl-shift-z", Redo, Some("Input")),
         ]);
+        writing::bind_edits(cx);
     }
 
     fn stays(&self) -> bool {
@@ -1289,6 +1294,7 @@ impl Editor {
                         this.enter_group(&id, window.viewport_size());
                     } else {
                         this.drag = Some(Drag::Pan {
+                            by: e.button,
                             offset: this.camera.unproject(e.position),
                             still: true,
                         });
@@ -1301,6 +1307,7 @@ impl Editor {
                 cx.listener(|this, e: &MouseDownEvent, _, _| {
                     this.settle_view();
                     this.drag = Some(Drag::Pan {
+                        by: e.button,
                         offset: this.camera.unproject(e.position),
                         still: true,
                     });
@@ -1330,7 +1337,7 @@ impl Editor {
             .bg(rgb(palette::INK))
             .text_color(rgb(palette::CHALK))
             .text_size(px(14.));
-        if self.visit.is_some() {
+        if self.visit.is_some() || self.worker.waiting() {
             return root
                 .on_mouse_move(cx.listener(Self::hover))
                 .on_mouse_up(
@@ -1344,7 +1351,7 @@ impl Editor {
                 .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                     cx.stop_propagation();
                     window.prevent_default();
-                    if let Some(command) = Command::pressed(&e.keystroke, cx) {
+                    if let Some(command) = Command::pressed(&e.keystroke) {
                         this.command(command, window, cx)
                     } else if e.keystroke.key == "escape" && this.open_group().is_some() {
                         this.leave_group();
@@ -1406,10 +1413,8 @@ impl Editor {
         }))
         .capture_key_down(cx.listener(Self::authoring_key))
         .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-            let held = e.keystroke.modifiers;
-            if e.keystroke.key == "f"
-                && held.secondary(cx)
-                && held.number_of_modifiers() == 1
+            let edit = keys::edit(&e.keystroke);
+            if edit == Some(keys::Edit::Find)
                 && !this.held_key.repeats
                 && this.popup.is_none()
                 && this.canvas_free()
@@ -1421,30 +1426,16 @@ impl Editor {
             if !this.canvas_focused(cx) && !this.has_opened() {
                 return;
             }
-            if this.edit_key(e, window, cx)
-                || this.history_key(&e.keystroke, cx)
-                || this.canvas_key(&e.keystroke, window, cx)
-                || this.group_key(&e.keystroke, window.viewport_size())
-            {
+            if this.edit_key(e, window, cx) {
                 cx.notify();
-                return;
+            } else if this.canvas_key(&e.keystroke, window, cx) {
+                window.prevent_default();
+                cx.stop_propagation();
+                cx.notify();
+            } else if e.keystroke.key == "escape" {
+                this.escape(cx);
+                cx.notify();
             }
-            match e.keystroke.key.as_str() {
-                "right"
-                    if this.worker.status.fault.is_none()
-                        && !this.held_key.repeats
-                        && !e.keystroke.modifiers.modified() =>
-                {
-                    this.worker.queue(Edit::Transport(playback::Command::Step));
-                }
-                "space" if !this.held_key.repeats && !e.keystroke.modifiers.modified() => {
-                    this.worker.play_or_pause();
-                }
-                "backspace" | "delete" => this.delete(),
-                "escape" => this.escape(cx),
-                _ => return,
-            }
-            cx.notify();
         }))
     }
 
@@ -1585,13 +1576,15 @@ impl Render for Editor {
         }
         let hovers =
             self.clamps.hot.is_some() || self.hovered_port.is_some() || self.hovered_wire.is_some();
-        let since = self
-            .cables
-            .refusal()
-            .filter(|_| self.wire_source.is_some())
-            .map(|(_, _, since)| since)
-            .or_else(|| hovers.then_some(self.hovered_since));
-        let label_due = since.and_then(|since| SOON.checked_sub(since.elapsed()));
+        let refusal = self.cables.refusal();
+        let refusal = refusal.filter(|_| self.wire_source.is_some());
+        let label = match refusal {
+            Some((_, _, since)) => Some((since, SOON)),
+            None => hints_after(SOON)
+                .filter(|_| hovers)
+                .map(|wait| (self.hovered_since, wait)),
+        };
+        let label_due = label.and_then(|(since, wait)| wait.checked_sub(since.elapsed()));
         self.await_digits(now, cx);
         if self.value_trace().is_none() && wires.iter().any(|wire| wire.shines()) {
             self.animate_lights(cx);
@@ -1665,6 +1658,36 @@ impl Render for Editor {
                 .children(self.audience(cx))
                 .map(|s| self.framed(s, view));
         }
+        if !self.worker.waiting() {
+            self.offered = None;
+        } else {
+            let folds = crate::editor::ways::lead(cx);
+            if folds {
+                cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+            }
+            self.offered = (!folds).then(|| *self.offered.get_or_insert(now));
+            let slip = (!folds).then(|| self.start_slip(view, cx));
+            let slip = self.passages.loads.show(slip, now, window, cx);
+            let file_slip = self.file_slip(window, cx);
+            let file_slip = file_slip.map(|slip| ("file", slip.into_any_element()));
+            let file_slip = self.passages.file.show(file_slip, now, window, cx);
+            let remark = self.remark(view, cx);
+            let remark = self.passages.remark.show(remark, now, window, cx);
+            return self
+                .editor_root(cx)
+                .child(workspace)
+                .child(self.watch_canvas(cx))
+                .children(slip)
+                .children(file_slip)
+                .when(self.stays(), |s| s.children(self.leave_button(now, cx)))
+                .when(self.opening(), |s| {
+                    s.child(div().absolute().inset_0().occlude())
+                })
+                .children(remark)
+                .child(Self::haulage(cx))
+                .children(self.audience(cx))
+                .map(|s| self.framed(s, view));
+        }
         let library = self.library(now, window, cx);
         let library = library.map(|view| ("library", view.into_any_element()));
         let library = self.passages.library.show(library, now, window, cx);
@@ -1704,7 +1727,7 @@ impl Render for Editor {
             .children(first)
             .child(workspace)
             .when(self.inspection.is_none() && !self.refused(), |s| {
-                let due = label_due.is_none();
+                let due = label.is_some() && label_due.is_none();
                 let wire = self.hovered_wire.as_ref().filter(|_| due);
                 let port = !mechanical && due;
                 s.children(port.then(|| self.port_tooltip(view)).flatten())

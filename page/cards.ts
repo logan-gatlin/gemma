@@ -5,6 +5,7 @@ export default ({ toolkit }: Pick<Given, "toolkit">) => ({
   installUi() { Reflect.set(globalThis, Symbol.for("gemma.ui"), toolkit?.(() => ({ keyboard, shades }))); },
   locate: (stack: string) => stack,
   grabbedStarts: () => [],
+  drew: () => undefined,
   forgetRows() {},
   nodeError: () => null,
   nodeWaits: () => null,

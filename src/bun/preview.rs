@@ -11,6 +11,7 @@ use std::{
         Arc, Mutex, Weak,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 #[derive(Clone, PartialEq, Default, Deserialize, Serialize)]
@@ -185,6 +186,43 @@ impl Bun {
             later: HashSet::new(),
             report,
         }))
+    }
+
+    pub fn page(
+        &mut self,
+        ids: &[String],
+        room: Option<Duration>,
+        begins: bool,
+    ) -> Result<Option<(PreviewFrame, Vec<String>)>, String> {
+        if self.samples.lost || self.samples.live.is_none() {
+            return Ok(None);
+        }
+        self.samples.lost = true;
+        let room = room.map(|room| room.as_secs_f64() * 1000.);
+        let response = self.request(&json!(["page", ids, room, begins]))?;
+        let (mut report, blocks): (Report, _) = decode(response)?;
+        let drawn = report.selected.take().unwrap_or_default();
+        let left = std::mem::take(&mut report.more);
+        let painted = report.cards.take().ok_or("Missing card drawings")?;
+        let Some(shown) = &mut self.samples.live else {
+            return Err("The engine started again".into());
+        };
+        for id in &painted.hidden {
+            self.samples.sent.rows.remove(id);
+        }
+        let direct = shown.finish(painted, blocks, &self.samples.actions, &drawn)?;
+        self.samples.lost = false;
+        let remote = self.samples.remote.as_ref();
+        let page = Snapshot {
+            direct,
+            revision: 0,
+            parent: None,
+            remote: remote.map(|cards| cards.sheet(&drawn)),
+            flowing: Arc::default(),
+            later: HashSet::new(),
+            report,
+        };
+        Ok(Some((page.frame()?, left)))
     }
 
     pub fn snapshot(
@@ -453,6 +491,17 @@ impl<T> Numbered<T> {
     }
 }
 
+impl<T: Clone> Numbered<T> {
+    fn join(&mut self, next: &Self) {
+        let mut all = std::mem::take(&mut self.0).into_iter();
+        let mut one = all.next().unwrap_or_default();
+        let rest = all.as_slice().iter().chain(&next.0);
+        let rest = rest.flat_map(|part| part.iter());
+        Arc::make_mut(&mut one).extend(rest.map(|(number, part)| (*number, part.clone())));
+        self.0 = vec![one];
+    }
+}
+
 impl<T> Index<&u64> for Numbered<T> {
     type Output = T;
 
@@ -480,6 +529,14 @@ pub struct PreviewFrame {
     pub settling: bool,
     pub shows_clock: bool,
     pub basis: Basis,
+}
+
+impl PreviewFrame {
+    pub fn join(&mut self, mut next: Self) {
+        self.displays.append(&mut next.displays);
+        self.parts.join(&next.parts);
+        self.prints.join(&next.prints);
+    }
 }
 
 #[derive(Clone, Default)]

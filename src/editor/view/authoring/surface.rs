@@ -187,6 +187,23 @@ pub(in crate::editor) struct Surface {
     wrap_end: Option<usize>,
     visible: BTreeMap<usize, Line>,
     widest: Pixels,
+    page: Option<bool>,
+}
+
+fn font_size(code: bool) -> Pixels {
+    px(settings::font_size() as f32 + if code { 0. } else { 1. })
+}
+
+pub(in crate::editor::view) fn change_font_size(delta: i32, cx: &mut gpui::App) {
+    let next = match delta {
+        0 => serde_json::Value::Null,
+        _ => settings::bounded("font_size", settings::font_size() + f64::from(delta)),
+    };
+    settings::set("font_size", next, cx);
+}
+
+fn line_of(size: Pixels) -> Pixels {
+    (size * 1.47).round()
 }
 
 impl Surface {
@@ -194,7 +211,7 @@ impl Surface {
         Self {
             scroll: Scroll::default(),
             bounds: Bounds::default(),
-            wrap: !code,
+            wrap: !code || settings::wrap_lines(),
             reveal: true,
             gutter: px(0.),
             preferred_x: None,
@@ -206,13 +223,14 @@ impl Surface {
                 caret: rgb(CREAM).into(),
             },
             font: gpui::font(if code { fonts::CODE } else { fonts::TEXT }),
-            font_size: px(if code { 15. } else { 16. }),
-            height: px(if code { 22. } else { 24. }),
+            font_size: font_size(code),
+            height: line_of(font_size(code)),
             revision: None,
             wrapped: vec![],
             wrap_end: None,
             visible: BTreeMap::new(),
             widest: px(0.),
+            page: Some(code),
         }
     }
 
@@ -226,6 +244,7 @@ impl Surface {
                 marked: ink,
                 caret: ink,
             },
+            page: None,
             ..Self::new(false)
         }
     }
@@ -379,22 +398,14 @@ impl Surface {
         line
     }
 
-    pub fn change_size(&mut self, code: bool, delta: i32) {
-        let default = if code { 15. } else { 16. };
-        self.font_size = if delta == 0 {
-            px(default)
-        } else {
-            (self.font_size + px(delta as f32)).clamp(px(11.), px(28.))
-        };
-        self.height = (self.font_size * 1.47).round();
-        self.revision = None;
-        self.reveal = true;
-    }
-
-    pub fn toggle_wrap(&mut self) {
-        self.wrap = !self.wrap;
-        self.revision = None;
-        self.reveal = true;
+    fn adjust(&mut self) {
+        let Some(code) = self.page else { return };
+        let (size, wrap) = (font_size(code), !code || settings::wrap_lines());
+        if (self.font_size, self.wrap) != (size, wrap) {
+            (self.font_size, self.height, self.wrap) = (size, line_of(size), wrap);
+            self.revision = None;
+            self.reveal = true;
+        }
     }
 
     fn page_rows(&self) -> usize {
@@ -413,6 +424,7 @@ impl Surface {
     }
 
     pub fn layout(&mut self, bounds: Bounds<Pixels>, buffer: &Buffer, window: &Window) {
+        self.adjust();
         let resized = self.bounds.size != bounds.size;
         self.bounds = bounds;
         self.gutter = if buffer.language.code() {

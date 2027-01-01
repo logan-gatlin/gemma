@@ -23,6 +23,7 @@ use super::{
     step::{Beside, Deed, Menu, Of, Spot, Whom, told},
     wrist::{Beat, How, Stroke, Wrist, slow},
 };
+use crate::settings;
 use futures::{channel::oneshot, future::select};
 use gemma::{Aimed, Connection, Endpoint};
 use gpui::{
@@ -146,7 +147,7 @@ impl Player {
             let Ok(Some((step, left))) = next else { break };
             self.step = Some(step.id);
             pace = slow(pace, played, left);
-            self.slow = pace;
+            self.slow = pace * settings::ai_hand_speed().slower();
             let done = match step.proof {
                 Some(_) => self.proven().await,
                 None => self.turn_to(&step.deed).await,

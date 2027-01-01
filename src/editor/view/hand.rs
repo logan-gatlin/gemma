@@ -5,7 +5,7 @@ use super::{
     library::stock,
     menu::{Choice, Choices, Item, Page, Whose},
     palette::{CREAM, WORD, ink},
-    popup::Face,
+    popup::{Face, Popup},
     *,
 };
 use crate::editor::{
@@ -19,6 +19,7 @@ use crate::editor::{
 use gpui::{App, PathBuilder, PlatformInput};
 use std::cell::RefCell;
 
+const UNSEEN: std::time::Duration = std::time::Duration::from_millis(500);
 const SAYS: f32 = 270.;
 const ARROW: [(f32, f32); 4] = [(0., 0.), (5.4, 17.), (8.9, 9.9), (16., 6.4)];
 
@@ -249,6 +250,45 @@ impl Editor {
     pub(in crate::editor) fn library_open(&self) -> bool {
         let open = self.picker.is_some() && self.library_travel(Instant::now()) >= 1.;
         open && !self.flowers.folds()
+    }
+
+    pub(in crate::editor) fn in_the_way(&self, at: Pos, window: &Window) -> bool {
+        match &self.popup {
+            Some(_) => self.popup_in_the_way(at, window),
+            None => self.library_opening(),
+        }
+    }
+
+    fn library_opening(&self) -> bool {
+        self.picker.is_some() && self.library_travel(Instant::now()) < 1.
+    }
+
+    fn popup_in_the_way(&self, at: Pos, window: &Window) -> bool {
+        let fresh = |popup: &&Popup| popup.since.elapsed() < UNSEEN;
+        match self.popup.as_ref().filter(fresh).map(|popup| &popup.face) {
+            Some(Face::Choices(choices)) => !choices.covers(at),
+            Some(Face::Opened(..)) => {
+                let place = self.popup_place(self.canvas_size(window));
+                place.is_some_and(|place| !place.contains(&at))
+            }
+            _ => false,
+        }
+    }
+
+    pub(in crate::editor) fn step_aside(
+        &mut self,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        while self.popup_in_the_way(at, window) {
+            self.shut_popup(window, cx);
+        }
+        if self.library_opening() {
+            self.shut_library(window, cx);
+        }
+        self.redraw(cx);
+        cx.notify();
     }
 
     pub(in crate::editor) fn petals(

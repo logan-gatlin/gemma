@@ -31,7 +31,7 @@ const KEPT: usize = 61;
 const EVERY: Duration = Duration::from_secs(1);
 const BEFORE: usize = 12;
 
-pub use record::Scene;
+pub use record::{Scene, clear, size};
 pub use report::command;
 
 pub struct Limits {
@@ -121,6 +121,10 @@ pub fn by_guest<T>(does: impl FnOnce() -> T) -> T {
     let done = does();
     GUEST.set(false);
     done
+}
+
+pub fn guest() -> bool {
+    GUEST.get()
 }
 
 fn gesture(event: &PlatformInput) -> Option<&'static str> {
@@ -291,7 +295,7 @@ fn listen(asks: &mpsc::UnboundedSender<Ask>) {
         story.pass(now, lost);
         for happening in &story.happened {
             let slow = happening.slow();
-            if LIMITS.passed(happening) {
+            if LIMITS.passed(happening) && crate::settings::record_slowdowns() {
                 if load.last.is_null() {
                     load.measure();
                 }

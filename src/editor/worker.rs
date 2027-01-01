@@ -1,3 +1,4 @@
+mod early;
 mod file;
 mod lend;
 mod pack;
@@ -58,6 +59,7 @@ use super::{
     windows::Windows,
     workspace::{self, EMPTY, Layout, Revision, Workspace, left_behind},
 };
+use early::{Answer, Early, Waiting};
 pub(super) use file::{Arrival, FOREIGN, Fate, Hushed};
 
 pub(super) struct Wiring {
@@ -226,6 +228,10 @@ impl Snapshot {
 pub(super) const EDIT_ACTION: &str = "$gemma.edit";
 const FACE_PATIENCE: Duration = Duration::from_millis(if cfg!(test) { 2_000 } else { 100 });
 const DEVELOPING: Duration = Duration::from_millis(4);
+const PIECE: Duration = Duration::from_millis(8);
+const SPARE: Duration = Duration::from_millis(2);
+const OVERDUE: Duration = Duration::from_millis(100);
+const STALLED: Duration = Duration::from_secs(3);
 
 enum Submission {
     Discrete,
@@ -714,6 +720,38 @@ impl Reply {
             }
             _ => "main thread: take in news",
         }
+    }
+}
+
+struct Album {
+    left: Vec<String>,
+    page: mpsc::Sender<gemma::PreviewFrame>,
+    begun: bool,
+    moved: Instant,
+    turned: Instant,
+}
+
+impl Album {
+    fn turn(&mut self, live: &mut LiveGraph, room: Option<Duration>) -> bool {
+        let begins = !std::mem::replace(&mut self.begun, true);
+        let Ok((cards, left)) = live.page(&self.left, room, begins) else {
+            return false;
+        };
+        self.turned = Instant::now();
+        if left.len() < self.left.len() {
+            self.moved = self.turned;
+        }
+        self.left = left;
+        let goes_on = !self.left.is_empty() && self.moved.elapsed() < STALLED;
+        self.page.send(cards).is_ok() && goes_on
+    }
+
+    fn due(&self, room: Duration) -> bool {
+        self.turned.elapsed() >= OVERDUE || self.moved >= self.turned && room >= SPARE
+    }
+
+    fn fill(&mut self, live: &mut LiveGraph) {
+        self.turn(live, None);
     }
 }
 
@@ -1271,6 +1309,13 @@ fn live(mut next: Next, jobs: &mpsc::Receiver<Job>) {
     }
 }
 
+fn live_on(turn: Turn, requests: mpsc::Receiver<Job>) {
+    thread::Builder::new()
+        .name("gemma-js".into())
+        .spawn(move || live(Some((None, turn)), &requests))
+        .expect("start JavaScript worker");
+}
+
 fn run(
     turn: Turn,
     stage: Option<(Stage, Painter)>,
@@ -1295,14 +1340,19 @@ fn run(
         clock,
         stop,
         replies,
+        cards,
         ..
     } = turn;
+    let kept = cards.is_some_and(|cards| {
+        let mut nodes = doc.live.interfaces().keys();
+        nodes.all(|id| cards.displays.contains_key(id))
+    });
     doc.live.profile_as(clock.owner);
     doc.windows = clock.windows.clone();
     let mut painter = painter.unwrap_or_default();
     replies.unbounded_send(Reply::Ready {
         first_run,
-        controls: layouts(&mut doc, None, None)(&mut painter)
+        controls: layouts(&mut doc, None, kept.then_some(1.))(&mut painter)
             .ok()
             .map(Box::new),
         workspace,
@@ -1626,6 +1676,7 @@ fn serve(
     let mut asked = vec![];
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
     let mut poses: Vec<(u32, bool, mpsc::Sender<_>)> = vec![];
+    let mut albums: VecDeque<Album> = VecDeque::new();
     let (mut tired, mut later) = (false, VecDeque::new());
     doc.tend_windows();
     let (mut windows, mut starts) = (Value::Null, 0);
@@ -1671,6 +1722,7 @@ fn serve(
             && !doc.windows.play()
             && portraits.is_empty()
             && poses.is_empty()
+            && albums.is_empty()
         {
             tired = false;
             clock.sleep(&mut doc.live);
@@ -1796,7 +1848,7 @@ fn serve(
         let look = clock.sleep_until_look(now);
         let shows = clock.shows_in(now).filter(|_| starts != doc.live.starts());
         let room = wait.into_iter().chain(look).chain(shows).min();
-        let develops = !portraits.is_empty() || !poses.is_empty();
+        let develops = !portraits.is_empty() || !poses.is_empty() || !albums.is_empty();
         let developing = develops.then_some(DEVELOPING);
         clock.account();
         let report_later = clock.lender.is_some() && !clock.progress.pending && now < report_due;
@@ -1871,6 +1923,13 @@ fn serve(
                         }
                         notified = true;
                     }
+                    if let Some(album) = albums.front_mut() {
+                        let next = clock.sleep_until_next(Instant::now());
+                        let room = next.map_or(PIECE, |next| next.saturating_sub(SPARE).min(PIECE));
+                        if album.due(room) && !album.turn(&mut doc.live, Some(room)) {
+                            albums.pop_front();
+                        }
+                    }
                     continue;
                 }
             }
@@ -1880,6 +1939,11 @@ fn serve(
             break;
         };
         let frame = matches!(job, Job::Frame(..));
+        match &job {
+            Job::Edit(_, Edit::Transport(_), ..) => {}
+            Job::Edit(..) | Job::Restore(..) | Job::CommitUi(..) | Job::Move(..) => albums.clear(),
+            _ => {}
+        }
         if let Job::Edit(.., touch, _) = &job {
             doc.touch = doc.touch.max(*touch);
         }
@@ -1922,6 +1986,9 @@ fn serve(
             }
         }
         let reply = if let Job::Take(turn) = job {
+            albums
+                .iter_mut()
+                .for_each(|album| album.fill(&mut doc.live));
             drop(paint);
             let stage = easel.join().ok().map(|painter| ((doc, catalog), painter));
             return Some((stage, *turn));
@@ -1939,16 +2006,15 @@ fn serve(
                 }
             }
             continue;
-        } else if let Job::Cards(cards) = job {
-            let ids: Vec<_> = doc.live.interfaces().keys().cloned().collect();
-            let frame = doc.live.prepare_frame(&ids, None, false);
-            let finish = move |painter: &mut Painter| {
-                let _ = cards.send(frame(&mut painter.presenter).ok()?);
-                None
-            };
-            if paint.send(Box::new(finish)).is_err() {
-                break;
-            }
+        } else if let Job::Cards(page) = job {
+            let now = Instant::now();
+            albums.push_back(Album {
+                left: doc.live.interfaces().keys().cloned().collect(),
+                page,
+                begun: false,
+                moved: now,
+                turned: now,
+            });
             continue;
         } else if let Job::Play(press) = job {
             if let Err(error) = clock.heed(&mut doc.live) {
@@ -2365,12 +2431,16 @@ fn serve(
             break;
         }
     }
+    albums
+        .iter_mut()
+        .for_each(|album| album.fill(&mut doc.live));
     None
 }
 
 #[derive(PartialEq)]
 enum State {
     Starting,
+    Waiting,
     Reloading,
     Restoring,
     Idle,
@@ -2560,6 +2630,7 @@ pub struct Worker {
     walked: Arc<AtomicU64>,
     visits: Arc<AtomicU64>,
     asleep: bool,
+    stands: Option<file::Standing>,
     state: State,
     editing: bool,
     interrupt: Option<gemma::Interrupt>,
@@ -2600,7 +2671,9 @@ pub struct Worker {
     file: Option<file::File>,
     revision: Revision,
     sketched: bool,
+    screens: BTreeMap<String, String>,
     cards: Option<Arc<Cards>>,
+    early: Early,
     restore: bool,
     pub workspace_error: Option<file::Problem>,
     pub save_error: Option<String>,
@@ -2664,7 +2737,7 @@ impl Worker {
 
     pub fn start_scene(workspace: String) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         let (replies, events) = asynchronous::unbounded();
-        let origin = Origin::Scene(Paths::local(), workspace);
+        let origin = Origin::Scene(Paths::scene(), workspace);
         (Self::start_with(origin, replies), events)
     }
 
@@ -2689,11 +2762,18 @@ impl Worker {
         let (jobs, requests) = line();
         let devices = Devices::new(!cfg!(test));
         let (worker, turn) = Self::with(origin, replies, jobs, devices);
-        thread::Builder::new()
-            .name("gemma-js".into())
-            .spawn(move || live(Some((None, turn)), &requests))
-            .expect("start JavaScript worker");
+        live_on(turn, requests);
+        worker.open_fleet();
         worker
+    }
+
+    fn open_fleet(&self) {
+        if let Some(file) = self.file.as_ref().filter(|_| !cfg!(test)) {
+            self.fleet.open(&file.path);
+            if let Some(workspace) = self.revision.workspace() {
+                self.fleet.saved(&workspace.graph);
+            }
+        }
     }
 
     fn with(
@@ -2715,17 +2795,14 @@ impl Worker {
             }
         };
         let windows = Windows::new(!cfg!(test) && shows);
+        if let Some(file) = &file {
+            windows.return_to(&file.path);
+        }
         heed(&devices, &windows, &jobs);
         let fleet = Fleet::new(clock.ferry.clone());
         fleet.ferry().on_news(wake(&jobs, || Job::Ferry));
         let news = replies.clone();
         fleet.on_change(move || drop(news.unbounded_send(Reply::Lent)));
-        if let Some(file) = file.as_ref().filter(|_| !cfg!(test)) {
-            fleet.open(&file.path);
-            if let Some(workspace) = revision.workspace() {
-                fleet.saved(&workspace.graph);
-            }
-        }
         clock.fleet = Some(fleet.clone());
         clock.windows = windows.clone();
         clock.devices = Some(devices.clone());
@@ -2752,6 +2829,7 @@ impl Worker {
                 walked,
                 visits,
                 asleep: false,
+                stands: None,
                 state: State::Starting,
                 editing: false,
                 interrupt: None,
@@ -2798,7 +2876,9 @@ impl Worker {
                 file,
                 revision,
                 sketched: false,
+                screens: BTreeMap::new(),
                 cards: None,
+                early: Early::default(),
                 restore: false,
                 workspace_error: None,
                 save_error: None,
@@ -2841,6 +2921,9 @@ impl Worker {
         let named = self.file.as_ref().and(self.revision.loaded()).cloned();
         kinds.cards = kinds.cards.take().or(self.cards.take());
         self.cards.clone_from(&kinds.cards);
+        if let Some(cards) = &self.cards {
+            self.early.keep(cards);
+        }
         let layout = named.and_then(|Workspace { graph, layout, .. }| {
             kinds.meet(&graph);
             let snapshot = Snapshot::sketch(graph, &kinds)?;
@@ -2890,6 +2973,7 @@ impl Worker {
             && !matches!(
                 self.state,
                 State::Starting
+                    | State::Waiting
                     | State::Restoring
                     | State::Reloading
                     | State::Resting
@@ -2899,6 +2983,14 @@ impl Worker {
 
     pub fn starting(&self) -> bool {
         self.state == State::Starting
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.state == State::Waiting
+    }
+
+    pub fn look_anew(&mut self) {
+        self.dirty = (!self.away()).then(Checks::new);
     }
 
     pub fn reloading(&self) -> bool {
@@ -2920,7 +3012,7 @@ impl Worker {
             ))
         };
         let missing = || {
-            if self.installing {
+            if self.installing || self.starting() {
                 return None;
             }
             let names = gemma::words::list(project.missing.iter().cloned(), 5)?;
@@ -2991,6 +3083,7 @@ impl Worker {
 
     pub fn carries_out(&self) -> bool {
         !self.stopped()
+            && !self.waiting()
             && (!self.pending.is_empty() || !matches!(self.state, State::Idle | State::Rendering))
     }
 
@@ -3084,7 +3177,7 @@ impl Worker {
     }
 
     pub fn shows_faces(&self) -> bool {
-        !self.awaits_faces() && !self.starting()
+        !self.awaits_faces() && !self.starting() && !self.waiting()
     }
 
     pub fn knows_cards(&self) -> bool {
@@ -3131,6 +3224,9 @@ impl Worker {
     }
 
     fn enqueue(&mut self, edit: Edit, drag: bool) {
+        if self.waiting() {
+            return;
+        }
         let at = Instant::now();
         if self.pending.is_empty() {
             self.idle_frame = None;
@@ -3335,6 +3431,23 @@ impl Worker {
         if self.stopped() {
             return false;
         }
+        let displays = &self.previews.displays;
+        let answer = self.early.answer(id, name, &event, displays);
+        let name = match answer {
+            Answer::Now(name) => name,
+            Answer::Later => {
+                let waiting = Waiting {
+                    id: id.into(),
+                    name: name.into(),
+                    event,
+                    source: source.clone(),
+                    step: self.step,
+                };
+                return self.early.wait(MAX_PENDING, waiting);
+            }
+            Answer::Never => return false,
+        };
+        let name = &*name;
         if !name.starts_with("$gemma.hand ")
             && let Some((
                 stamp,
@@ -3374,6 +3487,23 @@ impl Worker {
             drag,
         );
         true
+    }
+
+    fn act_late(&mut self) {
+        for Waiting {
+            id,
+            name,
+            event,
+            source,
+            step,
+        } in self.early.take()
+        {
+            if self.snapshot.interfaces.contains_key(&id) {
+                self.within(step, |worker| {
+                    worker.act(&id, &name, event, &source);
+                });
+            }
+        }
     }
 
     pub fn input_queue_full(&self) -> bool {
@@ -4157,12 +4287,14 @@ impl Worker {
                 self.pay(&landed, true, false);
                 self.previews.left = landed.left;
                 self.snapshot.size_outputs(&landed.displays);
+                self.early.shows(landed.displays.keys());
                 self.previews.displays.extend(landed.displays);
             }
+            self.act_late();
             return Ok(());
         }
         if let Reply::Kinds(kinds) = reply {
-            if self.starting() {
+            if self.starting() || self.waiting() {
                 self.sketch(*kinds);
             }
             return Ok(());
@@ -4289,12 +4421,22 @@ impl Worker {
                 self.replace_snapshot(snapshot);
                 self.listen(interrupt);
                 let cards = self.cards.take();
+                if cards.is_none() {
+                    self.early = Early::default();
+                }
                 if let Some(controls) = controls {
                     self.previews = *controls;
+                    self.early.shows(self.previews.displays.keys());
                     for (id, next) in &mut self.previews.displays {
                         let last = cards.as_ref().and_then(|cards| cards.displays.get(id));
                         if let Some(last) = last.filter(|last| last.same_layout(next)) {
-                            *next = last.clone();
+                            self.early.knows(id, std::mem::replace(next, last.clone()));
+                        }
+                    }
+                    if let Some(cards) = cards {
+                        for (id, last) in &cards.displays {
+                            let displays = &mut self.previews.displays;
+                            displays.entry(id.clone()).or_insert_with(|| last.clone());
                         }
                     }
                     self.needs_layout = false;
@@ -4386,6 +4528,7 @@ impl Worker {
                         .displays
                         .retain(|id, _| snapshot.interfaces.contains_key(id));
                 }
+                self.early.shows(faces.keys());
                 self.previews.displays.extend(faces);
                 if !same {
                     for node in nodes {
@@ -4460,6 +4603,7 @@ impl Worker {
                         .retain(|id, _| self.snapshot.interfaces.contains_key(id));
                     self.snapshot.size_outputs(&layout.displays);
                     let mut displays = std::mem::take(&mut self.previews.displays);
+                    self.early.shows(layout.displays.keys());
                     displays.extend(std::mem::take(&mut layout.displays));
                     layout.displays = displays;
                     let mut basis = std::mem::take(&mut self.previews.basis);
@@ -4504,6 +4648,7 @@ impl Worker {
                     }
                     self.previews.hidden = previews.hidden;
                     self.previews.left = previews.left;
+                    self.early.shows(previews.displays.keys());
                     self.previews.displays.extend(previews.displays);
                     self.previews.errors = previews.errors;
                 } else if let Ok((previews, _)) = result {
@@ -4522,6 +4667,7 @@ impl Worker {
         if size_outputs {
             self.snapshot.size_outputs(&self.previews.displays);
         }
+        self.act_late();
         self.settle();
         result
     }
@@ -4800,6 +4946,59 @@ mod tests {
         assert!(layout.is_some());
         assert!(!again.placeholders());
         assert_eq!(again.snapshot.graph, file.graph);
+    }
+
+    #[tokio::test]
+    async fn a_press_on_the_last_card_goes_to_the_new_one() {
+        use crate::editor::{
+            project_preview::{pack, unpack},
+            surface::Drag,
+        };
+        let (_folder, paths) = Paths::fixture();
+        let path = paths.root.join("workspace.json");
+        let saved = r#"{"nodes":{"a":{"kind":"button"},"b":{"kind":"button"}}}"#;
+        std::fs::write(&path, saved).unwrap();
+        let file = Workspace::read(&path).unwrap();
+        let ids = ["a", "b"].map(str::to_owned);
+        let (mut worker, mut events) = Worker::start_at(paths.clone());
+        worker.receive(next(&mut events).await).unwrap();
+        drain(&mut worker, &mut events, &ids).await;
+        let frame = patience::arrives(&worker.cards());
+        let (written, known) = (worker.written(), &worker.snapshot.interfaces);
+        let kept = pack(&written, worker.named(), known, &HashMap::new(), &frame).unwrap();
+        let cards = Arc::new(unpack(&kept, &file.graph).unwrap());
+        let (replies, mut events) = asynchronous::unbounded();
+        let mut loaded = file::Loaded::of(path, paths, &replies);
+        loaded.cards = Some(cards.clone());
+        let mut again = Worker::start_with(Origin::File(Box::new(loaded)), replies);
+        again.sketch(Kinds {
+            library: Library::new(),
+            port_cap: worker.snapshot.port_cap.clone(),
+            project: worker.snapshot.project.clone(),
+            cards: Some(cards),
+        });
+        let mut pulls = vec![];
+        for id in &ids {
+            again.previews.displays[id].visit(&mut |part| {
+                if let Some(Drag::Hand { name, .. }) = &part.drag {
+                    pulls.push((id, name.clone()));
+                }
+            });
+        }
+        assert_eq!(pulls.len(), 2);
+        for held in [true, false] {
+            for (id, name) in &pulls {
+                let event = serde_json::json!({"gesture":"drag","begin":held,"held":held});
+                assert!(again.action(id, name, event));
+            }
+            while again.starting() {
+                again.receive(next(&mut events).await).unwrap();
+            }
+            drain(&mut again, &mut events, &ids).await;
+            for id in &ids {
+                assert_eq!(again.snapshot.interfaces[id].config["pressed"], held);
+            }
+        }
     }
 
     #[tokio::test]

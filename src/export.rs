@@ -919,7 +919,7 @@ mod tests {
     use std::{fs, io::Read as _, net::TcpListener, thread};
 
     fn job(nodes: &[(&str, &str)]) -> (tempfile::TempDir, Pictures) {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir_in("target").unwrap();
         fs::create_dir(folder.path().join("nodes")).unwrap();
         for (kind, source) in nodes {
             let file = folder.path().join("nodes").join(format!("{kind}.js"));

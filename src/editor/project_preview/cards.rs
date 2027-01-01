@@ -55,6 +55,10 @@ pub fn pack(
     surveys: &Surveys,
     frame: &PreviewFrame,
 ) -> Option<Vec<u8>> {
+    let mut nodes = written.nodes.iter();
+    if !nodes.all(|node| frame.displays.contains_key(&node.id)) {
+        return None;
+    }
     let (parts, prints) = (frame.parts.clone(), frame.prints.clone());
     let displays = Displays::default().decode(frame.displays.clone(), parts, prints);
     let fits = |(id, survey): &(&String, &Arc<Survey>)| {

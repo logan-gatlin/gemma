@@ -173,6 +173,16 @@ fn active(button: Div, face: u32) -> Div {
         .cursor_pointer()
 }
 
+pub(super) fn plus(color: u32) -> Div {
+    let bar = || div().absolute().rounded_full().bg(rgb(color));
+    div()
+        .relative()
+        .flex_none()
+        .size(px(14.))
+        .child(bar().left_0().right_0().top(px(5.75)).h(px(2.5)))
+        .child(bar().top_0().bottom_0().left(px(5.75)).w(px(2.5)))
+}
+
 pub(super) fn said(text: impl Into<String>) -> Div {
     div()
         .text_size(px(SAYING))
@@ -213,6 +223,20 @@ pub(super) fn button<T: 'static>(
     press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> Div {
     active(compact(text), face).on_mouse_down(MouseButton::Left, pressed(cx, press))
+}
+
+pub(super) fn careful_button<T: 'static>(
+    text: impl Into<String>,
+    face: u32,
+    cx: &Context<T>,
+    press: impl Fn(&mut T, &MouseDownEvent, &mut Window, &mut Context<T>) + 'static,
+) -> Div {
+    let pressed = cx.listener(move |this, e, window, cx| {
+        cx.stop_propagation();
+        press(this, e, window, cx);
+        cx.notify();
+    });
+    active(compact(text), face).on_mouse_down(MouseButton::Left, pressed)
 }
 
 pub(super) fn quiet_button<T: 'static>(
@@ -529,6 +553,7 @@ pub(super) fn answer(button: Div, marked: bool) -> Div {
 }
 
 pub(super) const SOON: Duration = Duration::from_millis(250);
+const LATER: Duration = Duration::from_secs(1);
 
 struct Tip(SharedString);
 
@@ -542,6 +567,14 @@ impl Render for Tip {
 
 pub(super) fn tip_of(text: String, cx: &mut gpui::App) -> gpui::AnyView {
     cx.new(|_| Tip(text.into())).into()
+}
+
+pub(super) fn hints_after(usual: Duration) -> Option<Duration> {
+    match settings::tooltips() {
+        Tooltips::Fast => Some(usual),
+        Tooltips::Slow => Some(LATER),
+        Tooltips::Off => None,
+    }
 }
 
 pub(super) fn tipped(area: Div, id: String, text: &str) -> impl IntoElement + use<> {
@@ -561,8 +594,10 @@ pub(super) fn tipped_after(
                 window.refresh();
             }
         })
-        .tooltip_show_delay(wait)
-        .tooltip(move |_, cx| cx.new(|_| Tip(text.clone())).into())
+        .when_some(hints_after(wait), |area, wait| {
+            area.tooltip_show_delay(wait)
+                .tooltip(move |_, cx| cx.new(|_| Tip(text.clone())).into())
+        })
 }
 
 pub(super) fn complaint(why: &str) -> Div {

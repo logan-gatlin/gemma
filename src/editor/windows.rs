@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{ChildStdin, Stdio},
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     thread,
@@ -16,6 +16,8 @@ use std::{
 
 const SOON: Duration = Duration::from_secs(5);
 const SCREEN: &str = "screen:";
+
+static LEFT: Mutex<BTreeMap<PathBuf, BTreeMap<String, String>>> = Mutex::new(BTreeMap::new());
 
 type Wake = Box<dyn Fn() + Send>;
 type Point = Box<dyn Fn([f64; 2], u8, [f64; 2], f64) + Send>;
@@ -63,6 +65,8 @@ struct State {
     answer: Option<fn(bool)>,
     monitors: Vec<Monitor>,
     open: BTreeMap<String, Open>,
+    returning: BTreeMap<String, String>,
+    opening: bool,
     tended: bool,
     listed: bool,
     lit: BTreeMap<String, bool>,
@@ -128,6 +132,23 @@ impl State {
             }
         }
         if lit {
+            self.send();
+        }
+    }
+
+    fn come_back(&mut self) {
+        if self.opening || self.monitors.is_empty() {
+            return;
+        }
+        let before = self.open.len();
+        for (node, monitor) in std::mem::take(&mut self.returning) {
+            let there = self.monitors.iter().any(|m| m.id == monitor && !m.gone);
+            if there && self.open.values().all(|open| open.monitor != monitor) {
+                let open = || Open::on(monitor);
+                self.open.entry(node).or_insert_with(open);
+            }
+        }
+        if self.open.len() != before {
             self.send();
         }
     }
@@ -206,6 +227,7 @@ impl State {
             Word::Monitors(monitors) => {
                 self.arrange(monitors);
                 self.light();
+                self.come_back();
             }
             Word::Sized {
                 monitor,
@@ -339,27 +361,42 @@ impl Windows {
 
     pub fn close(&self) -> BTreeMap<String, String> {
         let mut state = self.state();
+        let returning = std::mem::take(&mut state.returning);
         let State { open, lit, .. } = &mut *state;
         let closed = open.extract_if(.., |node, _| !lit.contains_key(node));
         let closed: BTreeMap<_, _> = closed.map(|(node, own)| (node, own.monitor)).collect();
         if !closed.is_empty() {
             state.send();
         }
-        closed
+        returning.into_iter().chain(closed).collect()
     }
 
     pub fn open_again(&self, closed: BTreeMap<String, String>) {
         let mut state = self.state();
-        let State { open, monitors, .. } = &mut *state;
-        let before = open.len();
-        for (node, monitor) in closed {
-            let there = monitors.iter().any(|own| own.id == monitor && !own.gone);
-            if there && open.values().all(|own| own.monitor != monitor) {
-                open.entry(node).or_insert_with(|| Open::on(monitor));
-            }
+        state.returning = closed;
+        state.come_back();
+    }
+
+    pub fn leave(&self, project: &Path, mut closed: BTreeMap<String, String>) {
+        closed.extend(self.close());
+        let mut left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+        left.remove(project);
+        if !closed.is_empty() {
+            left.insert(project.to_owned(), closed);
         }
-        if open.len() != before {
-            state.send();
+    }
+
+    pub fn return_to(&self, project: &Path) {
+        let mut left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state();
+        state.returning = left.remove(project).unwrap_or_default();
+        state.opening = true;
+    }
+
+    pub fn opened(&self) {
+        let mut state = self.state();
+        if std::mem::take(&mut state.opening) {
+            state.come_back();
         }
     }
 
@@ -495,8 +532,13 @@ impl Windows {
         let mut state = self.state();
         let before = state.open.len();
         let State {
-            open, lit, held, ..
+            open,
+            returning,
+            lit,
+            held,
+            ..
         } = &mut *state;
+        returning.retain(|node, _| nodes.contains_key(node.as_str()));
         open.retain(|node, _| {
             nodes.contains_key(node.as_str()) || lit.contains_key(node) || held.contains(node)
         });
@@ -681,6 +723,14 @@ fn a_node_has_one_window_and_a_monitor_one_node() {
     let closed = windows.close();
     assert_eq!(open(), json!({}));
     windows.open_again(closed);
+    assert_eq!(open(), json!({"a": "left"}));
+    windows.leave(Path::new("own"), BTreeMap::new());
+    windows.state().monitors.clear();
+    windows.return_to(Path::new("own"));
+    assert_eq!(open(), json!({}));
+    windows.state().hear(monitors(&["left"]));
+    assert_eq!(open(), json!({}));
+    windows.opened();
     assert_eq!(open(), json!({"a": "left"}));
     windows.tend(&BTreeMap::from([("b", "")]));
     windows.tend(&BTreeMap::from([("a", ""), ("b", "")]));

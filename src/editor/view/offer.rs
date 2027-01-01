@@ -4,7 +4,7 @@ use super::{
     strip::word,
     *,
 };
-use crate::release::{self, News, Note, called};
+use crate::release::{self, News, Note, Order, called};
 use futures::StreamExt as _;
 use gpui::{Entity, EventEmitter, Render};
 use semver::Version;
@@ -37,7 +37,7 @@ enum Form {
 }
 
 pub(in crate::editor) struct Offer {
-    orders: Option<Sender<bool>>,
+    orders: Option<Sender<Order>>,
     news: Option<News>,
     ready: Option<Version>,
     next: Option<Version>,
@@ -151,7 +151,7 @@ impl Offer {
 
     pub fn show_version(&mut self, at: Pos, cx: &mut Context<Self>) {
         self.open = Some((Page::Version, at));
-        self.look(false, cx);
+        self.order(Order::Look, cx);
     }
 
     pub fn show_connect(&mut self, at: Pos, cx: &mut Context<Self>) {
@@ -180,12 +180,12 @@ impl Offer {
         }
     }
 
-    pub fn look(&mut self, asked: bool, cx: &mut Context<Self>) {
+    pub fn order(&mut self, order: Order, cx: &mut Context<Self>) {
         let loading = matches!(self.news, Some(News::Looking | News::Loading(..)));
         if let Some(orders) = &self.orders
             && !loading
         {
-            let _ = orders.send(asked);
+            let _ = orders.send(order);
             self.hear(News::Looking, cx);
         }
         cx.notify();
@@ -312,11 +312,19 @@ impl Offer {
             _ if self.orders.is_none() => (ALONE.into(), None),
             None | Some(News::Looking) => ("Looking for a newer one.".into(), None),
             Some(News::Newest) => ("This is the newest one.".into(), None),
-            Some(News::There(next)) => (format!("{} {next} is out.", called(next)), None),
             Some(News::Loading(next, share)) => (
                 format!("{} {next} is loading, {:.0} %.", called(next), 100. * share),
                 None,
             ),
+            Some(News::There(next)) => {
+                let waits = settings::updates() != settings::Updates::Install;
+                let load = waits.then(|| {
+                    button("Load it", YELLOW, cx, |this: &mut Self, _, cx| {
+                        this.order(Order::Load, cx);
+                    })
+                });
+                (format!("{} {next} is out.", called(next)), load)
+            }
             Some(News::Ready(next)) => {
                 let restart = button("Restart to update", YELLOW, cx, |_: &mut Self, _, cx| {
                     cx.emit(Restart);
@@ -338,7 +346,7 @@ impl Offer {
             ),
             Some(News::Trouble(said)) => {
                 let again = button("Look again", YELLOW, cx, |this: &mut Self, _, cx| {
-                    this.look(true, cx);
+                    this.order(Order::Again, cx);
                 });
                 let out = self
                     .next

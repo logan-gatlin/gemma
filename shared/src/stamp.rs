@@ -21,6 +21,10 @@ pub struct Stamp {
 }
 
 impl Stamp {
+    pub fn number(&self) -> u64 {
+        self.file.1
+    }
+
     pub fn bytes(&self) -> u64 {
         self.len
     }

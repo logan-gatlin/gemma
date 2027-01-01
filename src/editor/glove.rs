@@ -1,4 +1,5 @@
 use super::{Drag, Editor, Tabs, controls::Gesture, motion, view::frame::on_rim};
+use crate::settings;
 use gpui::{App, CursorPictures, CursorStyle, MouseButton, WeakEntity};
 use image::ImageFormat;
 use std::{
@@ -357,6 +358,14 @@ pub fn put_on(tabs: WeakEntity<Tabs>, cx: &mut App) {
     let glove = Rc::new(RefCell::new(Glove::new()));
     cx.choose_cursor(move |style, window, cx| {
         let mut hand = glove.borrow_mut();
+        if !settings::hand_cursor() {
+            hand.pressed = None;
+            return if window.keeps_input() {
+                CursorStyle::Arrow
+            } else {
+                style
+            };
+        }
         if window.keeps_input() {
             hand.pressed = None;
             return CursorStyle::Picture(Pose::Point as u16);

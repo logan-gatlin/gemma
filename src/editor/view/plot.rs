@@ -467,7 +467,8 @@ impl Editor {
         window: &mut Window,
     ) -> bool {
         let (now, step) = (self.pace.time, self.pace.step.as_secs_f32());
-        let works = self.worker.starting() || !self.worker.placeholders();
+        let begins = self.worker.starting() || self.worker.waiting();
+        let works = begins || !self.worker.placeholders();
         plot.clear(opening && works);
         if !opening && cards.iter().all(|(.., draft)| draft.dry()) {
             return false;

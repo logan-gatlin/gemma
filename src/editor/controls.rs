@@ -1,5 +1,4 @@
 use super::buffer::{Buffer, Selection};
-use super::clipboard::Transfer;
 use super::digits::{self, Digits};
 use super::document::LONGEST_NAME;
 use super::history::Way;
@@ -738,6 +737,7 @@ pub struct Controls {
     pub(super) choosing: Option<gpui::Task<()>>,
     pub(super) pathing: HashMap<Target, gpui::Task<()>>,
     pub(super) wanting: Option<Target>,
+    pub(super) placing: Option<&'static str>,
     pub(super) aside: Option<view::Popup>,
     pub(super) learning: Option<Target>,
 }
@@ -787,6 +787,13 @@ pub enum Gesture {
         draw: Draw,
         text: String,
     },
+}
+
+fn hastened(mut event: Value) -> Value {
+    if let Some(pixels) = event["pixels"].as_f64() {
+        event["pixels"] = json!(pixels * settings::number_drag_speed());
+    }
+    event
 }
 
 #[derive(Clone)]
@@ -1094,7 +1101,7 @@ impl Editor {
             Gesture::Scrub { field, scrub } => {
                 scrub.to(pointer, part, stretch, shift, |event| {
                     controls.entry = None;
-                    worker.edit_value(field, event)
+                    worker.edit_value(field, hastened(event))
                 });
             }
             Gesture::Draw { field, draw, .. } => {
@@ -1103,7 +1110,7 @@ impl Editor {
                     if let Some(rules) = rules.filter(|_| anew) {
                         rules.remove("from");
                     }
-                    worker.edit_value(field, event)
+                    worker.edit_value(field, hastened(event))
                 });
             }
         }
@@ -1326,6 +1333,63 @@ impl Editor {
         }
     }
 
+    pub fn edit_entry(
+        &mut self,
+        edit: keys::Edit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(entry) = &mut self.controls.entry else {
+            return false;
+        };
+        let turns = match edit {
+            keys::Edit::Undo => Some(Way::Undo),
+            keys::Edit::Redo => Some(Way::Redo),
+            _ => None,
+        };
+        if let Some(way) = turns {
+            if entry.travel(way) {
+                self.show_turned();
+                return true;
+            }
+            self.controls.entry = None;
+            return false;
+        }
+        let buffer = &mut entry.buffer;
+        if let Some(leaf) = &entry.leaf {
+            let mut leaf = leaf.borrow_mut();
+            leaf.ensure_layout(buffer, window);
+            (leaf.reveal, leaf.preferred_x) = (true, None);
+        }
+        let selected = !buffer.selection.empty();
+        match edit {
+            keys::Edit::Undo | keys::Edit::Redo | keys::Edit::Find => return false,
+            keys::Edit::SelectAll => buffer.select(0..buffer.text.len()),
+            keys::Edit::Cut if !selected => {}
+            keys::Edit::Cut | keys::Edit::Copy => {
+                let text = if selected {
+                    buffer.selected()
+                } else {
+                    buffer.text.to_string()
+                };
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                if edit == keys::Edit::Cut {
+                    buffer.delete(false, false);
+                }
+            }
+            keys::Edit::Paste => {
+                let text = cx.read_from_clipboard().and_then(|s| s.text());
+                let text = text.unwrap_or_default();
+                if let Some(block) = entry.block(&text) {
+                    self.paste_block(&block);
+                } else if let Err(error) = entry.paste(&text) {
+                    self.refuse(error);
+                }
+            }
+        }
+        true
+    }
+
     pub fn edit_key(
         &mut self,
         event: &KeyDownEvent,
@@ -1339,18 +1403,13 @@ impl Editor {
         let stroke = &event.keystroke;
         let command = stroke.modifiers.control || stroke.modifiers.platform;
         let key = stroke.key.as_str();
-        if let Some(way) = Way::of(stroke) {
-            if entry.travel(way) {
-                self.show_turned();
-                return true;
-            }
-            self.controls.entry = None;
-            return false;
+        let selected = !entry.buffer.selection.empty();
+        if let Some(edit) = keys::edit(stroke).filter(|_| selected || key != "delete") {
+            return self.edit_entry(edit, window, cx);
         }
         let extend = stroke.modifiers.shift;
         let word = stroke.modifiers.alt || stroke.modifiers.control;
         let buffer = &mut entry.buffer;
-        let selected = !buffer.selection.empty();
         if let Some(leaf) = entry.leaf.clone() {
             let mut leaf = leaf.borrow_mut();
             leaf.ensure_layout(buffer, window);
@@ -1377,32 +1436,6 @@ impl Editor {
                 }
             }
         }
-        match Transfer::of(stroke).filter(|_| selected || key != "delete") {
-            None => {}
-            Some(Transfer::Paste) => {
-                let text = cx.read_from_clipboard().and_then(|s| s.text());
-                let text = text.unwrap_or_default();
-                if let Some(block) = entry.block(&text) {
-                    self.paste_block(&block);
-                } else if let Err(error) = entry.paste(&text) {
-                    self.refuse(error);
-                }
-                return true;
-            }
-            Some(Transfer::Cut) if !selected => return true,
-            Some(transfer) => {
-                let text = if selected {
-                    buffer.selected()
-                } else {
-                    buffer.text.to_string()
-                };
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                if transfer == Transfer::Cut {
-                    buffer.delete(false, false);
-                }
-                return true;
-            }
-        }
         match key {
             "enter" | "return" => {
                 self.move_entry(if extend { Move::Above } else { Move::Below }, cx);
@@ -1415,7 +1448,6 @@ impl Editor {
             }
             "left" | "right" => buffer.horizontal(key == "right", extend, word),
             "backspace" | "delete" => buffer.delete(key == "delete", word),
-            "a" if command => buffer.select(0..buffer.text.len()),
             _ => return !command,
         }
         true

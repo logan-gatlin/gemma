@@ -33,7 +33,7 @@ struct Lab {
 
 impl Lab {
     fn new() -> Self {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path();
         let package = root.join("node_modules/@gemma/graphics");
         fs::create_dir_all(&package).unwrap();
@@ -49,6 +49,7 @@ impl Lab {
     }
 
     fn open(folder: tempfile::TempDir) -> Self {
+        gemma::trust::allow(&folder.path().join("workspace.json"), folder.path());
         fs::create_dir(folder.path().join("assets")).unwrap();
         let project = Project::open(folder.path()).unwrap();
         let graph = Self::graph("");

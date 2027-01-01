@@ -13,7 +13,7 @@ mod slots;
 mod step;
 mod wrist;
 
-pub(super) use grasp::{Grasp, Handle, same};
+pub(super) use grasp::{Grasp, Handle, same, texts};
 pub(super) use names::{Side, alike, shown};
 pub(super) use play::MenuOf;
 use queue::Batch;
@@ -45,6 +45,7 @@ const COLORS: [u32; 6] = [0xff932e, 0x8a5ff2, 0x12a06b, 0xffb0c6, 0x8bd7f3, 0xff
 const LONGEST: usize = 60;
 const STEPS: usize = 40;
 const WATCHING: &str = "This tab is only for watching a show.";
+const UNANSWERED: &str = "This project comes from another computer and has not started. Ask the user to look at it and press Start in Gemma. Only they can.";
 const NO_PROJECT: &str = "On the start page, use a project step to open or start a project.";
 const REST: Duration = Duration::from_secs(3);
 const GLANCE: Duration = Duration::from_millis(30);
@@ -410,6 +411,9 @@ impl Tabs {
         if front.visit.is_some() {
             return Err(WATCHING.into());
         }
+        if front.worker.waiting() {
+            return Err(UNANSWERED.into());
+        }
         match front.opening() {
             true => Err("The project is opening. Look again in a moment.".into()),
             false => Ok(self.front.entity_id()),
@@ -418,9 +422,24 @@ impl Tabs {
 
     pub(in crate::editor) fn know(&mut self, cx: &App) -> Result<EntityId, String> {
         let desk = self.desk(cx)?;
-        let bases = self.front.read(cx).bases();
-        self.hand.names.entry(desk).or_default().renew(bases);
+        self.name_cards(cx);
         Ok(desk)
+    }
+
+    fn name_cards(&mut self, cx: &App) {
+        let bases = self.front.read(cx).bases();
+        let names = self.hand.names.entry(self.front.entity_id());
+        names.or_default().renew(bases);
+    }
+
+    fn desk_for(&mut self, leaves: bool, cx: &App) -> Result<EntityId, String> {
+        match self.know(cx) {
+            Err(_) if leaves && self.front.read(cx).worker.waiting() => {
+                self.name_cards(cx);
+                Ok(self.front.entity_id())
+            }
+            desk => desk,
+        }
     }
 
     fn editor_of(&self, desk: EntityId) -> Option<Entity<Editor>> {
@@ -891,7 +910,7 @@ impl Tabs {
                 self.hand.under = Some(step.id.clone());
                 return Some(step);
             }
-            let desk = self.know(cx);
+            let desk = self.desk_for(matches!(step.deed, Deed::Project(_)), cx);
             let checked = desk.and_then(|desk| {
                 let sight = self.sight(Owner { desk, guest }, &[], cx);
                 sight.check(&step.deed, self)?;
@@ -1142,7 +1161,21 @@ impl Tabs {
             return pass;
         }
         match event {
-            PlatformInput::MouseDown(_) => self.hand.pressing = true,
+            PlatformInput::MouseDown(e) => {
+                self.hand.pressing = true;
+                let held = self.hand.holder.is_some();
+                if held && self.front.read(cx).in_the_way(e.position, window) {
+                    self.user_act(window, cx);
+                    self.front
+                        .update(cx, |editor, cx| editor.step_aside(e.position, window, cx));
+                    let press = event.clone();
+                    window.defer(cx, move |window, cx| {
+                        window.draw(cx).clear(cx);
+                        window.dispatch_event(press, cx);
+                    });
+                    return false;
+                }
+            }
             PlatformInput::MouseUp(_) if self.hand.pressing => self.hand.pressing = false,
             PlatformInput::Touch(e) => {
                 self.hand.pressing = matches!(e.phase, TouchPhase::Started | TouchPhase::Moved)
@@ -1404,6 +1437,7 @@ impl Table for Tabs {
             "Your connection closed, so Gemma dropped the waiting steps.",
         );
         if !self.hand.own.contains_key(&guest) {
+            self.hand.doors.leave(guest);
             self.forget_guest(guest, cx);
         }
         self.resume(window, cx);
@@ -1477,8 +1511,9 @@ impl Table for Tabs {
             return Err(format!("Send 1 to {STEPS} steps at once."));
         }
         let task = task.to_owned();
+        let leaves = order.steps.iter().all(|step| step["do"] == "project");
         let owner = Owner {
-            desk: self.know(cx)?,
+            desk: self.desk_for(leaves, cx)?,
             guest,
         };
         let batch = Batch {

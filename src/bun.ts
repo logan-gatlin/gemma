@@ -443,7 +443,7 @@ async function handle(request: Request): Promise<Result> {
       compiled = null;
       break;
   }
-  const own = ["advance", "play", "refresh", "snapshot", "landed", "buffer", "filmed", "picture", "windows", "could"].includes(op);
+  const own = ["advance", "play", "refresh", "snapshot", "landed", "page", "buffer", "filmed", "picture", "windows", "could"].includes(op);
   return run(() => dispatch(request as Order), own) as Result;
 }
 
@@ -518,7 +518,7 @@ async function serve() {
       const request = JSON.parse(line) as [operation: string, ...given: unknown[]];
       if (blocks.length) request.push(blocks);
       operation = request[0];
-      if (probe.on) probe.preview = operation === "snapshot" || operation === "landed" || operation === "preview";
+      if (probe.on) probe.preview = operation === "snapshot" || operation === "landed" || operation === "page" || operation === "preview";
       if (operation === "play") target = request[1] as number;
       const result = await handle(request as readonly unknown[] as Request);
       report(operation, start);

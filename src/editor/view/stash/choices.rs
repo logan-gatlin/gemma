@@ -52,7 +52,7 @@ impl Editor {
             return list;
         }
         list.extend(folder.map(|folder| if project { folder.seat(3) } else { folder }));
-        let rename = Choice::new(Item::Rename(thing.clone()), "Rename").keys("F2");
+        let rename = Choice::new(Item::Rename(thing.clone()), "Rename").keys(keys::Things::Rename);
         list.push(match project {
             true => rename.seat(0).sometimes(asked.renames),
             false => rename,
@@ -60,8 +60,10 @@ impl Editor {
         let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
         list.push(match thing {
             Thing::Project(_) => remove.sometimes(asked.removes),
-            Thing::Node(kind) => remove.keys("Del").sometimes(!self.used_here(kind)),
-            Thing::Saved(_) => remove.keys("Del"),
+            Thing::Node(kind) => remove
+                .keys(keys::Canvas::Delete)
+                .sometimes(!self.used_here(kind)),
+            Thing::Saved(_) => remove.keys(keys::Canvas::Delete),
         });
         list
     }
@@ -257,24 +259,24 @@ impl Editor {
         }
         let graph = &self.worker.snapshot.graph;
         let mut list = vec![
-            Choice::new(Item::Transfer(Transfer::Copy), "Copy").keys("Ctrl+C"),
-            Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
-            Choice::new(Item::Delete, "Delete").keys("Del"),
+            Choice::new(Item::Transfer(Transfer::Copy), "Copy").keys(keys::Edit::Copy),
+            Choice::new(Item::Duplicate, "Duplicate").keys(keys::Canvas::Duplicate),
+            Choice::new(Item::Delete, "Delete").keys(keys::Canvas::Delete),
         ];
         if !matches!(cards, [id] if graph.group(id).is_some()) {
             list.insert(
                 0,
-                Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys("Ctrl+X"),
+                Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys(keys::Edit::Cut),
             );
         }
         list.push(Choice::new(Item::Turn(Page::Settings), "Settings"));
         let export = Choice::new(Item::Turn(Page::Export), "Export").sometimes(true);
         if let Some((card, kind)) = self.card_node(cards) {
             list.push(self.code_choice(kind, Some(card)));
-            list.push(Choice::new(Item::Replace, "Replace").keys("Shift+Tab"));
+            list.push(Choice::new(Item::Replace, "Replace").keys(keys::Canvas::Replace));
             list.push(export);
         } else if let [group] = cards {
-            list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
+            list.push(Choice::new(Item::Open(group.clone()), "Open").keys(keys::Canvas::Open));
             if let Some(group) = graph.group(group) {
                 list.push(Choice {
                     color: palette::paper(group.paper),
@@ -295,7 +297,7 @@ impl Editor {
         } else {
             list.push(match self.ungroups(cards) {
                 true => Choice::new(Item::Turn(Page::Groups), "Groups"),
-                false => Choice::new(Item::Group, "Group").keys("Ctrl+G"),
+                false => Choice::new(Item::Group, "Group").keys(keys::Canvas::Group),
             });
             list.push(Choice::new(
                 Item::Untangle(Some(cards.to_vec())),
@@ -324,14 +326,14 @@ impl Editor {
         let [card] = cards else {
             return list;
         };
-        list.push(Choice::new(Item::Name(card.clone()), "Rename").keys("F2"));
+        list.push(Choice::new(Item::Name(card.clone()), "Rename").keys(keys::Things::Rename));
         if node {
             let library = self.library_choices(cards);
             list.push(Choice::joined(library, Page::Library, "Library"));
         }
         if graph.group(card).is_some() {
             let cut = Choice::new(Item::Transfer(Transfer::Cut), "Cut");
-            list.push(cut.keys("Ctrl+X").seat(5));
+            list.push(cut.keys(keys::Edit::Cut).seat(5));
             list.push(Choice::ungroup().sometimes(self.ungroups(cards)));
             list.push(Choice::new(Item::Turn(Page::Export), "Export").sometimes(true));
         }

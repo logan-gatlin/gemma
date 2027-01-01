@@ -11,7 +11,7 @@ pub use crash::{Crash, begin, end};
 pub use follow::{Way, follow, judged, notes, opened, restart, resumes, way};
 pub use home::{Removal, command, hold, install, licenses, program, remove};
 pub use needs::{Note, explain};
-pub use update::{News, start};
+pub use update::{News, Order, start};
 
 use semver::Version;
 use std::sync::LazyLock;

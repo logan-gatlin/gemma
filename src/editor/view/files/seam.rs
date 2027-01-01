@@ -586,17 +586,18 @@ impl Editor {
 
     pub(in crate::editor::view) fn gallery_key(
         &mut self,
-        key: &str,
+        stroke: &gpui::Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(gallery) = self.gallery.clone() else {
             return false;
         };
+        let (key, things) = (stroke.key.as_str(), keys::things(stroke));
         if !self.file_bar.read(cx).browsing() {
             return true;
         }
-        if !matches!(key, "escape" | "enter" | "return" | "f2" | "f10" | "menu") {
+        if things.is_none() && !matches!(key, "escape" | "enter" | "return") {
             return false;
         }
         if key == "escape" {
@@ -614,7 +615,7 @@ impl Editor {
                 return true;
             };
             let thing = Thing::Project(project);
-            if key == "f2" && free {
+            if things == Some(keys::Things::Rename) && free {
                 self.rename_thing(thing, at, window, cx);
             } else {
                 self.open_choices(Whose::Thing(thing, None), at, window, cx);
@@ -681,6 +682,10 @@ impl Editor {
             ) {
                 cx.emit(TabEvent::Asks(command));
             }
+            return;
+        }
+        let stays = matches!(command, Command::Save | Command::SaveAs | Command::Export);
+        if self.worker.waiting() && stays {
             return;
         }
         self.file_bar
@@ -787,6 +792,10 @@ impl Editor {
         self.file_bar.update(cx, |bar, _| bar.show_anew());
         self.authoring.refocus();
         cx.notify();
+    }
+
+    pub(in crate::editor) fn wait_for_focus(&mut self) {
+        self.authoring.refocus();
     }
 
     pub(in crate::editor) fn rouse(&mut self, cx: &mut Context<Self>) {
@@ -1178,7 +1187,7 @@ mod tests {
         }
 
         fn on_disk(&self) -> [f64; 2] {
-            let text = std::fs::read_to_string(&self.file).unwrap();
+            let text = crate::patience::until(|| std::fs::read_to_string(&self.file));
             let mut workspace: Value = serde_json::from_str(&text).unwrap();
             serde_json::from_value(workspace["nodes"]["cube"]["values"]["view"].take()).unwrap()
         }

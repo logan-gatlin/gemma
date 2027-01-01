@@ -68,6 +68,11 @@ impl Names {
     }
 }
 
+fn one_line(name: &str) -> String {
+    let words: Vec<_> = name.split_whitespace().collect();
+    words.join(" ").replace(char::is_control, "")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Side {
     Setting,
@@ -181,7 +186,7 @@ impl Editor {
         let graph = &self.worker.snapshot.graph;
         let nodes = graph.nodes.iter().map(|node| &node.id);
         let all = nodes.chain(graph.groups.iter().map(|group| &group.id));
-        let named = all.filter_map(|id| Some((id.clone(), self.worker.thing(id)?)));
+        let named = all.filter_map(|id| Some((id.clone(), one_line(&self.worker.thing(id)?))));
         let open = self.open_group().and_then(|id| graph.group(id));
         let ends = open.map(|group| {
             let ids = [group.inlet(), group.outlet()].into_iter();

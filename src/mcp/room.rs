@@ -3,7 +3,7 @@ use super::{
     table::{Answer, Content, Does, Guest, Stage, Table},
     wire,
 };
-use crate::editor::Tabs;
+use crate::editor::{FROM_USER, Tabs};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use futures::{
     StreamExt as _,
@@ -74,6 +74,12 @@ impl Doors {
         member.own = Rc::downgrade(&stays);
         (member.guest.clone(), member.mark.clone(), stays)
     }
+
+    pub fn leave(&self, guest: usize) {
+        if let Some(member) = self.0.borrow_mut().member(guest) {
+            member.door = None;
+        }
+    }
 }
 
 struct Work {
@@ -123,6 +129,10 @@ pub(super) fn written(content: Content) -> Value {
     }
 }
 
+fn quoted(text: &str) -> String {
+    text.replace(FROM_USER, "“User in Gemma”:")
+}
+
 #[derive(Clone)]
 struct Voice(mpsc::Sender<Said>);
 
@@ -147,10 +157,13 @@ impl Voice {
         let mut parts = messages;
         let failed = match answer {
             Ok(more) => {
-                parts.extend(more);
+                parts.extend(more.into_iter().map(|part| match part {
+                    Content::Text(text) => Content::Text(quoted(&text)),
+                    part => part,
+                }));
                 None
             }
-            Err(why) => Some(why),
+            Err(why) => Some(quoted(&why)),
         };
         let _ = self.0.send(Said::Answer {
             call,
@@ -160,6 +173,9 @@ impl Voice {
         });
     }
 }
+
+const OFF: &str =
+    "The user has switched off AI in Gemma. Only they can switch it on again, in Gemma's settings.";
 
 struct Door {
     at: usize,
@@ -445,6 +461,9 @@ impl Door {
         said: &Value,
         cx: &mut AsyncWindowContext,
     ) -> Result<(), String> {
+        if !crate::settings::allow_ai() {
+            return Err(OFF.into());
+        }
         let with = said["with"].clone();
         let tabs = self.tabs.clone();
         let guest = self.known(said);
@@ -657,6 +676,9 @@ async fn receipt(
 ) -> Answer {
     let start = Instant::now();
     loop {
+        if !crate::settings::allow_ai() {
+            return Err(OFF.into());
+        }
         let stage = stage(tabs, batch, cx)?;
         let left = patience.saturating_sub(start.elapsed());
         let message = tabs
@@ -684,6 +706,9 @@ impl Waiting {
         let start = Instant::now();
 
         loop {
+            if !crate::settings::allow_ai() {
+                return Err(OFF.into());
+            }
             if tabs
                 .read_with(cx, |tabs, _| tabs.messages_ready(guest))
                 .map_err(|_| CLOSING)?

@@ -1,6 +1,9 @@
 use super::*;
 use crate::editor::{
-    hand::project::{Choice, Job, Project},
+    hand::{
+        UNANSWERED,
+        project::{Choice, Job, Project},
+    },
     view::files::Errand,
 };
 
@@ -160,6 +163,8 @@ impl Player {
     async fn project_menu(&mut self, target: Option<&Choice>, word: &str) -> Does<()> {
         if let Some(target) = target {
             self.press_project(Some(target), MouseButton::Right).await?;
+        } else if self.desk(|editor, _, _| editor.worker.waiting())? {
+            return fails(UNANSWERED);
         } else {
             self.unfold(&Of::Project).await?;
         }
@@ -307,6 +312,8 @@ impl Player {
             let told = self.with(|tabs, cx| {
                 let front = if tabs.at_home() {
                     tabs.start_page(cx)
+                } else if tabs.front.read(cx).worker.waiting() {
+                    format!("Project “{}”. {UNANSWERED}", tabs.title())
                 } else {
                     format!("Project “{}”.", tabs.title())
                 };

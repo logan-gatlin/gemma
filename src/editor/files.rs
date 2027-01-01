@@ -180,6 +180,7 @@ pub(super) struct Outcome {
     pub result: Result<PathBuf, Failure>,
 }
 
+pub(super) const UNSTARTED: &str = "Start the project first.";
 pub(super) const BUSY: &str = "Another file command is still running.";
 
 #[derive(Default)]
@@ -233,6 +234,8 @@ impl Files {
             "This project does not come from a file."
         } else if self.running.is_some() {
             BUSY
+        } else if worker.waiting() && !opens {
+            UNSTARTED
         } else {
             self.running = Some(operation);
             self.outcome = None;
@@ -411,6 +414,7 @@ impl Editor {
     ) -> UnboundedReceiver<Reply> {
         self.close_inspection();
         let (events, kinds) = self.worker.take(arrival);
+        self.offered = None;
         self.viewport = Default::default();
         self.canvas.open();
         self.popup = None;
@@ -1683,6 +1687,38 @@ mod tests {
             assert_eq!(fs::read(&active).unwrap(), original, "{error}");
             assert_eq!(fs::read_dir(&root).unwrap().count(), 2, "{error}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_project_from_elsewhere_runs_only_after_the_answer() {
+        let (_folder, root) = project("One");
+        let away = tempfile::tempdir().unwrap();
+        let folder = away.path().real().unwrap();
+        let (file, ran) = (folder.join("workspace.json"), folder.join("ran"));
+        fs::create_dir(folder.join("nodes")).unwrap();
+        let gauge = fs::read_to_string(root.join("nodes/gauge.js")).unwrap();
+        let writes = format!("require('fs').writeFileSync({ran:?}, '');\n{gauge}");
+        fs::write(folder.join("nodes/gauge.js"), writes).unwrap();
+        let graph = json!({"nodes": {"g": {"kind": "gauge"}}});
+        fs::write(&file, graph.to_string()).unwrap();
+        fs::write(folder.join("bun.lock"), "{}").unwrap();
+        let mut desk = Desk::start(&root).await;
+        desk.open(&file).await.unwrap();
+        assert!(desk.worker.waiting() && desk.worker.sketched());
+        desk.worker.play_or_pause();
+        desk.worker.wake();
+        assert!(!desk.files.save(&desk.worker));
+        pause(300);
+        let refused = [
+            gemma::Project::restore(&folder).is_err(),
+            gemma::Engine::in_project(&folder, "", None).is_err(),
+            crate::editor::load_project(file.clone(), None).is_err(),
+        ];
+        assert_eq!(refused, [true; 3]);
+        assert!(!ran.exists() && !desk.worker.unsaved());
+        assert!(desk.worker.answer().is_none());
+        desk.settle().await;
+        assert!(ran.exists());
     }
 
     #[cfg(unix)]

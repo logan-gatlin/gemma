@@ -7,7 +7,7 @@ use super::{
     sources::Paths,
     stash::Refusal,
     view::{
-        AskWriting, AskedTab, Command, Faces, Gallery, Gap,
+        AskWriting, AskedTab, Command, Dials, Faces, Gallery, Gap, Heeded,
         colors::CREAM,
         ear::Ear,
         files::{Fold, Scene},
@@ -21,11 +21,15 @@ use super::{
     ways::{self, Fit, Pose, Stage, Stood, Ways},
     worker::Hushed,
 };
-use crate::release;
+use crate::{
+    habits, release,
+    settings::{self, keys},
+};
 use gpui::{
-    AnyElement, App, AsyncWindowContext, Bounds, Context, Entity, EntityId, EventEmitter, Global,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Render, ScrollEvent, Task, WeakEntity, Window, canvas, div, prelude::*, px, rgb,
+    AnyElement, App, AsyncWindowContext, Bounds, Context, Entity, EntityId, EventEmitter,
+    FocusHandle, Global, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollEvent, Task, WeakEntity, Window, canvas,
+    div, prelude::*, px, rgb,
 };
 use std::{
     collections::HashSet,
@@ -49,6 +53,7 @@ pub(super) enum TabEvent {
     About(Pos),
     Version,
     Connect,
+    Settings,
     Asks(Command),
     Goes(projects::Target),
     Preview(PathBuf, Picture),
@@ -171,6 +176,7 @@ pub struct Tabs {
     pub(super) ghosts: Vec<Tab>,
     pub(super) parting: Vec<Parting>,
     pub(super) front: Entity<Editor>,
+    focus: FocusHandle,
     pub(super) ways: Ways,
     last: Option<Entity<Editor>>,
     coming: Option<usize>,
@@ -200,9 +206,14 @@ pub struct Tabs {
     waits: Option<Task<()>>,
     pub(super) hand: hand::Hand,
     pub(crate) snapshot: Option<crate::mcp::Snapshot>,
+    pub(super) dials: Option<Entity<Dials>>,
+    framed: Task<()>,
+    pub(super) heeded: Heeded,
+    pub(super) seeks: Option<gpui::Subscription>,
 }
 
 const SLACK: Pixels = px(4.);
+const LEAST: [f32; 2] = [720., 500.];
 const LINGER: Duration = Duration::from_millis(500);
 const SECOND: Duration = Duration::from_secs(1);
 const CALM: usize = 10;
@@ -212,29 +223,32 @@ const LOOK: Duration = Duration::from_millis(100);
 const SLOW: Duration = Duration::from_secs(5);
 const LATE: Duration = Duration::from_secs(30);
 
+fn magnified(window: &Window) -> f32 {
+    let wanted = settings::interface_scale() as f32 / 100.;
+    let whole = window.viewport_size().map(f32::from);
+    let fits = (whole.width / LEAST[0]).min(whole.height / LEAST[1]);
+    let fits = (fits * window.magnification() * 20.).floor() / 20.;
+    wanted.min(fits.max(1.))
+}
+
 enum Way {
-    To(Command),
-    Previous,
+    Home,
+    Step(isize),
     At(usize),
+    Settings,
 }
 
 impl Way {
-    fn pressed(e: &KeyDownEvent, cx: &App) -> Option<Self> {
-        let held = e.keystroke.modifiers;
-        let key = e.keystroke.key.as_str();
-        let one = held.number_of_modifiers() == 1 && held.secondary(cx);
-        match Command::pressed(&e.keystroke, cx) {
-            Some(command @ (Command::StartPage | Command::NextTab)) => {
-                return Some(Self::To(command));
-            }
-            Some(_) => return None,
-            None => {}
+    fn pressed(stroke: &Keystroke) -> Option<Self> {
+        use keys::Tabs;
+        match keys::tabs(stroke)? {
+            Tabs::Start => Some(Self::Home),
+            Tabs::Next => Some(Self::Step(1)),
+            Tabs::Previous => Some(Self::Step(-1)),
+            Tabs::At => stroke.key.parse().ok().map(Self::At),
+            Tabs::Settings => Some(Self::Settings),
+            Tabs::New | Tabs::Open | Tabs::Save | Tabs::SaveAs | Tabs::Close => None,
         }
-        if key == "tab" && held.control && held.shift && held.number_of_modifiers() == 2 {
-            return Some(Self::Previous);
-        }
-        let digit = key.parse().ok().filter(|digit| (1..=9).contains(digit));
-        digit.filter(|_| one).map(Self::At)
     }
 }
 
@@ -244,12 +258,21 @@ impl Tabs {
         Self::serve_touch(window, cx);
         motion::ask(cx);
         super::view::paper::prepare();
+        window.set_magnification(magnified(window), cx);
         let tabs = cx.weak_entity();
         glove::put_on(tabs.clone(), cx);
         window.on_window_should_close(cx, move |window, cx| {
+            habits::keep_frame(window, cx);
             let asked = tabs.update(cx, |tabs, cx| tabs.asked_to_quit(window, cx));
             asked.unwrap_or(true)
         });
+        cx.observe_window_bounds(window, |this, window, cx| {
+            this.framed = cx.spawn_in(window, async |_, cx| {
+                cx.background_executor().timer(SECOND).await;
+                let _ = cx.update(|window, cx| habits::keep_frame(window, cx));
+            });
+        })
+        .detach();
         let asked = disk::read(cx.background_executor(), || {
             tints::recall();
             (!release::resumes())
@@ -294,6 +317,7 @@ impl Tabs {
             ghosts: vec![],
             parting: vec![],
             front: front.clone(),
+            focus: cx.focus_handle(),
             ways: Ways::new(&front, cx),
             last: None,
             coming: None,
@@ -323,6 +347,10 @@ impl Tabs {
             waits: None,
             hand: hand::Hand::default(),
             snapshot: None,
+            dials: None,
+            framed: Task::ready(()),
+            heeded: Heeded::default(),
+            seeks: None,
         };
         Self::hear(&front, window, cx);
         front.update(cx, |front, cx| front.come_back(true, cx));
@@ -339,6 +367,9 @@ impl Tabs {
             });
             let Some(saved) = left.await else { return };
             let mut history = saved.clone();
+            let stays = asked.is_none()
+                && !release::resumes()
+                && settings::on_startup() == settings::Startup::Page;
             if let Some(path) = asked {
                 history.front = Some(path.clone());
                 history.open.insert(0, path);
@@ -360,7 +391,10 @@ impl Tabs {
                 for path in left.open {
                     this.add(path);
                 }
-                if restore && let Some(path) = left.front {
+                if restore
+                    && !stays
+                    && let Some(path) = left.front
+                {
                     this.go_in(path, None, window, cx);
                 }
                 this.tell(cx);
@@ -488,6 +522,7 @@ impl Tabs {
                 }
                 TabEvent::Does(id, deed, at) => this.does(*id, *deed, *at, window, cx),
                 TabEvent::Chat => this.toggle_chat(None, cx),
+                TabEvent::Settings => this.toggle_settings(window, cx),
                 TabEvent::Names => {
                     let front = this.open.iter().find(|tab| this.shows(tab));
                     if let Some(id) = front.map(|tab| tab.id) {
@@ -908,6 +943,9 @@ impl Tabs {
             self.stay(to, window, cx);
         }
         let anew = !self.ways.open();
+        if to.read(cx).visit.is_none() {
+            self.focus.focus(window, cx);
+        }
         to.update(cx, |to, cx| to.come_back(anew, cx));
         self.load_chat(cx);
         self.bring_chat(cx);
@@ -1699,6 +1737,7 @@ impl Tabs {
             Command::StartPage => self.show_home(window, cx),
             Command::NextTab => self.step(1, window, cx),
             Command::Again => self.open_again(editor, window, cx),
+            Command::Settings => self.show_setting("projects_folder", window, cx),
             Command::New | Command::Open => {
                 let home = self.home(window, cx);
                 if command == Command::Open {
@@ -1995,8 +2034,11 @@ impl Tabs {
         let Some(front) = self.menu_front(window, cx) else {
             return;
         };
+        let looks = settings::updates() != settings::Updates::Manual;
         let newer = self.offer.update(cx, |offer, cx| {
-            offer.look(false, cx);
+            if looks {
+                offer.order(release::Order::Look, cx);
+            }
             offer.newer()
         });
         front.update(cx, |front, cx| front.open_about(newer, at, window, cx));
@@ -2218,16 +2260,25 @@ impl Tabs {
             window.prevent_default();
             return self.show_home(window, cx);
         }
-        let Some(way) = Way::pressed(e, cx) else {
+        let Some(way) = Way::pressed(&e.keystroke) else {
+            if self.focus.is_focused(window)
+                && let Some(command) = Command::pressed(&e.keystroke)
+                && !e.is_held
+            {
+                cx.stop_propagation();
+                window.prevent_default();
+                let front = self.front.clone();
+                front.update(cx, |front, cx| front.command(command, window, cx));
+            }
             return;
         };
         cx.stop_propagation();
         window.prevent_default();
         match way {
-            Way::To(Command::NextTab) => self.step(1, window, cx),
-            Way::Previous => self.step(-1, window, cx),
+            Way::Step(by) => self.step(by, window, cx),
             _ if e.is_held => {}
-            Way::To(_) => self.show_home(window, cx),
+            Way::Settings => self.toggle_settings(window, cx),
+            Way::Home => self.show_home(window, cx),
             Way::At(9) => self.show_at(self.open.len().saturating_sub(1), window, cx),
             Way::At(digit) => self.show_at(digit - 1, window, cx),
         }
@@ -2236,6 +2287,21 @@ impl Tabs {
 
 impl Render for Tabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let larger = magnified(window);
+        if larger != window.magnification() {
+            window.defer(cx, move |window, cx| {
+                window.set_magnification(larger, cx);
+                if let Some(held) = window.held_button() {
+                    let moved = MouseMoveEvent {
+                        position: window.mouse_position(),
+                        pressed_button: Some(held),
+                        modifiers: window.modifiers(),
+                    };
+                    window.dispatch_event(gpui::PlatformInput::MouseMove(moved), cx);
+                }
+            });
+        }
+        self.heed_settings(window, cx);
         self.size_chat(window, cx);
         let pose = self.step_ways(window, cx);
         self.draw_sketches(window, cx);
@@ -2255,6 +2321,9 @@ impl Render for Tabs {
                     self.uncovered(true, window, cx)
                 };
                 ground = ground.child(home).child(bar);
+            } else if self.at_home() && !self.focus.is_focused(window) {
+                self.focus.focus(window, cx);
+                home.update(cx, |home, _| home.wait_for_focus());
             }
             layers.push(
                 Stood {
@@ -2340,6 +2409,7 @@ impl Render for Tabs {
         div()
             .relative()
             .size_full()
+            .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::key))
             .on_action(cx.listener(|this, ask: &AskWriting, window, cx| {
                 let front = this.front.clone();
@@ -2367,6 +2437,7 @@ impl Render for Tabs {
             .children(layers)
             .children(self.pulling(cx))
             .children(self.peek(window, cx))
+            .children(self.settings_layer(window, cx))
             .children(self.chat_panel(window, cx))
             .children(self.hand_layer(window, cx))
             .children(rims(window))

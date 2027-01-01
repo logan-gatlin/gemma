@@ -1,6 +1,7 @@
 use super::*;
 use crate::editor::disk::{SILENT, read};
 use crate::editor::{controls::Target, surface::Press};
+use crate::settings;
 
 pub(in crate::editor::view) use home::UNREADABLE;
 
@@ -41,6 +42,7 @@ impl Editor {
             cx,
         ) {
             self.controls.wanting = Some(target);
+            self.controls.placing = None;
         }
     }
 
@@ -54,7 +56,23 @@ impl Editor {
         self.browse_files(wish, current, None, window, cx);
     }
 
+    pub(in crate::editor::view) fn choose_place(
+        &mut self,
+        key: &'static str,
+        current: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let wish = Wish::new(Errand::Folder);
+        let opens = self.browse_files(wish, current, None, window, cx);
+        self.controls.placing = opens.then_some(key);
+        opens
+    }
+
     pub(super) fn set_file(&mut self, path: PathBuf, folder: bool, cx: &mut Context<Self>) {
+        if let Some(key) = self.controls.placing.take() {
+            return settings::set(key, path.to_string_lossy().into_owned(), cx);
+        }
         if let Some(target) = self.controls.wanting.take() {
             self.set_path(target, path, folder, cx);
         }

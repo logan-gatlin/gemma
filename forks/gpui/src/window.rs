@@ -1696,6 +1696,7 @@ pub struct Window {
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
+    magnification: f32,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
@@ -2737,6 +2738,7 @@ impl Window {
             Box::new(move |event| {
                 handle
                     .update(&mut cx, |_, window, cx| {
+                        let event = event.magnified(window.magnification);
                         match (event, &window.touch_listener) {
                             (PlatformInput::Touch(touch), Some(listener)) => {
                                 listener(touch);
@@ -2781,7 +2783,7 @@ impl Window {
                 // updated, in which case the event stays with GPUI.
                 handle
                     .update(&mut cx, |_, window, _| {
-                        window.hit_test_native_view(position)
+                        window.hit_test_native_view(position / window.magnification)
                     })
                     .ok()
                     .flatten()
@@ -2942,6 +2944,7 @@ impl Window {
             modifiers,
             capslock,
             scale_factor,
+            magnification: 1.,
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
@@ -3363,7 +3366,13 @@ impl Window {
     /// - `Some(&[])` is an empty region, so the window receives no pointer or touch input.
     /// - `None` resets the region to the default, so the whole window receives input again.
     pub fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
-        self.platform_window.set_input_region(region);
+        let region = region.map(|parts| {
+            let parts = parts.iter().copied();
+            parts
+                .map(|part| part.map(|side| side * self.magnification))
+                .collect::<Vec<_>>()
+        });
+        self.platform_window.set_input_region(region.as_deref());
     }
 
     /// Return the `WindowBounds` to indicate that how a window should be opened
@@ -3642,17 +3651,21 @@ impl Window {
     /// the platform window, then notifies observers. Normally called automatically
     /// by the platform's resize callback, but exposed publicly for test infrastructure.
     pub fn bounds_changed(&mut self, cx: &mut App) {
-        let scale_factor = self.platform_window.scale_factor();
+        let scale_factor = self.platform_window.scale_factor() * self.magnification;
         if self.scale_factor != scale_factor {
             self.scale_factor = scale_factor;
             if let Some(layout_engine) = self.layout_engine.as_mut() {
                 layout_engine.clear_layout_cache();
             }
         }
-        self.viewport_size = self.platform_window.content_size();
+        let magnification = self.magnification;
+        self.viewport_size = self
+            .platform_window
+            .content_size()
+            .map(|side| side / magnification);
         cx.sync_window_update_display(self);
         if self.keeper.is_none() {
-            self.mouse_position = self.platform_window.mouse_position();
+            self.mouse_position = self.platform_window.mouse_position() / self.magnification;
         }
 
         self.refresh();
@@ -3771,7 +3784,9 @@ impl Window {
 
     /// Set the content size of the window.
     pub fn resize(&mut self, size: Size<Pixels>) {
-        self.platform_window.resize(size);
+        let magnification = self.magnification;
+        self.platform_window
+            .resize(size.map(|side| side * magnification));
     }
 
     /// Returns whether or not the window is currently fullscreen
@@ -3877,7 +3892,8 @@ impl Window {
 
     /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
     pub fn show_window_menu(&self, position: Point<Pixels>) {
-        self.platform_window.show_window_menu(position)
+        self.platform_window
+            .show_window_menu(position * self.magnification)
     }
 
     /// Handle window movement for Linux and macOS.
@@ -3891,7 +3907,8 @@ impl Window {
     /// When using client side decorations, set this to the width of the invisible decorations (Wayland and X11)
     pub fn set_client_inset(&mut self, inset: Pixels) {
         self.client_inset = Some(inset);
-        self.platform_window.set_client_inset(inset);
+        self.platform_window
+            .set_client_inset(inset * self.magnification);
     }
 
     /// Sets the client-drawn corner radii so platform effects can match the window's shape.
@@ -4015,6 +4032,19 @@ impl Window {
     /// be rendered as two pixels on screen.
     pub fn scale_factor(&self) -> f32 {
         self.scale_factor
+    }
+
+    #[allow(missing_docs)]
+    pub fn magnification(&self) -> f32 {
+        self.magnification
+    }
+
+    #[allow(missing_docs)]
+    pub fn set_magnification(&mut self, magnification: f32, cx: &mut App) {
+        if self.magnification != magnification {
+            self.magnification = magnification;
+            self.bounds_changed(cx);
+        }
     }
 
     /// Overrides the display scale factor for tests.
@@ -7369,7 +7399,7 @@ impl Window {
             self.set_input_handler(input_handler);
         }
         if self.keeper.is_none() {
-            self.mouse_position = self.platform_window.mouse_position();
+            self.mouse_position = self.platform_window.mouse_position() / self.magnification;
             self.modifiers = self.platform_window.modifiers();
         }
         self.refresh();
@@ -8601,6 +8631,7 @@ impl Window {
         self.on_next_frame(|window, cx| {
             if let Some(mut input_handler) = window.take_input_handler() {
                 if let Some(bounds) = input_handler.selected_bounds(window, cx) {
+                    let bounds = bounds.map(|side| side * window.magnification);
                     window.platform_window.update_ime_position(bounds);
                 }
                 window.set_input_handler(input_handler);

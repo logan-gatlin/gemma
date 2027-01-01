@@ -205,6 +205,9 @@ impl Editor {
 
     pub(super) fn share(&mut self, offer: Option<Invitation>) -> Result<(), String> {
         let path = self.file().ok_or("Open a project to share it.")?;
+        if self.worker.waiting() {
+            return Err(super::files::UNSTARTED.into());
+        }
         let host = self.worker.fleet.share(projects::title(path), offer)?;
         self.worker.show_to_guests();
         self.host = Some(host);

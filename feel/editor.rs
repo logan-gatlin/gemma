@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread::sleep,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -203,6 +203,23 @@ impl Drop for Editor {
     }
 }
 
+fn allow(home: &Path, root: &Path) -> Does<()> {
+    use std::os::unix::fs::MetadataExt as _;
+    let seen = fs::metadata(root).map_err(why)?;
+    let born = (seen.created().ok()).and_then(|born| born.duration_since(UNIX_EPOCH).ok());
+    let born = born.unwrap_or_default();
+    let id = format!(
+        "{} {}.{:09}",
+        seen.ino(),
+        born.as_secs(),
+        born.subsec_nanos()
+    );
+    let list = home.join(".local/state/gemma");
+    fs::create_dir_all(&list).map_err(why)?;
+    let place = json!([{"folder": root, "id": id, "files": ["workspace.json"]}]);
+    fs::write(list.join("trusted.json"), place.to_string()).map_err(why)
+}
+
 fn surroundings(gemma: &Path, home: &Path, display: &str) -> Command {
     let quiet = Path::new("/usr/bin/bwrap").exists() && Path::new("/dev/snd").exists();
     let mut command = if quiet {
@@ -245,6 +262,7 @@ impl Editor {
         }
         let root = home.path().join("Documents/Gemma/Projects/Feel");
         copy(project, &root)?;
+        allow(home.path(), &root)?;
         if let Some(known) = std::env::home_dir().map(|home| home.join(".cache/gemma")) {
             let own = home.path().join(".cache/gemma");
             if known.join("bun").is_dir() {

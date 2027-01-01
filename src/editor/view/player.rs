@@ -9,6 +9,7 @@ use crate::editor::{
     motion::{self, Spring},
     playback::Command,
 };
+use crate::settings::keys;
 
 const SPEEDS: [(f64, &str); 5] = [(0.25, "¼"), (0.5, "½"), (1., "1"), (2., "2"), (4., "4")];
 const RATES: [(u32, usize, u32); 4] = [
@@ -257,15 +258,17 @@ impl Editor {
         let status = &self.worker.status;
         let able = status.fault.is_none();
         let (art, play) = match status.runs() {
-            true => (Art::Pause, "Pause (Space)"),
-            false => (Art::Play, "Play (Space)"),
+            true => (Art::Pause, "Pause"),
+            false => (Art::Play, "Play"),
         };
+        let play = keys::beside(play, keys::Canvas::Play);
+        let step = keys::beside("Step forward", keys::Canvas::Step);
         row()
             .flex_none()
             .gap(px(8.))
             .child(self.player_key(0, (Art::Start, SKY, 38.), ("To the start", true), cx))
-            .child(self.player_key(1, (art, VIOLET, 52.), (play, able), cx))
-            .child(self.player_key(2, (Art::Step, GREEN, 38.), ("One step (→)", able), cx))
+            .child(self.player_key(1, (art, VIOLET, 52.), (&play, able), cx))
+            .child(self.player_key(2, (Art::Step, GREEN, 38.), (&step, able), cx))
             .when(self.shows_find(), |s| {
                 s.child(self.player_key(
                     3,

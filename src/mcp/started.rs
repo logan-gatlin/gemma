@@ -32,6 +32,7 @@ const FLAGS: &str = "-p --output-format stream-json --input-format stream-json -
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Why {
+    Off,
     Missing,
     SignedOut,
     Limit(Option<String>),

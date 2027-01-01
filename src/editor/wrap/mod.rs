@@ -48,6 +48,7 @@ impl Cursor {
             steers: true,
             warps: true,
             x11,
+            measure: measure(window, x11),
             ..Default::default()
         })
     }
@@ -87,6 +88,7 @@ impl Cursor {
             return Travel {
                 warps: true,
                 grab: self.wayland.as_ref().and_then(|wl| wl.begin(window)),
+                measure: measure(window, false),
                 ..Default::default()
             };
         }
@@ -108,6 +110,7 @@ pub(super) struct Travel {
     pub steers: bool,
     warps: bool,
     x11: bool,
+    measure: Option<f32>,
     offset: Pos,
     seen: Pos,
     pending: Option<(Pos, Pos)>,
@@ -134,12 +137,12 @@ impl Travel {
     }
 
     fn way(&self, told: Told) -> Pos {
-        self.stretched(hold::point(told.way))
+        self.told(told.way)
     }
 
     fn drift(&self, told: Told) -> Pos {
         let pinned = told.pinned.unwrap_or(told.way);
-        self.way(told) - self.stretched(hold::point(pinned))
+        self.way(told) - self.told(pinned)
     }
 
     fn follow(&mut self, held: &mut Held, told: Told) {
@@ -171,10 +174,14 @@ impl Travel {
         let Some(pinned) = told.pinned else {
             return cursor;
         };
-        let pinned = held.start + self.stretched(hold::point(pinned));
+        let pinned = held.start + self.told(pinned);
         let moved = cursor.map(|cursor| cursor - pinned);
         let moved = moved.filter(|way| way.magnitude() >= STILL);
         Some(pinned + self.drift(told) + moved.unwrap_or_default())
+    }
+
+    fn told(&self, way: [f64; 2]) -> Pos {
+        self.stretched(hold::point(way)) / self.measure.unwrap_or(1.)
     }
 
     fn stretched(&self, way: Pos) -> Pos {
@@ -227,6 +234,10 @@ impl Travel {
     }
 }
 
+fn measure(window: &Window, x11: bool) -> Option<f32> {
+    (!x11 && !cfg!(windows)).then(|| window.magnification())
+}
+
 fn destination(cursor: Pos, extent: Pos, vertical: bool) -> Option<Pos> {
     let wrap = |p, span| {
         if p <= px(1.) {
@@ -259,18 +270,21 @@ fn warp(_travel: &Travel, window: &Window, cx: &App, cursor: Pos, vertical: bool
         if to.y < px(0.) || to.y >= size.height {
             return None;
         }
-        _travel.grab.as_ref()?.warp(window, to)?;
+        let place = to * window.magnification();
+        _travel.grab.as_ref()?.warp(window, place)?;
         return Some(to);
     }
 
     let display = window.display(cx)?;
-    let screen = display.bounds();
-    let origin = window.bounds().origin - screen.origin;
+    let larger = window.magnification();
+    let own = |bounds: gpui::Bounds<gpui::Pixels>| bounds.map(|side| side / larger);
+    let (screen, frame) = (own(display.bounds()), own(window.bounds()));
+    let origin = frame.origin - screen.origin;
     #[cfg(target_os = "macos")]
     let origin = origin
         + super::pos(
             0.,
-            f32::from(window.bounds().size.height - window.viewport_size().height),
+            f32::from(frame.size.height - window.viewport_size().height),
         );
     let next = destination(
         cursor + origin,
@@ -278,7 +292,7 @@ fn warp(_travel: &Travel, window: &Window, cx: &App, cursor: Pos, vertical: bool
         vertical,
     )?;
     let scale = window.scale_factor();
-    let scale = scale / system::pixels_per_step(scale.into()) as f32;
+    let scale = scale / system::pixels_per_step((scale / larger).into()) as f32;
     let physical = (next + screen.origin).map(|p| (f32::from(p) * scale).round() as i32);
     move_pointer(physical.x, physical.y)?;
     Some(physical.map(|n| px(n as f32 / scale)) - screen.origin - origin)

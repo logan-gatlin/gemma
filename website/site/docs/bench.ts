@@ -185,7 +185,7 @@ export class Bench {
     const keys = document.createElement("div");
     keys.className = "keys";
     this.pause = key("pause", "Pause", () => this.hold(this.playing));
-    keys.append(key("start", "To the start", () => this.rewind()), this.pause, key("step", "One step", () => this.single()));
+    keys.append(key("start", "To the start", () => this.rewind()), this.pause, key("step", "Step forward", () => this.single()));
     this.tick = keys.appendChild(document.createElement("output"));
     return keys;
   }

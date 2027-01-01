@@ -39,13 +39,15 @@ pub fn folder(project: &Path) -> Option<PathBuf> {
     Some(project.join("shelf"))
 }
 
+pub fn usual() -> Option<PathBuf> {
+    Some(home::usual()?.with_file_name("Library"))
+}
+
 #[cfg(not(test))]
 pub fn folder(_: &Path) -> Option<PathBuf> {
     let folder = match std::env::var_os("GEMMA_LIBRARY").filter(|dir| !dir.is_empty()) {
         Some(dir) => std::path::absolute(dir).ok(),
-        None => dirs::document_dir()
-            .or_else(|| Some(dirs::home_dir()?.join("Documents")))
-            .map(|dir| dir.join("Gemma").join("Library")),
+        None => crate::settings::folder(&crate::settings::library_folder()).or_else(usual),
     };
     folder.map(|dir| dir.real().unwrap_or(dir))
 }

@@ -428,6 +428,7 @@ fn a_project_opened_later_never_takes_the_core_from_the_link_beside_it_or_a_copy
     let [start, project] = ["start", "home/Projects/one"].map(|name| root.join(name));
     for made in [&start, &project, &root.join("home/node_modules")] {
         fs::create_dir_all(made).unwrap();
+        gemma::trust::allow(&made.join("workspace.json"), made);
     }
     put(
         &root,

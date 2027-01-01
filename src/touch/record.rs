@@ -667,6 +667,43 @@ fn store(db: &Table, episode: &mut Episode) -> Result<(), Fault> {
     Ok(())
 }
 
+pub fn size() -> u64 {
+    let Some(file) = file().filter(|file| file.exists()) else {
+        return 0;
+    };
+    let held = open(&file).and_then(|db| db.run("SELECT 1 FROM entries LIMIT 1", &[]));
+    if held.is_ok_and(|found| found.is_empty()) {
+        return 0;
+    }
+    let parts = ["", "-wal", "-shm"].map(|end| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(end);
+        fs::metadata(name).map_or(0, |part| part.len())
+    });
+    parts.iter().sum()
+}
+
+pub fn clear() -> Result<(), String> {
+    let Some(file) = file().filter(|file| file.exists()) else {
+        return Ok(());
+    };
+    let emptied = || -> Result<(), Fault> {
+        let db = open(&file)?;
+        for order in [
+            "DELETE FROM entries",
+            "DELETE FROM states",
+            "DELETE FROM worse",
+            "DELETE FROM groups",
+            "VACUUM",
+            "PRAGMA wal_checkpoint(TRUNCATE)",
+        ] {
+            db.run(order, &[])?;
+        }
+        Ok(())
+    };
+    emptied().map_err(|fault| fault.to_string())
+}
+
 fn tidy(db: &Table, whose: i64) -> Result<(), Fault> {
     db.run(
         "UPDATE entries SET body = NULL, state = NULL

@@ -203,6 +203,7 @@ impl Session {
         let way = ways.get_relative_pointer(&pointer, &qh, ());
         let lifetime = Lifetime::Oneshot;
         let lock = constraints.lock_pointer(&surface, &pointer, None, lifetime, &qh, ());
+        let press = press * window.magnification();
         let press = [press.x, press.y].map(|n| f32::from(n).into());
         let lock = Lock {
             conn: self.conn.clone(),

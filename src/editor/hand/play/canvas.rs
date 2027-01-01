@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::{Camera, PAN_DISTANCE, WHEEL_NOTCH, view};
+use crate::editor::{Camera, PAN_DISTANCE, WHEEL_NOTCH, view, wheel_speed};
 use gpui::{ScrollDelta, ScrollEvent, ScrollSource, Size, point};
 
 struct Journey {
@@ -10,7 +10,7 @@ struct Journey {
 }
 
 fn notch(direction: f32) -> ScrollDelta {
-    ScrollDelta::Lines(point(0., direction * WHEEL_NOTCH))
+    ScrollDelta::Lines(point(0., direction * WHEEL_NOTCH / wheel_speed()))
 }
 
 impl Journey {

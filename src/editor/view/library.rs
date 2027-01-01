@@ -34,7 +34,7 @@ use stock::{Item, Rack, Row, Shelf, Sign, Wish, kind_of};
 pub(super) use stock::{OWN, Ware, shelved};
 use wall::{Escape, Scroll, Way};
 
-gpui::actions!(gemma, [OpenLibrary, ReplaceNode]);
+gpui::actions!(gemma, [Tab, ShiftTab]);
 pub(super) const CANVAS_CONTEXT: &str = "GemmaCanvas";
 
 const HOVER: Duration = Duration::from_millis(70);
@@ -1411,18 +1411,19 @@ impl Editor {
     pub(super) fn library_shortcuts(surface: Div, cx: &Context<Self>) -> Div {
         surface
             .key_context(CANVAS_CONTEXT)
-            .on_action(cx.listener(|this, _: &OpenLibrary, window, cx| {
-                if !this.next_answer(false, cx) {
-                    this.toggle_library(false, Some(this.pointer), window, cx);
-                }
-                cx.notify();
+            .on_action(cx.listener(|this, _: &Tab, window, cx| this.tab_key("tab", window, cx)))
+            .on_action(cx.listener(|this, _: &ShiftTab, window, cx| {
+                this.tab_key("shift-tab", window, cx);
             }))
-            .on_action(cx.listener(|this, _: &ReplaceNode, window, cx| {
-                if !this.next_answer(true, cx) {
-                    this.toggle_library(true, Some(this.pointer), window, cx);
-                }
-                cx.notify();
-            }))
+    }
+
+    fn tab_key(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = gpui::Keystroke::parse(key).expect("a key");
+        self.held_key.press(&stroke, false, Instant::now());
+        if !self.next_answer(stroke.modifiers.shift, cx) {
+            self.canvas_key(&stroke, window, cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn toggle_library(
@@ -1519,8 +1520,7 @@ impl Editor {
 
     pub(super) fn library_key(
         &mut self,
-        key: &str,
-        cmd: bool,
+        stroke: &gpui::Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -1528,7 +1528,28 @@ impl Editor {
         let item = self
             .chosen_item()
             .filter(|item| self.stands_shown(&item.key));
-        match key {
+        match keys::library(stroke) {
+            Some(keys::Library::About) => {
+                if let Some(item) = item {
+                    self.showroom.tell(item.key);
+                }
+                return true;
+            }
+            Some(keys::Library::Code) => {
+                if let Some(item) = item.filter(|item| !item.kind.is_empty()) {
+                    self.edit_node(&item.kind, None, window, cx);
+                }
+                return true;
+            }
+            None => {}
+        }
+        if keys::things(stroke) == Some(keys::Things::Rename) {
+            if let Some((thing, at)) = self.chosen_own() {
+                self.rename_thing(thing, at, window, cx);
+            }
+            return true;
+        }
+        match stroke.key.as_str() {
             "escape" => match Escape::of(&self.showroom.search, self.held_key.repeats, cx) {
                 Escape::Stay => {}
                 _ if self.page_back() => self.redraw(cx),
@@ -1540,24 +1561,9 @@ impl Editor {
                     self.show_package(Some(name), cx);
                 }
             }
-            "enter" | "return" if cmd => {
-                if let Some(item) = item {
-                    self.showroom.tell(item.key);
-                }
-            }
             "enter" | "return" => {
                 if let Some(item) = item {
                     self.place_node(&item.key, window, cx);
-                }
-            }
-            "e" if cmd => {
-                if let Some(item) = item.filter(|item| !item.kind.is_empty()) {
-                    self.edit_node(&item.kind, None, window, cx);
-                }
-            }
-            "f2" => {
-                if let Some((thing, at)) = self.chosen_own() {
-                    self.rename_thing(thing, at, window, cx);
                 }
             }
             _ => return false,

@@ -1,5 +1,8 @@
 use super::{speaker::Speaker, trace, windows::Windows};
-use crate::peers::{Ferry, Fleet, Lender, Update};
+use crate::{
+    peers::{Ferry, Fleet, Lender, Update},
+    settings,
+};
 use gemma::{Error, LiveGraph, Progress, devices::Devices, touch, words};
 use std::{
     sync::{
@@ -432,6 +435,13 @@ impl Playback {
         };
     }
 
+    fn pass_over(&mut self, time: Duration) {
+        self.measurement.0 += time;
+        if let Some(since) = &mut self.slow_since {
+            *since += time;
+        }
+    }
+
     fn observe(&mut self, now: Instant, hz: u32, progress: Progress) {
         gemma::profiler::count("ticks", progress.steps as u64);
         self.walked
@@ -441,12 +451,9 @@ impl Playback {
         }
         let previous = self.progress;
         if previous.pending && previous.next.is_none() {
-            let waited = now.saturating_duration_since(self.seen.max(self.measurement.0));
-            self.measurement.0 += waited;
-            if let Some(since) = &mut self.slow_since {
-                *since += waited;
-            }
+            self.pass_over(now.saturating_duration_since(self.seen.max(self.measurement.0)));
         }
+        self.pass_over(Duration::from_secs_f64(progress.drew / 1000.));
         self.progress = progress;
         self.seen = now;
         self.status.presents = progress.presents;
@@ -700,7 +707,10 @@ impl Playback {
             self.devices.iter().for_each(Devices::rest);
         }
         let opened = progress.tick.is_some() && std::mem::take(&mut self.opening);
-        if opened && live.listens().map_err(|e| e.to_string())? {
+        if !self.opening {
+            self.windows.opened();
+        }
+        if opened && (!settings::play_on_open() || live.listens().map_err(|e| e.to_string())?) {
             self.status.running = false;
             self.anchor(Instant::now(), progress.time);
         }

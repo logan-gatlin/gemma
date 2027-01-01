@@ -58,7 +58,7 @@ const places: Table<() => string> = {
   return isAbsolute(own) ? own : join(homedir(), ".cache");
 });
 
-export const cacheFolder = (...names: string[]) => join(process.env.GEMMA_LENT_CACHE || join(caches(), "gemma"), ...names);
+export const cacheFolder = (...names: string[]) => join(process.env.GEMMA_LOADS || join(caches(), "gemma"), ...names);
 
 export function plural(count: number, thing: string) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;

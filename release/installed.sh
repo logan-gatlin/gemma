@@ -17,6 +17,11 @@ edit() {
   "${clean[@]}" env -C "$1" "$gemma" >> "$out/editor.log" 2>&1 & editor=$!
   soon 180 timeout 10 xdotool search --onlyvisible --name . windowmove 0 0 windowsize 1600 1000 || fail "no window opens"
 }
+allow() {
+  local list="$home/.local/state/gemma/trusted.json" folder
+  mkdir -p "${list%/*}"
+  for folder; do printf '{"folder": "%s", "id": "%s", "files": ["workspace.json"]}\n' "$folder" "$(stat -c '%i %.9W' "$folder")"; done | paste -sd , | sed 's/.*/[&]/' > "$list"
+}
 shut() { kill -0 $editor 2> /dev/null || fail "the editor ends by itself"; kill $editor; wait $editor || true; }
 
 Xvfb -displayfd 3 -nolisten tcp -dpi 96 -screen 0 1600x1000x24 3> "$place/display" 2> /dev/null &
@@ -37,6 +42,7 @@ cp -r release/projects/Shipped "$projects/"
 mkdir "$shipped/assets" "$shipped/images"
 cp libraries/graphics/demos/clip.webm libraries/sound/demos/beat.flac tests/models/house.{obj,mtl} "$shipped/assets/"
 cp tests/images/cutout.png "$shipped/images/"
+allow "$shipped"
 edit "$home"
 sleep 3
 import -window root "$out/start.png"
@@ -60,6 +66,7 @@ for _ in 1 2 3 4 5 6; do timeout 10 xdotool key space || true; sleep 0.7; done
 shown 30
 shut
 cp -r release/projects/Own "$projects/"
+allow "$shipped" "$own"
 edit "$own"
 cards Own 180
 soon 180 test -s "$own/proof.txt" || { cards Own 0; fail "an own node gets no value"; }

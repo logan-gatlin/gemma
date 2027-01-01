@@ -12,7 +12,9 @@ import time
 windows = sys.platform == "win32"
 report = Path("target/report").resolve()
 root = Path(os.environ["RUNNER_TEMP"]) / "Zoë & Jürgen"
-projects = root / "Projects"
+data = Path(os.environ["LOCALAPPDATA"]) if windows else Path.home() / "Library/Application Support"
+projects = data / "gemma" / "Zoë & Jürgen"
+root.mkdir(parents=True, exist_ok=True)
 projects.mkdir(parents=True, exist_ok=True)
 os.environ["GEMMA_PROJECTS"] = str(projects)
 os.environ["GEMMA_LIBRARY"] = str(root / "Library")
@@ -147,7 +149,6 @@ def check_program():
         with open_window(program) as child:
             wait_for(lambda: any(saved(f) for f in shows.rglob("proof.txt")), "standalone program output", child)
     finally:
-        data = cache if windows else Path.home() / "Library/Application Support"
         faults = data / "gemma/faults.log"
         if faults.is_file():
             print(faults.read_text())

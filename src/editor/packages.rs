@@ -7,8 +7,9 @@ use super::{
 };
 use crate::naming::flaw;
 use gemma::{
-    Project, bun_command,
+    Project,
     project::{complaints, module_file, package_name},
+    trust,
     words::misread,
 };
 use gemma_shared::{Real as _, Stamp, publish, publish_folder};
@@ -59,8 +60,12 @@ pub(super) fn owner_dir<'a>(project: &'a Project, owner: &str) -> Result<&'a Pat
         .ok_or_else(|| format!("Make a copy of {owner} to edit it."))
 }
 
-fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let result = bun_command()
+fn run(root: &Path, args: &[&str]) -> Result<String, String> {
+    run_in(root, root, args)
+}
+
+fn run_in(root: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
+    let result = trust::bun(root)?
         .current_dir(dir)
         .args(args)
         .env("NO_COLOR", "1")
@@ -617,7 +622,8 @@ impl Catalog {
                 } else {
                     spec
                 };
-                run(
+                run_in(
+                    root,
                     dir,
                     &[
                         "add",
@@ -638,7 +644,8 @@ impl Catalog {
                     Action::Remove { .. } => ("remove", "Removed"),
                     _ => ("update", "Updated"),
                 };
-                run(
+                run_in(
+                    root,
                     owner_dir(project, owner)?,
                     &[command, "--ignore-scripts", "--no-progress", dependency],
                 )?;
@@ -664,7 +671,7 @@ impl Catalog {
             }
             Action::Review(name) => {
                 let args = ["pm", "pack", "--ignore-scripts", "--dry-run"];
-                let text = run(owner_dir(project, name)?, &args)?;
+                let text = run_in(root, owner_dir(project, name)?, &args)?;
                 let files = text.lines().filter_map(|line| line.strip_prefix("packed "));
                 Ok(files.collect::<Vec<_>>().join("\n"))
             }
@@ -686,7 +693,8 @@ impl Catalog {
                 let dir = owner_dir(project, name)?;
                 let temp = stage(root).map_err(|e| e.to_string())?;
                 let archive = temp.path().join("package.tgz");
-                run(
+                run_in(
+                    root,
                     dir,
                     &[
                         "pm",
@@ -721,7 +729,11 @@ impl Catalog {
                 unreachable!()
             }
             Action::Publish(name) => {
-                run(owner_dir(project, name)?, &["publish", "--ignore-scripts"])?;
+                run_in(
+                    root,
+                    owner_dir(project, name)?,
+                    &["publish", "--ignore-scripts"],
+                )?;
                 Ok(format!("Published {name}."))
             }
             Action::Move { kind, target } => self.move_node(kind, target),
@@ -745,8 +757,7 @@ pub(super) fn imports(
     recursive: bool,
     libraries: Option<&Path>,
 ) -> Result<Vec<Import>, String> {
-    let mut process = bun_command()
-        .current_dir(root)
+    let mut process = trust::bun(root)?
         .arg("--no-install")
         .arg(gemma::script("imports.js")?)
         .stdin(Stdio::piped())

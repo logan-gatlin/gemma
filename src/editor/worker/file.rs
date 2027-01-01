@@ -1,18 +1,21 @@
-use super::{Command, Edit, Job, Origin, Replies, Reply, Stamp, State, Worker};
+use super::{
+    Command, Edit, Job, Origin, Replies, Reply, Stamp, State, Turn, Worker, line, live_on,
+};
 use crate::editor::{
-    catalog::{Checks, Kinds},
+    catalog::{Checks, Kinds, NodeKind},
     disk,
     files::{Failure, Put},
-    project_preview::{Cards, last},
+    project_preview::{Cards, Named, last},
     projects::home,
     sources::{Code, Paths},
     workspace::{Event, Layout, MISSING, Revision, Store, Workspace},
 };
 use futures::channel::mpsc as asynchronous;
-use gemma::{Graph, Project, project::moved};
+use gemma::{Graph, Project, devices::Devices, project::moved, trust};
 use gemma_shared::Real as _;
 use std::{
-    collections::BTreeMap,
+    collections::BTreeSet,
+    fs,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
@@ -37,6 +40,11 @@ pub(super) struct File {
     next: Option<Next>,
     moved: Option<Result<(), Failure>>,
     away: bool,
+}
+
+pub(super) struct Standing {
+    turn: Turn,
+    requests: Option<mpsc::Receiver<Job>>,
 }
 
 struct Next {
@@ -125,8 +133,41 @@ pub(super) struct Loaded {
     pub file: File,
     pub revision: Revision,
     pub cards: Option<Arc<Cards>>,
+    pub names: Named,
     pub paths: Paths,
     pub lost_project: Option<String>,
+}
+
+fn name_in(source: &str) -> Option<String> {
+    let (_, meta) = source.split_once("static meta")?;
+    let (_, name) = meta.split_once("name")?;
+    let name = name.trim_start().strip_prefix(':')?.trim_start();
+    let quote = name.chars().next().filter(|c| "\"'`".contains(*c))?;
+    let words = name[1..].split_once(quote)?.0.split_whitespace();
+    let name = words.collect::<Vec<_>>().join(" ");
+    (!name.is_empty() && name.chars().count() < 60).then_some(name)
+}
+
+fn names(root: &Path, graph: &Graph) -> Named {
+    let Ok(project) = Project::open(root) else {
+        return Named::new();
+    };
+    let kinds: BTreeSet<_> = graph.nodes.iter().map(|node| &node.kind).collect();
+    let kinds = kinds.into_iter().filter_map(|kind| {
+        let file = project
+            .nodes
+            .get(kind)
+            .filter(|file| file.starts_with(root))?;
+        let mut known = NodeKind::unread(kind, None).metadata;
+        if let Some(name) = fs::read_to_string(file)
+            .ok()
+            .and_then(|text| name_in(&text))
+        {
+            known.name = name;
+        }
+        Some((kind.clone(), known))
+    });
+    kinds.collect()
 }
 
 impl Loaded {
@@ -139,19 +180,35 @@ impl Loaded {
             .map(Arc::new);
         let lost_project = named.and_then(|named| file.find_project(named, &mut paths));
         paths.root.clone_from(&file.root);
+        let asks = workspace.filter(|_| !trust::opens(&file.path, &file.root));
+        let names = asks.map(|own| names(&file.root, &own.graph));
         Self {
             file,
             revision,
             cards,
+            names: names.unwrap_or_default(),
             paths,
             lost_project,
         }
+    }
+
+    fn may_run(&mut self) -> bool {
+        let (path, root) = (&self.file.path, &self.paths.root);
+        if trust::opens(path, root) {
+            return true;
+        }
+        let new = !path.exists() && trust::runs(root);
+        if new {
+            trust::allow(path, root);
+        } else {
+            self.cards = None;
+        }
+        new
     }
 }
 
 pub struct Hushed {
     runs: bool,
-    screens: BTreeMap<String, String>,
 }
 
 pub enum Fate {
@@ -183,12 +240,14 @@ impl Arrival {
 impl Worker {
     pub fn take(&mut self, arrival: Arrival) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
         let Arrival {
-            loaded,
+            mut loaded,
             replies,
             events,
             ..
         } = arrival;
-        let root = &loaded.paths.root;
+        let root = loaded.paths.root.clone();
+        let root = &root;
+        let may = loaded.may_run();
         self.interrupt = None;
         let old = &mut self.snapshot.project;
         let project = if old.root.as_os_str().is_empty() {
@@ -199,22 +258,70 @@ impl Worker {
         } else {
             old.moved(&old.root, root)
         };
+        let mut library = std::mem::take(&mut self.library);
+        for (kind, known) in std::mem::take(&mut loaded.names) {
+            let unread = NodeKind::unread(&kind, Some(&known));
+            library.insert(kind, unread.into());
+        }
         let kinds = Kinds {
-            library: std::mem::take(&mut self.library),
+            library,
             port_cap: self.snapshot.port_cap.clone(),
             project: project.into(),
             cards: loaded.cards.clone(),
         };
         let origin = Origin::File(Box::new(loaded));
-        *self = if matches!(self.state, State::Stopped | State::Resting) {
-            Self::start_with(origin, replies)
-        } else {
-            let (jobs, devices) = (self.jobs.clone(), self.devices.clone());
-            let (worker, turn) = Self::with(origin, replies, jobs, devices);
-            let _ = self.jobs.send(Job::Take(Box::new(turn)));
-            worker
+        let (jobs, requests) = match self.stands.take() {
+            Some(standing) => (self.jobs.clone(), standing.requests),
+            None if matches!(self.state, State::Stopped | State::Resting) => {
+                let (jobs, requests) = line();
+                (jobs, Some(requests))
+            }
+            None => (self.jobs.clone(), None),
         };
+        let devices = match requests {
+            Some(_) => Devices::new(!cfg!(test)),
+            None => self.devices.clone(),
+        };
+        let (worker, turn) = Self::with(origin, replies, jobs, devices);
+        *self = worker;
+        self.stands = Some(Standing { turn, requests });
+        if may {
+            self.begin();
+        } else {
+            self.state = State::Waiting;
+        }
         (events, Reply::Kinds(Box::new(kinds)))
+    }
+
+    fn begin(&mut self) {
+        let Some(Standing { turn, requests }) = self.stands.take() else {
+            return;
+        };
+        self.state = State::Starting;
+        self.open_fleet();
+        match requests {
+            Some(requests) => live_on(turn, requests),
+            None => _ = self.jobs.send(Job::Take(Box::new(turn))),
+        }
+    }
+
+    pub fn redrawn(&self) -> Option<PathBuf> {
+        let stale = self.waiting() && self.restore && self.revision.workspace().is_some();
+        self.file
+            .as_ref()
+            .filter(|_| stale)
+            .map(|file| file.path.clone())
+    }
+
+    pub fn answer(&mut self) -> Option<PathBuf> {
+        let standing = self.stands.as_ref()?;
+        let path = self.file.as_ref()?.path.clone();
+        if self.restore {
+            return Some(path);
+        }
+        trust::allow(&path, &standing.turn.paths.root);
+        self.begin();
+        None
     }
 
     pub fn forward(&self) -> impl Fn(Reply) + Send + use<> {
@@ -227,8 +334,8 @@ impl Worker {
     }
 
     pub fn hush(&mut self) -> Hushed {
-        let runs = self.will_run();
-        let screens = self.windows.close();
+        let runs = !self.waiting() && self.will_run();
+        self.screens = self.windows.close();
         self.devices.play(false);
         self.pending.retain(|(_, edit)| edit.runs().is_none());
         if runs {
@@ -242,11 +349,11 @@ impl Worker {
             self.pending.push_front((stamp, pause));
             self.dispatch_controls();
         }
-        Hushed { runs, screens }
+        Hushed { runs }
     }
 
-    pub fn go_on(&mut self, Hushed { runs, screens }: Hushed) {
-        self.windows.open_again(screens);
+    pub fn go_on(&mut self, Hushed { runs }: Hushed) {
+        self.windows.open_again(std::mem::take(&mut self.screens));
         if runs {
             self.queue(Edit::Transport(Command::Play));
         }
@@ -259,7 +366,12 @@ impl Worker {
     pub fn leave(&mut self, goes: bool) -> impl FnOnce() + Send + use<> {
         self.fleet.close();
         let file = self.file.take();
+        if let Some(file) = &file {
+            let screens = std::mem::take(&mut self.screens);
+            self.windows.leave(&file.path, screens);
+        }
         let engine = self.interrupt.take();
+        self.stands = None;
         self.jobs = mpsc::channel().0.into();
         self.state = State::Resting;
         move || {
@@ -306,7 +418,7 @@ impl Worker {
             && sound
             && !matches!(
                 self.state,
-                State::Starting | State::Restoring | State::Stopped
+                State::Starting | State::Waiting | State::Restoring | State::Stopped
             )
     }
 
@@ -645,12 +757,19 @@ impl Worker {
             Event::Installed(_) => {}
             Event::Beside(text) => self.beside.push(text),
             Event::Changed(revision) => {
-                if let Some(workspace) = revision.workspace() {
+                if let Some(workspace) = revision
+                    .workspace()
+                    .filter(|_| self.state != State::Waiting)
+                {
                     self.fleet.saved(&workspace.graph);
                 }
                 self.project_warning = None;
                 file.overtaken = file.changes;
                 file.refused = false;
+                if self.state == State::Waiting {
+                    let fault = revision.parse().as_ref().err().cloned();
+                    self.workspace_error = fault.map(Problem::Broken);
+                }
                 self.revision = revision;
                 self.save_error = None;
                 self.restore = true;

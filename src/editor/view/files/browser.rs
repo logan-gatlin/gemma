@@ -21,6 +21,7 @@ use crate::{
         web::{Leash, Web},
     },
     export::Format,
+    habits,
     naming::flaw,
 };
 pub(crate) use folder::inspect;
@@ -337,14 +338,19 @@ impl Browser {
         self.base = PathBuf::new();
         let kind = wish.history().to_owned();
         self.wish = wish;
-        self.format = Format::Mp4;
+        let film = habits::known(|habits| habits.film.clone()).unwrap_or_default();
+        let film = Format::ALL
+            .into_iter()
+            .find(|format| format.ending() == film);
+        self.format = film.unwrap_or(Format::Mp4);
         self.film_options = Glide::rest(0.);
         self.project = project;
         self.write("", window, cx);
         self.vast = false;
         self.length
             .update(cx, |field, cx| field.set_value("", window, cx));
-        self.sieve.all = false;
+        self.sieve.all = habits::known(|habits| habits.all.contains(&kind));
+        self.sieve.newest = habits::known(|habits| habits.newest);
         self.sieve.every = matches!(self.wish.errand, Errand::Folder | Errand::Show);
         self.sieve.endings = self.wish.endings.clone();
         let drives = read(cx.background_executor(), places::drives);
@@ -1158,6 +1164,16 @@ impl Browser {
         self.waiting = false;
         self.checking = None;
         change(&mut self.sieve);
+        let (newest, all) = (self.sieve.newest, self.sieve.all);
+        let kind = self.wish.history().to_owned();
+        habits::learn(move |habits| {
+            habits.newest = newest;
+            if all {
+                habits.all.insert(kind.clone());
+            } else {
+                habits.all.remove(&kind);
+            }
+        });
         self.arrange();
         cx.notify();
     }
@@ -1193,7 +1209,7 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let command = stroke.modifiers.secondary(cx);
+        let command = keys::folder(stroke);
         let length = self.length.focus_handle(cx).is_focused(window);
         match stroke.key.as_str() {
             "enter" | "return" | "escape" if held => {}
@@ -1211,13 +1227,14 @@ impl Browser {
                 Escape::Close => return false,
             },
             "backspace" if self.text.is_empty() && !held && !length => self.up(window, cx),
-            "up" if stroke.modifiers.alt => self.up(window, cx),
-            "j" if command && !held => self.sift(|sieve| sieve.newest = !sieve.newest, cx),
-            "h" if command => self.sift(|sieve| sieve.all = !sieve.all, cx),
-            "n" if command && stroke.modifiers.shift && !held => {
-                self.begin_folder(window.mouse_position(), cx);
-            }
-            _ => return false,
+            _ => match command {
+                None => return false,
+                Some(keys::Folder::Up) => self.up(window, cx),
+                Some(_) if held => {}
+                Some(keys::Folder::Newest) => self.sift(|sieve| sieve.newest = !sieve.newest, cx),
+                Some(keys::Folder::Hidden) => self.sift(|sieve| sieve.all = !sieve.all, cx),
+                Some(keys::Folder::Make) => self.begin_folder(window.mouse_position(), cx),
+            },
         }
         true
     }
@@ -1737,6 +1754,7 @@ impl Browser {
             stem.to_owned()
         };
         self.format = format;
+        habits::learn(move |habits| habits.film = Some(format.ending().to_owned()));
         self.write(&format!("{name}.{}", format.ending()), window, cx);
     }
 

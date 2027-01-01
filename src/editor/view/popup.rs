@@ -22,6 +22,7 @@ pub(in crate::editor) struct Popup {
     pub(super) at: Pos,
     pub(super) face: Face,
     pub(super) under: Option<Box<Popup>>,
+    pub(super) since: Instant,
 }
 
 impl Popup {
@@ -30,6 +31,7 @@ impl Popup {
             at,
             face,
             under: None,
+            since: Instant::now(),
         }
     }
 

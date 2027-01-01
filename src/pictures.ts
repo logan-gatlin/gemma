@@ -48,7 +48,7 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
   const part = (n: number) => n > 0 ? n < 1 ? n : 1 : 0;
   const patiences = { tick: 1500, calm: 90_000, held: 90_000, still: 90_000, export: 90_000 }, SOON = 100, TRIFLE = 10, LOOK = 500, GRACE = 2;
   const missing: (number | undefined)[] = [], asked = new Map<object, boolean>(), wishes = new Map<string | object, () => unknown>();
-  const held = new WeakMap<object, number>(), full = new Set<string>(), shared = memory / 2, drawnSince = new Map<string, number>();
+  const held = new WeakMap<object, number>(), full = new Set<string>(), shared = memory / 2, drawnSince = new Map<string, number>(), openers = new Set<() => void>();
   let stuck = false, taken = 0, fresh = 0, grown = 0, round = 0, patience: Order = "tick", shades: Uint8Array | undefined;
 
   function* palette() {
@@ -979,12 +979,12 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
   }
 
   return {
-    Seen, ROOM, failures, card: Object.freeze({ column: lists.register, isColumn: lists.isFar, wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (order() === "tick" || order() === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return order() === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
+    Seen, ROOM, failures, card: Object.freeze({ opens: (start: () => void) => void openers.add(start), column: lists.register, isColumn: lists.isFar, wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (order() === "tick" || order() === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return order() === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
       const before = patience;
       patience = kind;
       return before;
     }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, retain: (node: object) => fields(node, keep), share, land, tidy, flush, send, tell, heard: () => void (told = false), largest() { const area = largest; largest = 0; return area; }, rest, sweep, follow, fit, shrinking, slice, print, printed, unprint, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, comes, faultOf, pose, portrait, failedIn,
-    begin, finish: (id: string, since: number) => void drawnSince.set(id, since),
+    open: () => openers.forEach(start => start()), begin, finish: (id: string, since: number) => void drawnSince.set(id, since),
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
       drawnSince.delete(id);
       if (rows.delete(id)) sweepDue = true;

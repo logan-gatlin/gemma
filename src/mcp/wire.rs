@@ -121,7 +121,7 @@ fn knock(folder: &Path) -> Result<Option<Socket>, String> {
         Ok(socket) => Ok(Some(socket)),
         Err(error) => match error.kind() {
             ErrorKind::InvalidInput | ErrorKind::PermissionDenied => Err(format!(
-                "Gemma can't be reached through {}: {error}. A shorter or another folder can be given in {PLACE}, for Gemma and for this program.",
+                "Gemma can't be reached through {}: {error}. Its path may be too long, or the folder belongs to somebody else.",
                 folder.join("editor").display()
             )),
             _ => Ok(None),

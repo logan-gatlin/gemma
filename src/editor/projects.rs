@@ -228,7 +228,7 @@ pub(super) fn title(path: &Path) -> String {
     let mut plain = String::new();
     for (i, &c) in name.iter().enumerate() {
         let number = c == '-' && digit(i.checked_sub(1)) && digit(Some(i + 1));
-        plain.push(if c == '_' || c == '-' && !number {
+        plain.push(if c.is_control() || c == '_' || c == '-' && !number {
             ' '
         } else {
             c

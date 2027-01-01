@@ -62,21 +62,25 @@ mod workspace;
 mod wrap;
 use carry::{Carry, Flight};
 pub use disk::{FULL, blank, plain};
-pub(crate) use hand::chat::picture as chat_picture;
+pub(crate) use hand::chat::{FROM_USER, picture as chat_picture};
 pub use helper::{serve, tell};
 use layout::{CardLayout, FALLBACK_WIDTH};
 pub use parcel::{Parcel, amount};
 use placement::Placement;
 use plan::{Plan, Tracked};
 use ports::*;
-pub use projects::home::folder as projects;
+pub use projects::home::{folder as projects, usual as usual_projects};
 pub(crate) use projects::{memory, remembered, revise, stem as project_name};
 pub(crate) use stash::nodes::declared_name;
+pub use stash::usual as usual_library;
 use view::Change;
 pub(crate) use view::files::inspect;
 use wires::{Lane, WirePath};
 
-use crate::shot::Scenes;
+use crate::{
+    settings::{self, CanvasDrag, Scroll, keys},
+    shot::Scenes,
+};
 use document::TOO_FEW;
 use futures::{FutureExt as _, StreamExt, channel::mpsc::UnboundedReceiver};
 use gemma::{Connection, Endpoint, ui_metrics::PORT_RADIUS, words};
@@ -119,6 +123,15 @@ struct Camera {
     log_zoom: f32,
 }
 
+fn wheel_speed() -> f32 {
+    let speed = settings::zoom_speed() as f32;
+    if settings::reverse_zoom() {
+        -speed
+    } else {
+        speed
+    }
+}
+
 impl Camera {
     fn scale(self) -> f32 {
         self.log_zoom.exp2()
@@ -153,12 +166,16 @@ impl Camera {
     fn scroll(&mut self, pointer: Pos, scroll: ScrollDelta, [shift, zoom]: [bool; 2], least: f32) {
         let way = scroll.pixel_delta(px(28.));
         let sideways = shift || way.x.abs() > way.y.abs();
-        if zoom || !scroll.precise() && !sideways {
+        let turn = if scroll.precise() {
+            settings::trackpad_scroll()
+        } else {
+            settings::scroll_wheel()
+        };
+        if zoom || turn == Scroll::Zoom && !sideways {
             return self.zoom_at(pointer, scroll, least);
         }
         self.pan += match (scroll, shift) {
             (_, true) => point(way.x + way.y, px(0.)),
-            (ScrollDelta::Lines(_), _) => point(way.x, px(0.)),
             _ => way,
         };
     }
@@ -168,7 +185,8 @@ impl Camera {
             ScrollDelta::Lines(delta) => delta.y / 18.,
             ScrollDelta::Pixels(delta) => f32::from(delta.y) / 324.,
         };
-        let next = (self.log_zoom + log_delta).clamp(least.min(self.log_zoom), -LEAST_ZOOM);
+        let next = (self.log_zoom + log_delta * wheel_speed())
+            .clamp(least.min(self.log_zoom), -LEAST_ZOOM);
         if next != self.log_zoom {
             self.zoom_to(pointer, next);
         }
@@ -371,6 +389,7 @@ enum Drag {
         kept: HashSet<String>,
     },
     Pan {
+        by: MouseButton,
         offset: Pos,
         still: bool,
     },
@@ -533,6 +552,7 @@ pub struct Editor {
     unshot: Option<(view::Laid, Option<String>)>,
     showroom: view::Showroom,
     popup: Option<view::Popup>,
+    offered: Option<std::time::Instant>,
     passages: view::Passages,
     near_popup: Option<controls::Target>,
     flowers: view::Flowers,
@@ -808,6 +828,7 @@ impl Editor {
             unshot: None,
             showroom: view::Showroom::new(window, cx),
             popup: None,
+            offered: None,
             passages: Default::default(),
             near_popup: None,
             flowers: view::Flowers::default(),
@@ -1045,6 +1066,9 @@ impl Editor {
             let _ = self.worker.receive(reply);
             if disk {
                 self.picture_later(cx);
+                if let Some(path) = self.worker.redrawn() {
+                    self.open_file(path, cx);
+                }
             }
             return change;
         }
@@ -1483,7 +1507,7 @@ impl Editor {
     }
 
     fn sketch(&mut self, kinds: catalog::Kinds, cx: &mut Context<Self>) -> Change {
-        if !self.worker.starting() {
+        if !self.worker.starting() && !self.worker.waiting() {
             return Change::Nothing;
         }
         let layout = self.worker.sketch(kinds);
@@ -1882,6 +1906,7 @@ impl Editor {
         }
         if e.button == MouseButton::Middle {
             self.drag = Some(Drag::Pan {
+                by: e.button,
                 offset: p,
                 still: true,
             });
@@ -1979,7 +2004,16 @@ impl Editor {
                 cx.notify();
                 return;
             }
-            self.drag = Some(Drag::Marquee { anchor: p, kept });
+            let moves = settings::canvas_drag() == CanvasDrag::Pan && !e.modifiers.shift;
+            self.drag = Some(if moves {
+                Drag::Pan {
+                    by: e.button,
+                    offset: p,
+                    still: true,
+                }
+            } else {
+                Drag::Marquee { anchor: p, kept }
+            });
         }
         cx.notify();
     }
@@ -2121,12 +2155,12 @@ impl Editor {
             Some(Drag::Move(_)) => self.carry(),
             Some(Drag::Clip(_)) => self.pull_clip(),
             Some(Drag::Create { .. }) => self.seek_slot(),
-            &Some(Drag::Pan { offset, still }) => {
+            &Some(Drag::Pan { by, offset, still }) => {
                 let pan = self.pointer - offset * self.camera.scale();
                 if !still || (pan - self.camera.pan).magnitude() >= PAN_DISTANCE {
                     self.camera.pan = pan;
                     let still = false;
-                    self.drag = Some(Drag::Pan { offset, still });
+                    self.drag = Some(Drag::Pan { by, offset, still });
                 }
             }
             _ => (),
@@ -2134,14 +2168,19 @@ impl Editor {
         self.redraw(cx);
     }
 
-    fn press_middle(&mut self) {
+    fn press_still(&mut self) {
         let Some(Drag::Pan {
+            by,
             offset,
             still: true,
         }) = self.drag
         else {
             return;
         };
+        if by == MouseButton::Left {
+            self.selected.clear();
+            return;
+        }
         let card = self
             .node_at(self.camera.project(offset))
             .map(|(id, _)| id.to_owned());
@@ -2162,7 +2201,7 @@ impl Editor {
             return;
         }
         let button = match self.drag {
-            Some(Drag::Pan { .. }) => MouseButton::Middle,
+            Some(Drag::Pan { by, .. }) => by,
             _ => MouseButton::Left,
         };
         if e.button != button {
@@ -2177,7 +2216,7 @@ impl Editor {
         if matches!(self.drag, Some(Drag::Create { .. })) {
             self.seek_slot();
         }
-        self.press_middle();
+        self.press_still();
         if self.marquee().is_some() {
             let cards = self.order.iter();
             let cards = cards.filter(|id| {

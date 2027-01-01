@@ -32,6 +32,7 @@ interface Engine {
   lightLimit?(): NonNullable<Passing["limit"]>;
   readonly card: {
     readonly patient: boolean; readonly hurried: boolean; readonly strict: boolean; readonly maker: string | undefined; readonly drawn: { last?: unknown };
+    opens(start: () => void): void;
     column(column: Column): void;
     isColumn(value: unknown): value is Column;
     wait(cells: Int32Array, cell: number, old: number, builds?: () => boolean): number;
@@ -132,6 +133,7 @@ function start() {
     Atomics.store(signals, KIND, -1);
   }
 }
+card.opens(start);
 
 function opened(signal: number) {
   start();

@@ -16,7 +16,7 @@ use super::{
 pub(super) use cards::{Cards, Named, last};
 #[cfg(test)]
 pub(super) use cards::{pack, unpack};
-use gemma::{Picture, Shape};
+use gemma::{Picture, PreviewFrame, Shape};
 use gemma_shared::Real as _;
 use gpui::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
 use image::{ExtendedColorType, ImageEncoder as _, RgbaImage, codecs::png, imageops};
@@ -25,7 +25,10 @@ use std::{
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash as _, Hasher as _},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        mpsc::{Receiver, RecvTimeoutError},
+    },
     time::{Duration, Instant},
 };
 use store::Store;
@@ -208,6 +211,17 @@ fn encode(picture: Picture) -> Option<(Vec<u8>, RgbaImage)> {
     Some((png, picture))
 }
 
+fn joined(pages: &Receiver<PreviewFrame>) -> Option<PreviewFrame> {
+    let mut page = pages.recv_timeout(PATIENCE).ok()?;
+    loop {
+        match pages.recv_timeout(PATIENCE) {
+            Ok(next) => page.join(next),
+            Err(RecvTimeoutError::Disconnected) => return Some(page),
+            Err(RecvTimeoutError::Timeout) => return None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Camera {
     changed: Option<Instant>,
@@ -260,10 +274,10 @@ impl Editor {
         let interfaces = self.worker.snapshot.interfaces.clone();
         let (written, kinds) = (self.worker.written(), self.worker.named());
         let surveys = self.surveys();
-        let frame = self.worker.cards();
+        let pages = self.worker.cards();
         Some(move || {
             if let Ok(file) = file.real()
-                && let Ok(frame) = frame.recv_timeout(PATIENCE)
+                && let Some(frame) = joined(&pages)
                 && let Some(page) = cards::pack(&written, kinds, &interfaces, &surveys, &frame)
             {
                 cards::keep(&file, &page);

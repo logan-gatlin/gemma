@@ -1,5 +1,5 @@
-use super::{HALTED, Interrupt, Response, STAYS, Shared};
-use crate::{bun_command, profiler, scripts::Scripts, touch, words};
+use super::{HALTED, Interrupt, LOADS, Response, STAYS, Shared};
+use crate::{profiler, scripts::Scripts, touch, trust, words};
 use gemma_start::watch::{self, Closing};
 use serde_json::json;
 use std::{
@@ -102,7 +102,7 @@ impl Pipes {
         let program = scripts.program()?;
         let mut registry = ACTIVE.lock().unwrap();
         let active = registry.as_mut().ok_or(HALTED)?;
-        let mut command = bun_command();
+        let mut command = trust::bun(root)?;
         if !interrupt.0.0.lock().unwrap().limit.is_zero() {
             command.env("BUN_JSC_usePollingTraps", "true");
         }
@@ -110,11 +110,17 @@ impl Pipes {
             gemma_shared::system::group_apart(&mut command);
         }
         let mut child = command
-            .current_dir(root)
             .arg("--no-install")
             .arg(program)
             .args(beat)
             .env("BUN_JSC_largeHeapSize", (64 << 20).to_string())
+            .envs(
+                LOADS
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|dir| ("GEMMA_LOADS", dir)),
+            )
             .envs(
                 STAYS
                     .load(Ordering::Relaxed)

@@ -22,14 +22,9 @@ pub enum Way {
 
 impl Way {
     pub fn of(stroke: &Keystroke) -> Option<Self> {
-        let held = stroke.modifiers;
-        if !(held.control || held.platform) || held.alt {
-            return None;
-        }
-        match (stroke.key.as_str(), held.shift) {
-            ("z", false) => Some(Self::Undo),
-            ("z", true) => Some(Self::Redo),
-            ("y", false) if !cfg!(target_os = "macos") => Some(Self::Redo),
+        match keys::edit(stroke)? {
+            keys::Edit::Undo => Some(Self::Undo),
+            keys::Edit::Redo => Some(Self::Redo),
             _ => None,
         }
     }
@@ -41,10 +36,10 @@ impl Way {
         }
     }
 
-    pub fn keys(self) -> &'static str {
+    pub fn command(self) -> keys::Edit {
         match self {
-            Self::Undo => "Ctrl+Z",
-            Self::Redo => "Ctrl+Shift+Z",
+            Self::Undo => keys::Edit::Undo,
+            Self::Redo => keys::Edit::Redo,
         }
     }
 }

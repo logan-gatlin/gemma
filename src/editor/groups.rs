@@ -1185,27 +1185,6 @@ impl Editor {
         }
     }
 
-    pub(super) fn group_key(&mut self, key: &gpui::Keystroke, view: gpui::Size<Pixels>) -> bool {
-        let command = key.modifiers.control || key.modifiers.platform;
-        let group = self.selected_group().map(|group| group.id.clone());
-        let first = !self.held_key.repeats;
-        match (key.key.as_str(), group) {
-            ("g", _) if command && !first => {}
-            ("g", _) if command && key.modifiers.shift => self.ungroup_selection(),
-            ("g", _) if command => self.group_selection(),
-            ("enter" | "return", Some(id)) if first && !command => self.enter_group(&id, view),
-            ("f2", _) if !command => {
-                let mut cards = self.selected.iter();
-                let (Some(id), None) = (cards.next().cloned(), cards.next()) else {
-                    return false;
-                };
-                self.begin_rename(&id);
-            }
-            _ => return false,
-        }
-        true
-    }
-
     pub(super) fn groupable(&self) -> Vec<String> {
         let cards = self.selected.iter().filter(|id| !self.is_end(id));
         let mut cards: Vec<_> = cards.cloned().collect();

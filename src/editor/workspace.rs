@@ -81,7 +81,7 @@ pub(super) fn neighbors(path: &Path, role: FileRole) -> io::Result<Vec<PathBuf>>
     );
     let answer = gemma::bun_command()
         .args(["--no-install", "-e", read])
-        .env("GEMMA_MODEL", path)
+        .env("GEMMA_MODEL", std::path::absolute(path)?)
         .output()?;
     if !answer.status.success() {
         return Err(io::Error::other(format!(
@@ -360,6 +360,9 @@ impl Workspace {
                 .into();
         }
         let paths = Paths::of(&file, workspace.project.as_deref());
+        if !gemma::trust::opens(&file, &paths.root) {
+            return Err(gemma::trust::ASKS.into());
+        }
         Ok((file, paths, workspace))
     }
 
@@ -813,7 +816,7 @@ impl Editor {
     }
 
     fn save_soon(&mut self, cx: &mut Context<Self>) {
-        if self.worker.starting() {
+        if self.worker.starting() || self.worker.waiting() {
             self.look.early = true;
             return;
         }
@@ -1461,6 +1464,7 @@ fn create(
             Ok(json)
         });
         let (path, json) = copied?;
+        gemma::trust::allow(&path, &place);
         let moves = Some(root).zip(folder(&path));
         present.leave();
         present.settle();
@@ -1491,6 +1495,10 @@ fn create(
     put.leash.held()?;
     let done = publish(file.into_temp_path(), &path, agreed.as_ref());
     let beside = done.map_err(|error| put.failed(error.error))?;
+    let root = Paths::of(&path, workspace.project.as_deref()).root;
+    if gemma::trust::runs(&root) {
+        gemma::trust::allow(&path, &root);
+    }
     present.leave();
     drop(turn);
     present.settle();

@@ -97,18 +97,10 @@ impl Editor {
         });
     }
 
-    pub(in crate::editor) fn history_key(
-        &mut self,
-        stroke: &gpui::Keystroke,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(way) = Way::of(stroke) else {
-            return false;
-        };
+    pub(in crate::editor) fn travel_by_key(&mut self, way: Way, cx: &mut Context<Self>) {
         if !(self.held_key.repeats && self.worker.will_travel()) {
             self.travel(way, cx);
         }
-        true
     }
 
     pub(in crate::editor) fn travel(&mut self, way: Way, cx: &mut Context<Self>) {

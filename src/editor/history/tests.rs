@@ -865,22 +865,6 @@ async fn the_history_stays_small_and_shares_what_is_the_same() {
     assert_eq!(history.past.len(), steps);
 }
 
-#[test]
-fn shortcuts_are_the_usual_ones() {
-    let way = |keys: &'static str| Way::of(&Keystroke::parse(keys).unwrap());
-    for keys in ["ctrl-z", "cmd-z"] {
-        assert_eq!(way(keys), Some(Way::Undo));
-    }
-    for keys in ["ctrl-shift-z", "cmd-shift-z"] {
-        assert_eq!(way(keys), Some(Way::Redo));
-    }
-    let y = (!cfg!(target_os = "macos")).then_some(Way::Redo);
-    assert_eq!(way("ctrl-y"), y);
-    for keys in ["z", "shift-z", "ctrl-alt-z", "y", "ctrl-shift-y"] {
-        assert_eq!(way(keys), None, "{keys}");
-    }
-}
-
 #[tokio::test]
 async fn code_goes_back_and_forth_but_never_over_what_others_wrote() {
     let mut desk = Desk::new().await;
