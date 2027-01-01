@@ -289,11 +289,7 @@ impl Editor {
                     .or_else(|| g.variants.as_ref().map(|v| v.active.clone()))
             });
             list.push(Choice::new(Item::Turn(Page::Variants), "Variants").side(active));
-            let independent = graph.group(group).is_some_and(|group| group.independent);
-            list.push(match independent {
-                true => self.machine_choice(group),
-                false => Choice::new(Item::Independent(group.clone()), "Run independently"),
-            });
+            list.push(self.machine_choice(group));
         } else {
             list.push(match self.ungroups(cards) {
                 true => Choice::new(Item::Turn(Page::Groups), "Groups"),

@@ -773,7 +773,12 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn come_back(&mut self, anew: bool, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn come_back(
+        &mut self,
+        anew: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(visit) = &self.visit {
             self.hidden = false;
             visit.watch.see(Some(Default::default()));
@@ -788,6 +793,10 @@ impl Editor {
             self.time_remark(cx);
             self.remembered = None;
             self.rescan_stash(cx);
+        }
+        if !window.is_visible() {
+            self.rouse(cx);
+            self.finish_edits(cx);
         }
         self.file_bar.update(cx, |bar, _| bar.show_anew());
         self.authoring.refocus();

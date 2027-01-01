@@ -432,9 +432,13 @@ export default (api: Surroundings) => {
     }
   }
 
-  function forgetRows(next: Plan) {
+  function forgetRows(next: Plan, away?: ReadonlySet<string>) {
     following = undefined;
-    const { plan } = graph.live, stays = (id: string) => next.has(id) && next.get(id)?.kind === plan.get(id)?.kind;
+    const { plan } = graph.live, stays = (id: string) => {
+      const step = next.get(id), old = plan.get(id);
+      return step && step.kind === old?.kind && step.entry.owner === old.entry.owner && !away?.has(step.entry.owner ?? "");
+    };
+    for (const pending of [queue, jobs, completed, turning, hurried]) for (const id of pending.keys()) if (!stays(id)) pending.delete(id);
     for (const [key, { step }] of offered) if (!stays(step.id)) offered.delete(key);
     for (const held of [grabbed, pulls]) for (const [key, { id }] of held) if (!stays(id)) held.delete(key);
     for (const known of [pictures.rows, shown.displays]) for (const id of known.keys()) if (!stays(id)) pictures.leave(id);
@@ -443,6 +447,7 @@ export default (api: Surroundings) => {
     for (const [id, { used }] of shown.displays) {
       if (stays(id)) continue;
       shown.displays.delete(id);
+      shown.hidden.push(id);
       release(used);
     }
   }
@@ -1035,7 +1040,7 @@ export default (api: Surroundings) => {
     const staged = new Map<unknown, { readonly number: number; readonly used: readonly number[] }>(), painted: (readonly [id: string, face: Shown])[] = [];
     const again: string[] = [];
     let animate = false, transitioning = false, settling = false, waits = false;
-    const first = peer + shown.serial, lives = (number?: number) => number !== undefined && (number > first || shown.counts.has(number)), number = (content: unknown, used: readonly number[] = []) => {
+    const first = peer + shown.serial, lives = (number?: number) => number !== undefined && (number > first && number <= peer + shown.serial || shown.counts.has(number)), number = (content: unknown, used: readonly number[] = []) => {
       const known = shown.parts.get(content) ?? staged.get(content)?.number;
       if (known !== undefined) return known;
       const own = peer + ++shown.serial;
@@ -1492,7 +1497,9 @@ export default (api: Surroundings) => {
           const kind = slot.kind.optional ?? slot.kind, { min, max, unit, step: increment } = kind.type === "array" && kind.items ? kind.items : kind;
           const color = api.colored(kind);
           const compound = color && outputs[key] && api.colored(outputs[key]);
-          const value = compound ? one(key) : undefined;
+          const saved = savedValue(step, key);
+          const plain = typeof saved === "number" || typeof saved === "boolean" || typeof saved === "string";
+          const value = compound ? one(key) : plain && !wired(key) ? saved : undefined;
           const channels = compound ? Object.keys(shapes) : undefined;
           const current = Array.isArray(value) && gap(value, config[key]) < 1e-12 ? config[key] : value;
           limits[key] = { type: kind.type, length: kind.length, optional: !!slot.kind.optional || startsEmpty(step, key) || undefined, min, max, unit, step: increment, color: color || undefined, current, channels, driven: channels?.some(wired) || undefined };

@@ -194,7 +194,7 @@ const tools = {
   return vec4f((128.0 + 224.0 * select(far.x, near.x, (p.x & 1u) == 1u)) / 255.0); }`,
 };
 const toolCode = (format: string, tool: string) => apart(format) + opening + tool;
-foresee(() => Object.values(tools).map(tool => toolCode("", tool)));
+foresee(live => (live ? ["", "rgba16float", "bgra8unorm"] : [""]).flatMap(format => Object.values(tools).map(tool => toolCode(format, tool))));
 
 const full = { message: "There is too little free memory." };
 const storage = { rgba8: "rgba8unorm-srgb", rgba8n: "rgba8unorm", bgra8: "bgra8unorm-srgb", rgbx8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", nv12: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" } as const;

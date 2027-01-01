@@ -18,6 +18,7 @@ const CHECKS: usize = 64;
 const LIMIT: usize = RemoteCards::LIMIT;
 const CHUNK: usize = 16 << 10;
 const RANGE: u64 = 1 << 32;
+static NEXT: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
 struct View {
@@ -167,8 +168,59 @@ impl Lens {
         cards.extend(&state.cards);
     }
 
+    pub async fn changed(&self) {
+        self.changed.wait().await;
+    }
+
+    pub fn page(&self, revision: &mut Option<u64>) -> Vec<String> {
+        let mut state = self.state();
+        let mut messages = Vec::new();
+        if revision.is_none() {
+            state.request.base = NEXT.fetch_add(1, Ordering::Relaxed) * RANGE;
+            state.cards = RemoteCards::default();
+        }
+        let request = &state.request;
+        if revision.replace(request.revision) != Some(request.revision) {
+            let view = &request.view;
+            let mut screen = serde_json::to_value(&view.screen).unwrap();
+            screen["peer"] = request.base.into();
+            screen["pixels"] = ((LIMIT - 2 * RemoteCards::BUDGET) / 4).into();
+            screen["rate"] = Value::Null;
+            messages.push(serde_json::json!({
+                "watch":request.revision, "screen": screen, "visible":view.visible, "inside":view.inside,
+                "inspect":view.inspect
+            }).to_string());
+        }
+        for (key, pending) in &mut state.pending {
+            if let Some(mut request) = pending.request.take() {
+                if let Some(place) = request.get_mut(4) {
+                    *place = Value::Null;
+                }
+                messages.push(serde_json::json!({"gesture": key, "request": request}).to_string());
+            }
+        }
+        messages
+    }
+
+    pub fn answer(&self, key: u64, result: Result<Value, String>) {
+        if let Some(gesture) = self.state().pending.remove(&key) {
+            let _ = gesture.reply.try_send(result);
+        }
+    }
+
+    pub fn pictured(&self, revision: u64, bytes: &[u8]) -> bool {
+        let mut state = self.state();
+        if state.request.revision != revision {
+            return false;
+        }
+        let State { request, cards, .. } = &mut *state;
+        let view = &request.view;
+        cards
+            .apply(bytes, &view.visible, &view.inside, view.inspect.as_ref())
+            .is_some()
+    }
+
     pub async fn watch(&self, line: &Connection, tell: impl Fn()) -> Option<()> {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         let (mut send, mut read) = line.open_bi().await.ok()?;
         {
             let mut state = self.state();

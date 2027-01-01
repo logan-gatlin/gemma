@@ -59,6 +59,9 @@ enum Wish {
         what: String,
         along: Vec<[f32; 2]>,
     },
+    Go {
+        to: String,
+    },
     View {
         of: Option<Value>,
     },
@@ -165,6 +168,13 @@ pub fn schema() -> Value {
                     }
                 }),
                 &["do", "what", "along"],
+            ),
+            step(
+                json!({
+                    "do": one("go"),
+                    "to": text("Select and fit a card, opening or leaving groups as needed.")
+                }),
+                &["do", "to"],
             ),
             step(
                 json!({
@@ -394,6 +404,7 @@ pub fn menu(petals: &[Petal]) -> Option<String> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Deed {
     Project(Project),
+    Go(Whom),
     View(Of),
     Place {
         kind: String,
@@ -568,6 +579,7 @@ impl Deed {
     pub fn line(&self) -> String {
         match self {
             Self::Project(project) => project.line(),
+            Self::Go(card) => format!("Go to {}", card.name),
             Self::View(of) => format!("Fit {} in the window", of.name()),
             Self::Place {
                 name,
@@ -633,7 +645,7 @@ impl Deed {
             Self::Drop { card, into } => std::iter::once(card).chain(into).collect(),
             Self::Connect { from, to } => vec![&mut from.card, &mut to.card],
             Self::Set { what, .. } | Self::Drag { what, .. } => vec![&mut what.card],
-            Self::Press { card, .. } => vec![card],
+            Self::Press { card, .. } | Self::Go(card) => vec![card],
             Self::Point { at, .. } => vec![&mut at.card],
             Self::View(of) => of.cards(),
             Self::Menu(menu) => menu.of.cards(),
@@ -769,7 +781,7 @@ pub struct Sight<'a> {
 
 pub fn moves(deed: &Deed) -> bool {
     match deed {
-        Deed::Travel { .. } => true,
+        Deed::Travel { .. } | Deed::Go(_) => true,
         Deed::Menu(menu) => {
             let word = menu.choose.last().map_or("", String::as_str);
             menu.say.is_none() && ["Open", "Leave group"].iter().any(|own| alike(own, word))
@@ -787,6 +799,10 @@ impl<'a> Sight<'a> {
         let snapshot = &self.editor.worker.snapshot;
         let mut open = self.editor.open_group();
         for &deed in self.before.iter().filter(|deed| moves(deed)) {
+            if let Deed::Go(card) = deed {
+                open = snapshot.routes.home(card.id.as_deref()?);
+                continue;
+            }
             let Deed::Menu(menu) = deed else { return None };
             open = match &menu.of {
                 Of::Cards(cards) => cards.first()?.id.as_deref(),
@@ -1145,6 +1161,7 @@ impl<'a> Sight<'a> {
             Wish::Project { action, name, to } => tabs
                 .project_step(action, name.as_deref(), to.as_deref(), self.cx)
                 .map(Deed::Project),
+            Wish::Go { to } => self.whom(to.trim()).map(Deed::Go),
             Wish::View { of } => match self.whose(of)? {
                 of @ (Of::Paper | Of::Cards(_)) => Ok(Deed::View(of)),
                 _ => Err(
@@ -1306,6 +1323,7 @@ impl<'a> Sight<'a> {
                 });
             }
             if let Some(id) = &card.id
+                && !matches!(deed, Deed::Go(_))
                 && !editor.here(id)
                 && !self.moves
             {
@@ -1326,7 +1344,7 @@ impl<'a> Sight<'a> {
             self.check_slots(deed)?;
         }
         match deed {
-            Deed::Move { .. } | Deed::View(_) => Ok(()),
+            Deed::Move { .. } | Deed::Go(_) | Deed::View(_) => Ok(()),
             Deed::Project(project) => {
                 if !self
                     .before
@@ -1546,7 +1564,11 @@ impl<'a> Sight<'a> {
         let still = |deed: &&Deed| {
             matches!(
                 deed,
-                Deed::Point { .. } | Deed::View(_) | Deed::Move { .. } | Deed::Place { .. }
+                Deed::Point { .. }
+                    | Deed::Go(_)
+                    | Deed::View(_)
+                    | Deed::Move { .. }
+                    | Deed::Place { .. }
             )
         };
         let known = from.card.id.is_some() && to.card.id.is_some();

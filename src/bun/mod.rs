@@ -862,6 +862,13 @@ impl Bun {
         Ok(())
     }
 
+    pub fn live_steps(&self) -> impl Iterator<Item = &[u8]> {
+        self.plan
+            .iter()
+            .flat_map(|(_, plan)| &plan.steps)
+            .map(|step| step.json.as_slice())
+    }
+
     pub fn part(&mut self, away: Vec<String>) -> Result<(), String> {
         let Some(("live", plan)) = &self.plan else {
             return Ok(());

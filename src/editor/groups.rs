@@ -1015,7 +1015,7 @@ impl Editor {
         let home = self.worker.snapshot.routes.home(id).map(str::to_owned);
         self.open_canvas(home.as_deref(), view);
         if self.here(id) {
-            self.selected = HashSet::from([id.to_owned()]);
+            self.select_card(id, false);
         }
     }
 

@@ -1,3 +1,4 @@
+pub mod browser;
 use crate::{
     editor::{self, amount, blank},
     export::{Setting, Trouble, closed, plainly, read_frame, select, taken},
@@ -75,6 +76,8 @@ struct Scene {
     kinds: IndexMap<String, usize>,
     signatures: IndexMap<String, NodeSignature>,
     live: Vec<Box<RawValue>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    away: Option<Vec<String>>,
     shown: (String, String),
     recorded: BTreeMap<String, PathBuf>,
     kept: Vec<gemma::Kept>,
@@ -486,6 +489,7 @@ fn scene(
         kinds,
         signatures,
         live,
+        away: None,
         shown: (from.node, from.port),
         recorded,
         kept,

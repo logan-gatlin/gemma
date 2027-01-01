@@ -276,6 +276,7 @@ pub enum Edit {
     Group(Vec<String>, Pos, Vec<super::Socket>, u8),
     Paper(String, u8),
     Independent(String),
+    RunApart(String, Box<dyn FnOnce(&Graph) + Send>),
     Variant(Option<String>, gemma::Change, Box<Layout>),
     Restore(Box<super::compare::Restore>),
     Refresh(Box<super::compare::Refresh>),
@@ -400,7 +401,7 @@ impl Edit {
             Self::RemoveInput(_) => "delete input",
             Self::Group(..) => "group",
             Self::Paper(..) => "paper",
-            Self::Independent(_) => "independent",
+            Self::Independent(_) | Self::RunApart(..) => "independent",
             Self::Variant(Some(_), ..) => "variant",
             Self::Variant(None, ..) => "setup",
             Self::Restore(_) => "restore change",
@@ -1004,6 +1005,7 @@ fn evaluate(
             .map(|id| edited.added = Some((id, p))),
         Edit::Paper(id, paper) => doc.repaper(&id, paper),
         Edit::Independent(id) => doc.independent(&id),
+        Edit::RunApart(id, run) => doc.independent(&id).map(|()| run(&doc.graph)),
         Edit::Refresh(request) => request
             .apply(doc, catalog)
             .map(|layout| edited.switched = Some(layout)),
@@ -1754,6 +1756,19 @@ fn serve(
                 Err(error) => clock.fault(error.to_string()),
             }
             if let Some(fleet) = &clock.fleet {
+                fleet.pages(|group| {
+                    crate::page::browser::Draft::capture(
+                        group,
+                        &doc.graph,
+                        &doc.live,
+                        &catalog.sources.project,
+                        |kind| {
+                            catalog
+                                .sources
+                                .path(catalog.entries.get(kind).map_or(kind, |entry| &entry.stem))
+                        },
+                    )
+                });
                 fleet.load(play.take(), |file, groups, nodes| {
                     cargo(file, groups, nodes, &mut doc, &catalog)
                 });
@@ -3217,6 +3232,26 @@ impl Worker {
         self.enqueue(edit, false);
     }
 
+    pub fn run_on(&mut self, id: String, choose: impl FnOnce(&Fleet, &str) + Send + 'static) {
+        if self
+            .snapshot
+            .graph
+            .group(&id)
+            .is_some_and(|group| !group.independent)
+        {
+            let fleet = self.fleet.clone();
+            self.queue_apart(Edit::RunApart(
+                id.clone(),
+                Box::new(move |graph| {
+                    fleet.reconcile(graph);
+                    choose(&fleet, &id);
+                }),
+            ));
+        } else {
+            choose(&self.fleet, &id);
+        }
+    }
+
     pub fn queue_apart(&mut self, edit: Edit) {
         self.begin_step();
         self.queue(edit);
@@ -3299,7 +3334,7 @@ impl Worker {
 
     pub fn waits(&self) -> bool {
         !self.pending.is_empty()
-            || self.fleet.station().active()
+            || (!self.retired() || self.fleet.station().active())
                 && (self.dirty.is_some()
                     || self.gives_way()
                     || !self.moved.is_empty()

@@ -58,7 +58,13 @@ impl Editor {
             let error = card.error.as_ref().or(card.media_error.as_ref())?;
             Some((id.clone(), error.to_string()))
         });
-        faces.chain(shown.errors.clone()).collect()
+        let cables = self.worker.snapshot.misfits.iter().map(|(id, ports)| {
+            (
+                id.clone(),
+                ports.values().cloned().collect::<Vec<_>>().join(" "),
+            )
+        });
+        faces.chain(shown.errors.clone()).chain(cables).collect()
     }
 
     fn seen(&self, card: Option<&str>, window: &Window, cx: &gpui::App) -> Seen {

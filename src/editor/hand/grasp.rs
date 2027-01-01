@@ -41,6 +41,7 @@ pub enum Grasp {
     },
     Knob {
         place: String,
+        button: Option<String>,
         sets: Vec<String>,
     },
     Slide {
@@ -215,10 +216,39 @@ pub(super) fn rgba(to: &Value) -> Option<Value> {
     Some(json!(channels))
 }
 
-fn label(part: &Primitive) -> String {
+fn label(part: &Primitive, sets: &[String], area: Option<&Area>) -> String {
     let mut words = vec![];
     part.visit(&mut |part| words.extend(texts(part)));
-    words.join(" ")
+    let text = words.join(" ");
+    if !text.trim().is_empty() {
+        return text.trim().into();
+    }
+    if let Some(name) = part.anchors.iter().find_map(|anchor| anchor.label.as_ref()) {
+        return name.clone();
+    }
+    let key = part
+        .anchors
+        .iter()
+        .find_map(|anchor| anchor.input.as_ref().or(anchor.output.as_ref()))
+        .or_else(|| part.port.as_ref().map(|port| &port.name))
+        .or_else(|| sets.first());
+    if let Some(key) = key {
+        return super::names::spelled(key);
+    }
+    let Some(area) = area else {
+        return "Button".into();
+    };
+    let [x, y] = area.at();
+    let [wide, tall] = area.size;
+    let (x, y) = (x / wide, y / tall);
+    match (x, y) {
+        (x, _) if x < 0.33 => "Left button",
+        (x, _) if x > 0.66 => "Right button",
+        (_, y) if y < 0.33 => "Top button",
+        (_, y) if y > 0.66 => "Bottom button",
+        _ => "Middle button",
+    }
+    .into()
 }
 
 fn place(name: &str) -> String {
@@ -419,12 +449,16 @@ impl Grasp {
             }
         });
         let button = |place: String, sets: &[String], right| {
-            let mut label = label(part);
-            if label.is_empty()
-                && let Some(key) = sets.first()
-            {
-                label = super::names::spelled(key);
-            }
+            let press = if right {
+                &part.right_press
+            } else {
+                &part.press
+            };
+            let area = match press {
+                Some(Press::Hand { area, .. }) => area.as_ref(),
+                _ => None,
+            };
+            let mut label = label(part, sets, area);
             if right {
                 label = format!("Right click {label}").trim().into();
             }
@@ -481,8 +515,12 @@ impl Grasp {
             _ => None,
         };
         let drag = part.drag.as_ref().map(|drag| match drag {
-            Drag::Hand { name, sets, .. } => Self::Knob {
+            Drag::Hand { name, sets, area } => Self::Knob {
                 place: place(name),
+                button: (part.press.is_none()
+                    && part.edit.is_none()
+                    && part.style.mouse_cursor == Some(gpui::CursorStyle::PointingHand))
+                .then(|| label(part, sets, area.as_ref())),
                 sets: sets.clone(),
             },
             Drag::Slide {
@@ -990,8 +1028,11 @@ impl Editor {
         let mut buttons: Vec<(String, Grasp)> = vec![];
         for grasp in self.grasps(card)? {
             match &grasp {
-                Grasp::Button { label, .. } => {
-                    let label = if label.is_empty() { "Button" } else { label };
+                Grasp::Button { label, .. }
+                | Grasp::Knob {
+                    button: Some(label),
+                    ..
+                } => {
                     let names = (1..).map(|count| match count {
                         1 => label.to_owned(),
                         count => format!("{label} {count}"),
@@ -1074,4 +1115,18 @@ impl Editor {
             None => format!("{name} has no buttons."),
         })
     }
+}
+
+#[test]
+fn a_held_button_on_the_face_takes_the_name_of_its_socket() {
+    let face: Primitive = serde_json::from_value(json!({
+        "style": {"mouse_cursor":"PointingHand"},
+        "anchors": [{"input":"start"}],
+        "drag": {"type":"hand","name":"$gemma.hand drag 0 1"}
+    }))
+    .unwrap();
+    let grasp = Grasp::of(&face).next().unwrap();
+    assert!(matches!(&grasp, Grasp::Knob {button: Some(label), ..} if label == "Start"));
+    assert_eq!(grasp.mouse(), MouseButton::Left);
+    assert!(grasp.drags());
 }

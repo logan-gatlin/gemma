@@ -726,7 +726,9 @@ impl Editor {
                 .browser
                 .update(cx, |browser, cx| browser.made(folder, window, cx)),
             Ok(Made::Folder(_)) => {}
-            Ok(Made::Place(group, name, place)) => self.worker.fleet.meet(&name, place, &group),
+            Ok(Made::Place(group, name, place)) => self
+                .worker
+                .run_on(group, move |fleet, id| fleet.meet(&name, place, id)),
             Ok(Made::Saved(main, note)) => {
                 if self.own_name(&main) != Some(&name) {
                     self.worker.queue(Edit::Rename(main, name));

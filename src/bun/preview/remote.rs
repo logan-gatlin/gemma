@@ -92,6 +92,10 @@ impl RemoteCards {
         }
     }
 
+    pub fn faults(&mut self, faults: &BTreeMap<String, String>) {
+        self.errors.extend(faults.clone());
+    }
+
     pub fn extend(&mut self, other: &Self) {
         self.rows.extend(other.rows.clone());
         self.errors.extend(other.errors.clone());

@@ -1,4 +1,5 @@
-import { refusal, served } from "../src/reach.ts";
+import type { Gift } from "../src/ferry.ts";
+import { denied, refusal, served } from "../src/reach.ts";
 import { unpack } from "./facts.ts";
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
@@ -13,22 +14,19 @@ type Ground = Realm | typeof globalThis;
 export type Grounds = readonly [outer: Ground, self: Ground, memory: typeof Memory, bun: typeof Bun, process: ReturnType<typeof makeProcess>, buffer: typeof Buffer, atoms: typeof Atoms, require: (name: string) => unknown];
 export type Decode = (bytes: Uint8Array<ArrayBuffer>, most: number) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }>;
 export interface Kit {
+  original?(stack: string): string;
   readonly helpers: Table<readonly [mark: string, begin: (...given: Grounds) => unknown]>; readonly weave: Weaver["weave"];
   nodes(...given: readonly [...Grounds, ...words: unknown[]]): { readonly graphics: Files; readonly kinds: readonly NonNullable<Parameters<Dispatch>[1]>["default"][] };
 }
-export interface Scene { readonly kinds: Table<number>; readonly signatures: Table<NodeSignature>; readonly live: readonly [ids: readonly string[], entries: readonly Entry[], hz: number]; readonly shown: readonly [id: string, port: string] }
-interface Outlook extends Pick<Disk, "opened">, Pick<Given, "using" | "addressed"> { play?(streams: readonly Stream[], blocks: readonly Float32Array[]): void; readonly sound?: Parameters<typeof stand>[0]["sound"]; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
+export interface Scene { readonly versions?: Table<string>; readonly away?: readonly string[]; readonly kinds: Table<number>; readonly signatures: Table<NodeSignature>; readonly live: readonly [ids: readonly string[], entries: readonly Entry[], hz: number]; readonly shown: readonly [id: string, port: string] }
+interface Outlook extends Pick<Disk, "opened">, Pick<Given, "using" | "addressed"> { give?(gifts: readonly Gift[], blocks: readonly Uint8Array[]): void; play?(streams: readonly Stream[], blocks: readonly Float32Array[]): void; readonly sound?: Parameters<typeof stand>[0]["sound"]; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
 interface Home extends Outlook { readonly inputs: Map<string, unknown>; resolve(path: string): string }
 interface Heard { readonly controls: readonly string[]; readonly fresh: readonly string[] }
-interface Went { readonly audio?: readonly Stream[]; readonly separate?: boolean; readonly steps: number; readonly pending?: boolean; readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
-interface Hung { handle: unknown; ticket: (() => boolean | undefined) | null; waits: boolean; lit: boolean }
+interface Went { readonly gifts?: readonly Gift[]; readonly audio?: readonly Stream[]; readonly separate?: boolean; readonly steps: number; readonly pending?: boolean; readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
+interface Hung { done?: () => void; handle: unknown; ticket: (() => boolean | undefined) | null; waits: boolean; lit: boolean }
 export type World = ReturnType<ReturnType<typeof worlds>>;
 
 const longest = 90_000, patience = 12;
-const denied = {
-  openFilm: "A web page can't play films yet",
-  vectorFile: "A web page can't read vector files yet",
-};
 
 class Memory extends ArrayBuffer {}
 
@@ -78,8 +76,16 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     let made: ReturnType<Kit["nodes"]> | undefined;
     const packed = () => made ??= own.parts.nodes(...given(outer, outer, name => name === "@gemma/core" ? core : files(name)), ...words.map(name => core[name]));
     const rehearsal = mode === "rehearsal";
+    const stamps = new WeakMap<object, string>();
+    let serial = 0;
     const bench = stand({
-      load: name => parts[name], core, clocks, telling: telling({ budget: () => 2000, here: () => "/gemma/" }), wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui,
+      stamp: mode === "page" ? path => {
+        const bytes = asset(path) ?? own.asset(path);
+        if (!bytes) return "";
+        if (!stamps.has(bytes)) stamps.set(bytes, String(++serial));
+        return stamps.get(bytes)!;
+      } : undefined,
+      load: name => parts[name], core, clocks, telling: telling({ budget: () => 2000, here: () => "/gemma/", original: own.parts.original }), wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver((names, text) => own.parts.weave(names, text)), toolkit: ui,
       graphics: file => packed().graphics[file], opened: own.opened, sound: own.sound, addressed: own.addressed, using: rehearsal ? (id, sender) => own.using?.(id, sender) : undefined,
       recording: id => own.recorded[id ?? ""] ?? null,
     });
@@ -89,6 +95,13 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     }
     for (const request of requests) ask(request);
     return {
+      revise(scene: Scene, parts: Kit, versions: Table<string>) {
+        if (parts.nodes !== own.parts.nodes) made = undefined;
+        Object.assign(own, { parts });
+        kinds = scene.kinds;
+        for (const kind of Object.keys(kinds)) if (!versions[kind] || versions[kind] !== scene.versions?.[kind])
+          ask(["register", kind, "", kind, scene.signatures[kind]]);
+      },
       ask, awake: () => packed().graphics["pass.ts"].awake(), building: () => packed().graphics["pass.ts"].building(),
       async close() {
         try { await bench.close(); }
@@ -98,11 +111,11 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
   }
 
   let opened = 0;
-  return ({ kinds, signatures, live: [ids, entries, hz], shown }: Scene, given: Outlook) => {
+  return ({ kinds, signatures, live: [ids, entries, hz], shown, away, versions = {} }: Scene, given: Outlook) => {
     const home = ++opened, own: Home = { ...given, inputs: new Map(), resolve: path =>
       /^\/(at|made)\//.test(path) ? path : `/at/${home}/${path.replace(/^\//, "")}` };
     homes.set(home, own.asset);
-    const { ask, awake, building, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, "", kind, signatures[kind]]), own), hung: Hung = { handle: null, ticket: null, waits: false, lit: false };
+    const { ask, awake, building, close, revise } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, "", kind, signatures[kind]]), own), hung: Hung = { handle: null, ticket: null, waits: false, lit: false };
     let generation = 0;
     let late: { readonly went: Went; readonly missed: Missed } | null = null;
     const hear = ({ controls, fresh }: Heard) => {
@@ -110,9 +123,25 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
       const refused = fresh.filter(name => !served(name));
       if (refused.length) ask(["touch", refused.map(name => [name, null, refusal([name])] as const)]);
     };
-    ask(["live", ids, entries, hz]);
+    if (mode === "page" && away) ask(["installUi", null, true]);
+    ask(["live", ids, entries, hz, away]);
+    function settings(live: Scene["live"], next = versions) {
+      const previous = new Map(entries.map(step => [step.id, step]));
+      const changed = live[1].filter(step => versions[step.kind] !== next[step.kind] || JSON.stringify(previous.get(step.id)) !== JSON.stringify(step));
+      ask(["live", live[0], changed, live[2], away]);
+      entries = live[1];
+      versions = next;
+      late = null;
+    }
     return {
-      hz, awake,
+      hz, awake, ask, settings,
+      update(scene: Scene, parts: Kit) {
+        revise(scene, parts, versions);
+        away = scene.away;
+        settings(scene.live, scene.versions ?? {});
+        shown = scene.shown;
+        ask(["reload"]);
+      },
       async close() {
         generation++;
         try { await close(); }
@@ -130,9 +159,13 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
           if (late && !await came(late.missed, rest()) && !exact && !building()) return late.went;
           await settled(rest());
           if (started !== generation) return;
-          const over = !rest(), reply = ask(["advance", time, { limit: 1, mode: mode === "rehearsal" ? "rehearsal" : "live", hold: exact }]) as string | { json: string; blocks: Float32Array[] };
+          const over = !rest(), reply = ask(["advance", time, { limit: 1, mode: mode === "rehearsal" && !away ? "rehearsal" : "live", hold: exact }]) as string | { json: string; blocks: (Float32Array | Uint8Array)[] };
           const went = JSON.parse(typeof reply === "string" ? reply : reply.json) as Went | string;
-          if (typeof reply !== "string" && typeof went !== "string" && went.audio) own.play?.(went.audio, reply.blocks);
+          if (typeof reply !== "string" && typeof went !== "string") {
+            const count = reply.blocks.length - (went.gifts?.length ?? 0);
+            if (went.audio) own.play?.(went.audio, reply.blocks.slice(0, count) as Float32Array[]);
+            if (went.gifts) own.give?.(went.gifts, reply.blocks.slice(count) as Uint8Array[]);
+          }
           const missed = missing(), held = typeof went === "string" ? went : went.held;
           late = null;
           if (typeof went !== "string") {
@@ -163,17 +196,19 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
           }
         }
       },
-      hang(onto: Canvas, picture = shown) {
+      hang(onto: Canvas, picture = shown, done?: () => void) {
         if (this.hanging && hung.ticket) return false;
-        const { handle, ticket } = ask(["hang", ...picture, onto, hung.handle]) as Partial<Hung>;
+        const { handle, ticket, empty } = ask(["hang", ...picture, onto, hung.handle]) as Partial<Hung> & { empty?: boolean };
+        if (empty && away) this.dim();
         hung.waits = !!handle;
-        if (ticket) Object.assign(hung, { handle, ticket });
+        if (ticket) Object.assign(hung, { handle, ticket, done });
         return !handle;
       },
       get hanging() {
         const done = hung.ticket?.();
         if (done === undefined) return hung.waits;
-        Object.assign(hung, { ticket: null, waits: false, lit: done, handle: done ? hung.handle : null });
+        if (done) hung.done?.();
+        Object.assign(hung, { done: undefined, ticket: null, waits: false, lit: done, handle: done ? hung.handle : null });
         return false;
       },
       dim() { Object.assign(hung, { handle: null, ticket: null, waits: false, lit: false }); },

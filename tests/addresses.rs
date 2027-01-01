@@ -1472,6 +1472,35 @@ fn server_ports<const N: usize>() -> [u16; N] {
 }
 
 #[test]
+fn a_reopened_server_gets_the_current_network_even_if_it_has_not_changed() {
+    let place = Place::new();
+    place.put("index.html", "home");
+    let [port] = server_ports();
+    let line = format!("networks:{port}");
+    let devices = gemma::devices::Devices::new(false);
+    devices.touch(&line, json!([{"address":"192.168.1.2"}]));
+    devices.play(true);
+    let reader = format!(
+        "static test = 'out link:unknown'; execute() {{ return {{ link: read('server:{port}?index.html')?.link ?? null }}; }}"
+    );
+    for _ in 0..2 {
+        let mut live = place.live(&[("host", &reader)], json!({"page":{"kind":"host"}}));
+        live.0.perform(true).unwrap();
+        live.now("page");
+        devices.watch(live.0.watched().unwrap());
+        live.0.touch(&devices.news()).unwrap();
+        let link = until(|| {
+            live.now("page")["link"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or(())
+        });
+        assert_eq!(link, format!("http://192.168.1.2:{port}"));
+        live.0.perform(false).unwrap();
+    }
+}
+
+#[test]
 fn visitors_get_only_the_chosen_file_or_the_visible_contents_of_the_chosen_folder() {
     let place = Place::new();
     fs::create_dir(place.path("show")).unwrap();
@@ -1557,6 +1586,8 @@ fn a_server_address_delivers_bursts_in_order_and_answers_on_its_port() {
                     try { value.point.x = 22; } catch {}
                     if (value.point.x !== 2 || visitor.value.point.x !== 2) throw 'Changed';
                     write('server:PORT', value.word);
+                    const pixels = 'x'.repeat(720000);
+                    for (let offset = 0; offset < 12; offset++) write('server:PORT/1', { offset, pixels });
                     write('server:PORT/1', 'reply');
                     if (write('server:PORT/92', 'gone')) throw 'Nobody there';
                 }
@@ -1578,7 +1609,9 @@ fn a_server_address_delivers_bursts_in_order_and_answers_on_its_port() {
             };
             tab.onmessage = ({ data }) => {
                 const message = JSON.parse(data);
-                if ("data" in message) appendFileSync("heard", message.data + "\n");
+                const value = message.data;
+                if (value?.pixels?.length === 720000) appendFileSync("heard", value.offset + " ");
+                else if ("data" in message) appendFileSync("heard", value + "\n");
             };
             await Bun.stdin.text();
             tab.close();
@@ -1593,7 +1626,7 @@ fn a_server_address_delivers_bursts_in_order_and_answers_on_its_port() {
         live.gives("read", &json!({"seen":251}));
         until(|| {
             let heard = place.text("heard");
-            (heard == "A literal __proto__ word\nreply\n")
+            (heard == "A literal __proto__ word\n0 1 2 3 4 5 6 7 8 9 10 11 reply\n")
                 .then_some(())
                 .ok_or(heard)
         });
@@ -1623,4 +1656,57 @@ fn what_leads_to_a_node_counts_a_script_that_sends_nothing_yet() {
     };
     let feeds = live.0.feeds(&from).unwrap().nodes;
     assert_eq!(feeds, ["hear", "quiet"].map(String::from).into());
+}
+
+#[test]
+fn the_server_follows_loaded_files_even_between_ticks() {
+    for (page, path) in [("show/index.html", "/"), ("show/", "/style.css")] {
+        let place = Place::new();
+        fs::create_dir(place.path("show")).unwrap();
+        place.put("show/index.html", "page");
+        let [port] = server_ports();
+        let reader = format!(
+            "static test = 'out ready:boolean'; execute() {{ return {{ ready: !!read('server:127.0.0.1:{port}?{page}') }}; }}"
+        );
+        let mut live = place.live(&[("reader", &reader)], json!({"door":{"kind":"reader"}}));
+        live.0.perform(true).unwrap();
+        live.gives("door", &json!({"ready":true}));
+        let client = r#"
+            import { writeFileSync } from "node:fs";
+            const tab = new WebSocket("ws://127.0.0.1:PORT/?tab");
+            tab.onopen = () => tab.send("?PATH");
+            tab.onmessage = ({ data }) => {
+                const { file, stamp } = JSON.parse(data);
+                if (file === "PATH") writeFileSync("stamp", stamp);
+            };
+            await Bun.stdin.text();
+            tab.close();
+        "#
+        .replace("PORT", &port.to_string())
+        .replace("PATH", path);
+        let mut tab = gemma::bun_command()
+            .args(["-e", &client])
+            .current_dir(place.0.path())
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let before = until(|| {
+            Some(place.text("stamp"))
+                .filter(|s| !s.is_empty())
+                .ok_or(())
+        });
+        if path == "/" {
+            place.put("show/draft", "new contents");
+            fs::rename(place.path("show/draft"), place.path(page)).unwrap();
+        } else {
+            place.put("show/style.css", "new contents");
+        }
+        until(|| {
+            let stamp = place.text("stamp");
+            (!stamp.is_empty() && stamp != before)
+                .then_some(())
+                .ok_or(stamp)
+        });
+        assert!(tab.wait().unwrap().success());
+    }
 }

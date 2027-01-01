@@ -10,7 +10,7 @@ interface Step {
   readonly writes: readonly (Place & { readonly each: number })[]; readonly images: readonly Place[]; readonly masked: boolean; readonly room: readonly [across: number, down: number];
 }
 export interface Words { readonly lines: readonly string[]; readonly steps: readonly (Omit<Step, "text"> & { readonly text: readonly number[] })[]; readonly words: Table<number> }
-interface Listening { lost(wanted: boolean): void; fails(error: unknown): void; less(kind: string, said: string): void }
+interface Listening { readonly keep?: boolean; lost(wanted: boolean): void; fails(error: unknown): void; less(kind: string, said: string): void }
 interface Clipping { readonly LOWER_LEFT_EXT: number; readonly ZERO_TO_ONE_EXT: number; clipControlEXT(origin: number, depth: number): void }
 type Area = readonly [left: number, low: number, width: number, height: number];
 type Bytes = ArrayBuffer | ArrayBufferView & { readonly BYTES_PER_ELEMENT?: number };
@@ -74,11 +74,20 @@ function layered(text: string, name: string) {
   return out;
 }
 
-function deviceOf(gl: WebGL2RenderingContext, { lines, steps, words }: Words, { fails, less }: Pick<Listening, "fails" | "less">) {
+function deviceOf(gl: WebGL2RenderingContext, library: Words, { fails, less }: Pick<Listening, "fails" | "less">) {
   if (!gl.getExtension("EXT_color_buffer_float") && !gl.isContextLost()) fail("float pictures");
   const smooth = gl.getExtension("OES_texture_float_linear"), soon = gl.getExtension("KHR_parallel_shader_compile"), clip = gl.getExtension("EXT_clip_control") as Clipping | null, slanted = gl.getExtension("EXT_texture_filter_anisotropic");
+  const bgra = "bgra8unorm-srgb";
+  function swap(data: Uint8Array, row: number, width: number, height: number) {
+    for (let y = 0; y < height; y++) for (let i = y * row, end = i + 4 * width; i < end; i += 4) {
+      const red = data[i];
+      data[i] = data[i + 2];
+      data[i + 2] = red;
+    }
+  }
   const formats: Table<readonly [inner: number, layout: number, type: number, many: number]> = {
     rgba8unorm: [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, 4],
+    [bgra]: [gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, 4],
     "rgba8unorm-srgb": [gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, 4],
     r8unorm: [gl.R8, gl.RED, gl.UNSIGNED_BYTE, 1],
     r16float: [gl.R16F, gl.RED, gl.HALF_FLOAT, 1],
@@ -266,6 +275,10 @@ function deviceOf(gl: WebGL2RenderingContext, { lines, steps, words }: Words, { 
     }
     write(level: number, [x, y, z = 0]: readonly number[], [width, height]: readonly number[], bytes: Uint8Array, row: number) {
       const [, layout, type, many] = formats[this.format], List = lists[type], step = List.BYTES_PER_ELEMENT, count = ((height - 1) * row) / step + width * many;
+      if (this.format === bgra) {
+        bytes = new Uint8Array(bytes.subarray(0, count));
+        swap(bytes, row, width, height);
+      }
       const list = bytes.byteOffset % step ? new List(bytes.slice().buffer, 0, count) : new List(bytes.buffer, bytes.byteOffset, count);
       this.version++;
       bind(SPARE, this, this.first, this.count);
@@ -693,7 +706,10 @@ function deviceOf(gl: WebGL2RenderingContext, { lines, steps, words }: Words, { 
           gl.pixelStorei(gl.PACK_ROW_LENGTH, row / many);
           gl.readPixels(x, y, width, height, layout, type, offset);
           gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
-        });
+        }, format === bgra ? bytes => {
+          buffer.bytes.set(new Uint8Array(bytes));
+          swap(buffer.bytes.subarray(offset), row, width, height);
+        } : undefined);
         const whole = type === gl.UNSIGNED_BYTE, Wide = whole ? Uint8Array : Float32Array;
         buffer.keep(4 * width * height * Wide.BYTES_PER_ELEMENT, () => gl.readPixels(x, y, width, height, gl.RGBA, whole ? type : gl.FLOAT, 0), bytes => {
           const from = new Wide(bytes), To = type === gl.HALF_FLOAT ? Float16Array : Wide, to = new To(buffer.bytes.buffer, offset);
@@ -740,6 +756,7 @@ function deviceOf(gl: WebGL2RenderingContext, { lines, steps, words }: Words, { 
     onSubmittedWorkDone: passed,
   };
   function step(kind: string, { module, entryPoint, constants = {} }: Staged): Step {
+    const { lines, steps, words } = library;
     const own = steps[words[`${module.mark} ${kind} ${entryPoint} ${JSON.stringify(constants)}`]] ?? fail(`words for ${entryPoint}`);
     return { ...own, text: own.text.map(at => lines[at]).join("\n") };
   }
@@ -783,8 +800,8 @@ function deviceOf(gl: WebGL2RenderingContext, { lines, steps, words }: Words, { 
   };
 }
 
-export function webgl(canvas: OffscreenCanvas, words: Words, { lost, fails, less }: Listening) {
-  const gl = canvas.getContext("webgl2", { antialias: false, depth: false, powerPreference: "high-performance", failIfMajorPerformanceCaveat: true });
+export function webgl(canvas: OffscreenCanvas, words: Words, { lost, fails, less, keep = false }: Listening) {
+  const gl = canvas.getContext("webgl2", { preserveDrawingBuffer: keep, antialias: false, depth: false, powerPreference: "high-performance", failIfMajorPerformanceCaveat: true });
   if (!gl?.getExtension("EXT_color_buffer_float") || gl.getParameter(gl.MAX_TEXTURE_SIZE) < WIDE) return null;
   type Card = ReturnType<typeof deviceOf>;
   const waits: (() => void)[] = [], losing = gl.getExtension("WEBGL_lose_context"), wake = () => { for (const go of waits.splice(0)) go(); };

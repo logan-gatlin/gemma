@@ -1,3 +1,5 @@
+import { batch } from "./cable.ts";
+import type { Gift } from "../src/ferry.ts";
 import type { Kind, Table } from "../libraries/core/index.ts";
 import { kindsOf } from "../libraries/core/internal.ts";
 import type { Canvas, Given } from "../src/types.ts";
@@ -9,7 +11,7 @@ import type { Asset } from "./shims.ts";
 import { worlds, type Decode, type Kit, type Scene, type World } from "./world.ts";
 
 type Port = readonly [node: string, port: string];
-interface Shown { readonly devices: ReadonlyMap<string, ReadonlySet<string>>; readonly draws: boolean | null; readonly audible: boolean; readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
+interface Shown { readonly release?: Uint8Array; readonly devices: ReadonlyMap<string, ReadonlySet<string>>; readonly draws: boolean | null; readonly audible: boolean; readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
 
 const areas = [[390, 844], [844, 390], [768, 1024], [1920, 1080], [3840, 2160], [1440, 900]].map(([width, height]) => [width, height, 0, 0, width, height, 1]);
 const keys = ["Space", "Enter", ...["Up", "Down", "Left", "Right"].map(way => `Arrow${way}`), ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(letter => `Key${letter}`), ...Array.from({ length: 10 }, (_, i) => `Digit${i}`)];
@@ -20,7 +22,15 @@ function isPicture(type: Kind) {
 
 export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, files: typeof sound, using?: Given["using"]): Promise<Shown> => {
   const reads = new Map<string, Set<string>>(), devices = new Map<string, Set<string>>(), sounds = new Map<string, string>();
+  const controls = new Set<string>(), released = new Map<string, readonly [Gift, Uint8Array]>();
   let plays = false;
+  function give(gifts: readonly Gift[], blocks: readonly Uint8Array[]) {
+    gifts.forEach((gift, i) => {
+      if (gift[2] || gift[5]) return;
+      const [id, port] = JSON.parse(gift[0]);
+      if (controls.has(id) && (port === "pressed" || port === "value")) released.set(gift[0], [gift, blocks[i]]);
+    });
+  }
   const audible = (id: string, address: string) => {
     if (!address) return;
     using?.(id);
@@ -29,6 +39,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
   };
   for (const { id, interface: { speakers } } of scene.live[1]) for (const address of speakers ?? []) audible(id, address);
   function addressed(id: string, prefix: string, written?: string) {
+    if (prefix === "mouse:" || prefix === "key:") controls.add(id);
     if (written !== undefined) {
       if (prefix === "page:") using?.(id);
       if (prefix === "sound:") audible(id, written);
@@ -48,6 +59,10 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
   let draws: boolean | null = null;
   async function play(world: World, onto: Canvas, whole: boolean) {
     await world.awake();
+    if (scene.away && !whole) {
+      world.touch("mouse:", [0, 0, 0, 1000, 1000, 0]);
+      world.touch("key:", []);
+    }
     for (let tick = 0; tick < (whole ? 600 : 12); tick++) {
       if (whole && tick % 12 === 0) {
         if (tick >= 120 && tick <= 360) world.touch("page:Scroll", [(tick - 120) / 240 * 4000, 4000, 1000, 1000, 3000, 1000, 1000, 0, 1000]);
@@ -70,8 +85,8 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
   }
   async function noted(...given: Parameters<typeof feigned>) {
     const { webgpu: card, onto, told, codes } = feigned(...given), whole = given.length > 1;
-    const foresee = (more: readonly string[]) => { for (const code of more) codes.add(code); };
-    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, sound: files, recorded, foresee, using, addressed, opened, parts: { nodes, helpers, weave } });
+    const foresee = Object.assign((more: readonly string[]) => { for (const code of more) codes.add(code); }, { live: !!scene.away });
+    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, sound: files, recorded, foresee, using, addressed, opened, give: scene.away && !whole ? give : undefined, parts: { nodes, helpers, weave } });
     let broke: string | undefined, lacks: Table<string> = {};
     try {
       lacks = await play(world, onto, whole);
@@ -84,5 +99,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     return { broke, told: whole ? { ...told, codes: [...new Set([...told.codes, ...[...codes].map(bare)])] } : told, codes, lacks };
   }
   const { told: shaders, lacks: faults } = await noted("bgra8unorm"), { told: plain, broke, lacks, codes } = await noted("rgba8unorm", { maxStorageBuffersInFragmentStage: 0 });
-  return { devices, draws, audible: plays, faults: { ...Object.fromEntries(sounds), ...faults }, shaders, plain, broke, lacks, codes, reads };
+  const up = [...released.values()];
+  const release = up.length ? new Uint8Array(batch(up.map(([gift, bytes]) => [gift, bytes.length]), up.map(([, bytes]) => bytes))) : undefined;
+  return { release, devices, draws, audible: plays, faults: { ...Object.fromEntries(sounds), ...faults }, shaders, plain, broke, lacks, codes, reads };
 };

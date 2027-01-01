@@ -103,7 +103,10 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ends(&half), ends(&before));
-        assert!(doc.misfits(&doc.routes()).is_empty());
+        let issues = &doc.misfits(&doc.routes())["sum"];
+        assert_eq!(issues.len(), 2);
+        assert_eq!(issues["in0"], "half has no input “in0”.");
+        assert_eq!(issues["in1"], "half has no input “in1”.");
         let spec = &doc.live.interfaces()["sum"];
         let covered: Vec<_> = spec.unused.iter().map(String::as_str).collect();
         assert_eq!(covered, ["in0", "in1", "in2"]);

@@ -111,6 +111,7 @@ pub(super) struct Hand {
     pub marks: view::Gap,
     pub nest: view::Gap,
     pub touched: Option<Instant>,
+    waiting_frame: std::rc::Rc<std::cell::Cell<Option<Instant>>>,
     pub pressing: bool,
     pub keys: std::collections::HashSet<u32>,
     own_things: bool,
@@ -299,7 +300,7 @@ fn tools() -> Vec<Tool> {
             does: Does::Queues,
             ..tool(
                 "do",
-                "Send a single `project` step to create, open, close, rename, save as, duplicate or trash a project, or visit the start page. Use `view` to fit cards or the entire canvas in the window. Place, drop, connect, set, press, drag, point or choose menu items. Gemma checks your steps, plays them in order and reports what changed. Steps start automatically and pause while the user works. A message can return early while steps continue. Use `queue` to revise them and `wait` for the result. Stay connected until the batch ends. You have your own clipboard.",
+                "Send a single `project` step to create, open, close, rename, save as, duplicate or trash a project, or visit the start page. Use `go` to reach a card inside or outside a group. Use `view` to fit cards or the entire canvas in the window. Place, drop, connect, set, press, drag, point or choose menu items. Gemma checks your steps, plays them in order and reports what changed. Steps start automatically and pause while the user works. A message can return early while steps continue. Use `queue` to revise them and `wait` for the result. Stay connected until the batch ends. You have your own clipboard.",
                 object(
                     json!({
                         "task": {"type": "string", "description": "Short description of the work for the chat, e.g. \"Count the button presses\"."},

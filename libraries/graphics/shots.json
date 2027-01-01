@@ -520,6 +520,7 @@
       "values": { "shape": "Ellipse", "position": [120, 40], "width": 260, "height": 260 }
     },
     "polygon": { "values": { "shape": "Polygon", "cornerRadius": 30, "sides": 5 } },
+    "star": { "values": { "shape": "Star", "width": 400, "height": 400, "cornerRadius": 16 } },
     "wired": {
       "inputs": {
         "position": "list.value",

@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "gemma"
-version = "0.0.33"
+version = "0.0.34"
 dependencies = [
  "ash",
  "ashpd 0.14.3",
@@ -2112,6 +2112,7 @@ dependencies = [
  "gpui-component",
  "gpui_platform",
  "gpui_renderer_wgpu",
+ "http",
  "icu_normalizer",
  "image",
  "indexmap",
@@ -2135,6 +2136,7 @@ dependencies = [
  "rayon",
  "regex",
  "resvg 0.51.0",
+ "ring",
  "rust-embed",
  "rustls",
  "semver",

@@ -1,5 +1,5 @@
 import type { Vector2 } from "@gemma/core";
-import { corners, type Contour, type Knot, type Path } from "./knots.ts";
+import { corners, pointAt, segments, type Contour, type Knot, type Path } from "./knots.ts";
 
 interface Shape { readonly position?: Vector2; readonly width: number; readonly height: number }
 type Line = readonly [number, number, number];
@@ -10,24 +10,29 @@ const alone = (contour: Contour): Path => ({ contours: [contour] });
 export const together = (paths: readonly Path[]): Path => ({ contours: paths.flatMap(path => path.contours) });
 export const polyline = (points: readonly Vector2[], closed?: boolean) => alone(corners(points, closed));
 
+function corner(previous: Vector2, [x, y]: Vector2, next: Vector2, radius: number): Knot[] {
+  const toward = ([px, py]: Vector2) => {
+    const dx = px - x, dy = py - y, length = hypot(dx, dy);
+    return { length, x: length ? dx / length : 0, y: length ? dy / length : 0 };
+  };
+  const back = toward(previous), on = toward(next);
+  const turn = abs(atan2(back.y * on.x - back.x * on.y, -back.x * on.x - back.y * on.y));
+  const cut = min(radius * tan(turn / 2), back.length / 2, on.length / 2);
+  if (!(cut > 0) || turn > PI - 1e-6) return [[x, y, 0, 0, 0, 0]];
+  const reach = cut - arm(turn) * cut / tan(turn / 2);
+  const start: Vector2 = [x + back.x * cut, y + back.y * cut], end: Vector2 = [x + on.x * cut, y + on.y * cut];
+  return [
+    [...start, 0, 0, x + back.x * reach - start[0], y + back.y * reach - start[1]],
+    [...end, x + on.x * reach - end[0], y + on.y * reach - end[1], 0, 0],
+  ];
+}
+
 function rounded(points: readonly Vector2[], radius = 0): Contour {
   if (!(radius > 0)) return corners(points, true);
-  const n = points.length, knots: Knot[] = [];
-  points.forEach(([x, y], i) => {
-    const toward = ([px, py]: Vector2) => {
-      const dx = px - x, dy = py - y, length = hypot(dx, dy);
-      return { length, x: length ? dx / length : 0, y: length ? dy / length : 0 };
-    };
-    const back = toward(points[(i + n - 1) % n]), on = toward(points[(i + 1) % n]);
-    const turn = abs(atan2(back.y * on.x - back.x * on.y, -back.x * on.x - back.y * on.y));
-    const cut = min(radius * tan(turn / 2), back.length / 2, on.length / 2);
-    if (!(cut > 0) || turn > PI - 1e-6) return knots.push([x, y, 0, 0, 0, 0]);
-    const reach = cut - arm(turn) * cut / tan(turn / 2);
-    const start: Vector2 = [x + back.x * cut, y + back.y * cut], end: Vector2 = [x + on.x * cut, y + on.y * cut];
-    knots.push([...start, 0, 0, x + back.x * reach - start[0], y + back.y * reach - start[1]]);
-    knots.push([...end, x + on.x * reach - end[0], y + on.y * reach - end[1], 0, 0]);
-  });
-  const near = (a: Knot, b: Knot) => hypot(a[0] - b[0], a[1] - b[1]) < 1e-9 * (abs(a[0]) + abs(a[1]) + radius);
+  const n = points.length, knots = points.flatMap((point, i) => corner(points[(i + n - 1) % n], point, points[(i + 1) % n], radius));
+  const scale = min(radius, points.reduce((size, [x, y]) => max(size, abs(x), abs(y)), 0));
+
+  const near = (a: Knot, b: Knot) => hypot(a[0] - b[0], a[1] - b[1]) < 1e-9 * (abs(a[0]) + abs(a[1]) + scale);
   const kept: Knot[] = [];
   for (const knot of knots) {
     const last = kept.at(-1);
@@ -65,6 +70,27 @@ export function polygon({ position: [x, y] = [0, 0], width, height, sides, corne
     const angle = PI / 2 + 2 * PI * i / n;
     return [x + w * cos(angle), y + h * sin(angle)];
   }), cornerRadius));
+}
+
+interface Star extends Shape { readonly points: number; readonly cutDepth: number; readonly cornerRadius: number }
+export const deepest = 0.99;
+export function starFrame({ position: [x, y] = [0, 0], width, height, points, cornerRadius }: Omit<Star, "cutDepth">) {
+  const count = max(3, min(maxSides, Math.floor(points))), step = PI / count;
+  const point = (i: number, depth: number): Vector2 => {
+    const distance = i % 2 ? cos(step) * (1 - min(deepest, max(0, depth))) : 1;
+    return [x - abs(width) / 2 * distance * sin(step * i), y + abs(height) / 2 * distance * cos(step * i)];
+  };
+  const notch = (depth: number) => {
+    const i = 2 * Math.floor(count / 4) + 1, inner = point(i, depth);
+    const knots = corner(point(i - 1, depth), inner, point(i + 1, depth), cornerRadius);
+    return knots.length === 1 ? inner : pointAt(segments({ closed: false, knots })[0], 0.5);
+  };
+  return { point, count, notch };
+}
+
+export function star(shape: Star) {
+  const { point, count } = starFrame(shape);
+  return alone(rounded(Array.from({ length: count * 2 }, (_, i) => point(i, shape.cutDepth)), shape.cornerRadius));
 }
 
 export function through(points: readonly Vector2[], closed = false, handles: readonly (readonly [Vector2 | null, Vector2 | null] | null)[] = []): Path {

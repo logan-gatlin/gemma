@@ -197,6 +197,10 @@ impl Shape {
         self.matches(output, true, Match::Suggested)
     }
 
+    pub(crate) fn accepts_item(&self, output: &Shape) -> bool {
+        self.matches(output, false, Match::Suggested)
+    }
+
     pub(crate) fn wired(&self, output: &Shape) -> bool {
         self.matches(output, true, Match::Wired)
     }

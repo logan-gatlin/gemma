@@ -1,5 +1,6 @@
 use super::{
-    book::{Assignments, Book, Claim, Machine, Transfer},
+    book::{Assignments, Book, Claim, Destination, Machine, Transfer},
+    browser::{Address, Browser},
     cards::Lens,
     ferry::{Ferry, Return},
     find::{self, Found},
@@ -209,7 +210,7 @@ struct Line {
     project: Mutex<String>,
     identity: String,
     port: Arc<Port>,
-    lens: Lens,
+    lens: Arc<Lens>,
     far: Mutex<Far>,
     detached: Bell,
     kept: AtomicBool,
@@ -263,7 +264,7 @@ impl Line {
             project: Mutex::new(project.to_owned()),
             identity,
             port,
-            lens: Lens::default(),
+            lens: Arc::default(),
             far: Mutex::new(far),
             detached: Bell::default(),
             kept: AtomicBool::new(false),
@@ -1147,6 +1148,7 @@ struct Yard {
     assignments: Assignments,
     archived: Assignments,
     given: BTreeMap<String, Key>,
+    browsers: BTreeMap<String, Arc<Browser>>,
     current: BTreeMap<String, String>,
     opening: bool,
     unsaved: BTreeMap<String, String>,
@@ -1453,16 +1455,26 @@ impl Fleet {
     fn assign(&self, yard: &mut Yard) {
         let chosen = yard.assignments.get(&yard.setup);
         let archived = yard.archived.get(&yard.setup);
-        let keep = chosen.and_then(|choices| choices.get("")).copied();
+        let keep = match chosen.and_then(|choices| choices.get("")) {
+            Some(Destination::Computer(key)) => Some(*key),
+            _ => None,
+        };
+        let mut pages = BTreeMap::new();
         let next = yard
             .current
             .iter()
             .filter_map(|(id, identity)| {
-                let key = chosen
+                let choice = chosen
                     .and_then(|choices| choices.get(identity))
-                    .or_else(|| archived?.get(identity))
-                    .or(keep.as_ref())?;
-                Some((id.clone(), *key))
+                    .or_else(|| archived?.get(identity));
+                match choice {
+                    Some(Destination::Browser(address)) if !id.is_empty() => {
+                        pages.insert(id.clone(), *address);
+                        None
+                    }
+                    Some(Destination::Computer(key)) => Some((id.clone(), *key)),
+                    _ => Some((id.clone(), keep?)),
+                }
             })
             .collect();
         let opening = std::mem::take(&mut yard.opening);
@@ -1493,8 +1505,20 @@ impl Fleet {
             self.0.ferry.reconnect(resume);
             self.0.ferry.select(project, handoff, keeper);
         }
-        if yard.given != next || opening && !yard.lines.is_empty() {
+        let changed = yard.browsers.len() != pages.len()
+            || yard
+                .browsers
+                .iter()
+                .any(|(group, browser)| pages.get(group) != Some(&browser.address));
+        if yard.given != next || changed || opening && !yard.lines.is_empty() {
             let Some(book) = yard.book() else { return };
+            yard.browsers
+                .retain(|group, browser| pages.get(group) == Some(&browser.address));
+            for (id, address) in pages {
+                yard.browsers.entry(id).or_insert_with(|| {
+                    Arc::new(Browser::new(address, self.0.ferry.clone(), self.tell()))
+                });
+            }
             yard.given = next;
             self.arrange(yard, &book);
         }
@@ -1540,7 +1564,17 @@ impl Fleet {
         }
         let homes = yard.given.iter();
         let homes = homes.map(|(group, choice)| (group.clone(), yard.lines[choice].port.clone()));
-        let ports = yard.lines.values().map(|line| line.port.clone()).collect();
+        let homes = homes.chain(
+            yard.browsers
+                .iter()
+                .map(|(id, browser)| (id.clone(), browser.port.clone())),
+        );
+        let ports = yard
+            .lines
+            .values()
+            .map(|line| line.port.clone())
+            .chain(yard.browsers.values().map(|browser| browser.port.clone()))
+            .collect();
         self.0.ferry.assign(homes.collect(), ports);
     }
 
@@ -1601,7 +1635,57 @@ impl Fleet {
         }
     }
 
+    pub fn network(&self, group: &str) -> Option<bool> {
+        Some(lock(&self.0.yard).browsers.get(group)?.address.network)
+    }
+
+    pub fn can_share(&self) -> bool {
+        Address::local().is_some()
+    }
+
+    pub fn browser(&self, group: &str, network: bool) {
+        if group.is_empty() || network && !self.can_share() {
+            return;
+        }
+        let mut yard = lock(&self.0.yard);
+        if yard
+            .browsers
+            .get(group)
+            .is_some_and(|browser| browser.address.network == network)
+        {
+            return;
+        }
+        self.place(
+            &mut yard,
+            group,
+            Some(Destination::Browser(Address::new(network))),
+        );
+        drop(yard);
+        self.tell()();
+    }
+
+    pub fn link(&self, group: &str) -> Option<(String, bool)> {
+        lock(&self.0.yard).browsers.get(group)?.link()
+    }
+
+    pub fn pages(
+        &self,
+        mut draft: impl FnMut(&str) -> Result<crate::page::browser::Draft, String>,
+    ) {
+        let pages = lock(&self.0.yard).browsers.clone();
+        for (id, page) in &pages {
+            if page.port.wants().groups.contains(id) {
+                let edited = std::time::SystemTime::now();
+                page.load(draft(id), edited);
+            }
+        }
+    }
+
     fn choose(&self, yard: &mut Yard, group: &str, to: Option<Key>) {
+        self.place(yard, group, to.map(Destination::Computer));
+    }
+
+    fn place(&self, yard: &mut Yard, group: &str, to: Option<Destination>) {
         let Some(identity) = yard.current.get(group).cloned() else {
             return;
         };
@@ -1861,7 +1945,8 @@ impl Fleet {
             .lines
             .values()
             .find(|line| Some(&line.key) != given && line.port.claim().groups.contains(group));
-        if given.is_none() && left.is_none() && unsaved.is_none() {
+        let browser = yard.browsers.get(group);
+        if given.is_none() && browser.is_none() && left.is_none() && unsaved.is_none() {
             return None;
         }
         let called = |key: &Key| {
@@ -1920,6 +2005,9 @@ impl Fleet {
             }
             home.late = line.port.late().filter(|_| far.lamp == Lamp::On);
         }
+        if let Some(browser) = browser {
+            browser.status(&mut home);
+        }
         home.trouble = unsaved.or(home.trouble);
         if group.is_empty() {
             let state = self.0.ferry.state();
@@ -1955,6 +2043,9 @@ impl Fleet {
         for line in yard.lines.values() {
             line.lens.hide();
         }
+        for page in yard.browsers.values() {
+            page.lens().hide();
+        }
     }
 
     pub fn see(&self, visible: &[String], inside: BTreeSet<String>) {
@@ -1971,8 +2062,11 @@ impl Fleet {
             for line in yard.lines.values() {
                 line.lens.hide();
             }
+            for page in yard.browsers.values() {
+                page.lens().hide();
+            }
         }
-        if !yard.lines.is_empty() {
+        if !yard.lines.is_empty() || !yard.browsers.is_empty() {
             self.tell()();
         }
     }
@@ -1990,12 +2084,16 @@ impl Fleet {
         if yard.retired || view != self.view() {
             return;
         }
-        for line in yard.lines.values() {
+        let peers = yard.lines.values().filter_map(|line| {
             if lock(&line.far).ends || line.port.releasing() {
                 line.lens.hide();
-                continue;
+                return None;
             }
-            let claim = line.port.wants();
+            Some((&line.port, &line.lens))
+        });
+        let pages = yard.browsers.values().map(|page| (&page.port, page.lens()));
+        for (port, lens) in peers.chain(pages) {
+            let claim = port.wants();
             let visible: Vec<_> = ids
                 .iter()
                 .filter(|id| yard.visible.contains(*id) && claim.nodes.contains(*id))
@@ -2005,14 +2103,16 @@ impl Fleet {
                 .filter(|wire| claim.nodes.contains(&wire.from.node))
                 .cloned();
             let inside = yard.inside.intersection(&claim.nodes).cloned().collect();
-            let peer = Arc::downgrade(line);
+            let peer = Arc::downgrade(lens);
             cards.gestures(&visible, move |request| {
                 peer.upgrade()
                     .ok_or("The other computer disconnected.")?
-                    .lens
                     .gesture(request)
             });
-            line.lens.look(visible, inside, wire, screen, &mut cards);
+            lens.look(visible, inside, wire, screen, &mut cards);
+        }
+        for page in yard.browsers.values() {
+            page.faults(&mut cards);
         }
         live.borrow_cards(cards);
     }

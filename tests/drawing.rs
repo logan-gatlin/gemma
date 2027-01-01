@@ -12,6 +12,7 @@ async fn library(code: &str) -> Value {
         r#"
         import * as index from "{folder}/index.ts";
         import {{ clip }} from "{folder}/board.ts";
+        import {{ star }} from "{folder}/outlines.ts";
         import {{ data, mapped }} from "{folder}/drawing.ts";
         import * as knots from "{folder}/knots.ts";
         import {{ pixels }} from "{folder}/picture.ts";
@@ -209,6 +210,25 @@ async fn a_measure_finds_places_and_pieces_by_distance() {
         1e-9,
     );
     assert_eq!(result["nowhere"], Value::Null);
+}
+
+#[tokio::test]
+async fn round_stars_stay_in_their_box_and_go_around_once() {
+    let result = library(
+        r#"
+        return [3, 5, 17].every(points => {
+            const path = star({ width: 400, height: 150, points, cutDepth: 0.95, cornerRadius: 1e12 });
+            const [{ closed, points: curve }] = d.flatten(path, 0.01);
+            let turn = 0;
+            return closed && curve.every(([x, y], i) => {
+                const [a, b] = curve.at(i - 1), angle = Math.atan2(a * y - b * x, a * x + b * y);
+                turn += angle;
+                return abs(x) <= 200 && abs(y) <= 75 && angle > 0;
+            }) && abs(turn - 2 * Math.PI) < 1e-6;
+        });"#,
+    )
+    .await;
+    assert_eq!(result, true);
 }
 
 #[tokio::test]

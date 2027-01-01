@@ -199,7 +199,10 @@ function picture(eye: Sight, bodies: readonly Body[], sorted: boolean) {
   }
 
   const bands = solids.flatMap(body => body.bands.map((band, i) => ({ ...band, body, i })));
-  for (const layer of order(bands.map(band => band.plan), 1, toward)) for (const k of layer) paintBand(bands[k]);
+  if (bands.every(band => !band.plan.length)) {
+    if (toward[2] < 0) bands.reverse();
+    bands.forEach(paintBand);
+  } else for (const layer of order(bands.map(band => band.plan), 1, toward)) for (const k of layer) paintBand(bands[k]);
 
   function stamp(id: number, [long, high]: Vector2, room: number, v0: number, center: (half: number) => number, on: (u: number, v: number) => Mark | null) {
     const glyphs = [...String(id)], pitch = 0.76, wide = 0.6 + pitch * (glyphs.length - 1), w = wide / 2;

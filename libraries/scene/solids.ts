@@ -1,11 +1,12 @@
 import { transforms, type Vector2, type Vector3 } from "@gemma/core";
 import { memo, vectors } from "@gemma/core/internal.ts";
-import { createSurface } from "./surface.ts";
+import { createSurface, Surface } from "./surface.ts";
 import { column, rail, type Band, type Rail } from "./rail.ts";
-import { section, type Cap, type Section, type Wall } from "./section.ts";
+import { section, type Cap, type Section, type Spot, type Wall } from "./section.ts";
 import { extent, largest, trace } from "./trace.ts";
 import type { Path } from "@gemma/graphics/knots.ts";
-import type { Built } from "@gemma/graphics/pass.ts";
+import { inset, profile, radiusOf } from "./bevel.ts";
+import { lateMesh, type Built } from "@gemma/graphics/pass.ts";
 
 type Patch = Built["faces"][number];
 type Writer = ReturnType<typeof writer>;
@@ -137,8 +138,66 @@ const prism = memo((section: Section) => {
   return { ...out.columns(), rim: rims(section) };
 });
 
-export function extrude(section: Section, depth: number) {
+export const beveled = kept(inset, 2);
+
+function rounded(section: Section, radius: number, steps: number, full: boolean) {
+  const { top, rays } = beveled(section, radius), { walls, caps } = top, ends = capVertices(top);
+  const straight = (point: number) => !full || rays[point].radius < radius;
+  let vertices = ends;
+  for (const wall of walls) for (let i = 1; i < wall.stops.length; i++) {
+    for (let k = i - 1; k <= i; k++) {
+      const { point } = wall.stops[k];
+      if (straight(point)) vertices += 3;
+      if (rays[point].radius) vertices += 6 * steps;
+    }
+  }
+  check(section, vertices);
+  const rim = rims(top), faces = caps.flatMap(cap => [true, false].map(end => capRecord(top, cap, 0, end, end ? "Front" : "Back")));
+  const sides = walls.map(wall => wallRecord(top, wall, 0, { length: 0, from: 0, to: 1 }, rim.get(wall)));
+  function build() {
+    const out = writer(vertices), arc = profile(steps);
+    for (const cap of caps) for (const end of [true, false]) {
+      writeCap(out, top, cap, 0, end, point => [top.x[point], top.y[point], end ? 1 : -1], [0, 0, end ? 1 : -1]);
+    }
+    for (const wall of walls) {
+      const id = wallId(section, wall);
+      function put({ point, nx, ny, u }: Spot, layer: number) {
+        const { across, rise, inset, drop, side, travel } = arc[layer], { x, y, dx, dy, radius: r } = rays[point];
+        const height = 1 - drop * r / radius, v = 1 - travel * r / (2 * radius);
+        out.vertex(x + dx * r * inset, y + dy * r * inset, side * height, nx * across, ny * across, rise, u, side * v, id);
+      }
+      for (let i = 1; i < wall.stops.length; i++) {
+        const a = wall.stops[i - 1], b = wall.stops[i];
+        for (let k = 0; k <= 2 * steps; k++) {
+          if (k === steps ? straight(b.point) : rays[b.point].radius) put(a, k), put(b, k), put(b, k + 1);
+          if (k === steps ? straight(a.point) : rays[a.point].radius) put(a, k), put(b, k + 1), put(a, k + 1);
+        }
+      }
+    }
+    return createSurface(out.columns(), []);
+  }
+  let columns: ReturnType<typeof build> | undefined;
+  return (depth: number) => {
+    const length = depth + (Math.PI - 2) * radius;
+    return lateMesh(Surface.mesh!, () => {
+      const { position: whole, uv: coordinates, normal, face } = columns ??= build(), position = whole.slice(), uv = coordinates.slice();
+      const gap = depth / 2 - radius, share = Math.PI * radius / length;
+      for (let i = 2; i < 3 * ends; i += 3) position[i] *= depth / 2;
+      for (let i = 3 * ends + 2, j = 2 * ends + 1; i < position.length; i += 3, j += 2) {
+        const front = uv[j] > 0, v = (1 - Math.abs(uv[j])) * share;
+        position[i] = position[i] * radius + (front ? gap : -gap);
+        uv[j] = front ? 1 - v : v;
+      }
+      return { position, uv, normal, face };
+    }, vertices, { faces: [...faces, ...sides.map(({ size, ...side }): Patch => ({ ...side, size: [size[0], length] }))] }) as ReturnType<typeof createSurface>;
+  };
+}
+const shapes = kept(rounded, 1);
+
+export function extrude(section: Section, depth: number, bevel = 0, steps = 1) {
   if (depth > largest) throw "The surface is too large";
+  const radius = radiusOf(section, depth, bevel);
+  if (radius > 0) return shapes(section, radius, steps, radius === depth / 2)(depth);
   const { position: whole, normal, uv, face, rim } = prism(section), position = whole.slice(), { walls, caps } = section;
   for (let i = 2; i < position.length; i += 3) position[i] = whole[i] * depth;
   const way = { length: depth, from: 0, to: 1 };

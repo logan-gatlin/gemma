@@ -1,3 +1,5 @@
+import { Remote, type Watch, type Gesture } from "./remote.ts";
+import { arrivals, cable } from "./cable.ts";
 import { standard } from "../libraries/core/blocks.ts";
 import type { Table } from "../libraries/core/index.ts";
 import type { Playback } from "./playback.ts";
@@ -10,13 +12,13 @@ import type { webgl, Words } from "./webgl.ts";
 import { worlds, type Decode, type Kit, type Scene as Shown, type World } from "./world.ts";
 
 interface Spare { readonly engine: string; readonly words: string | null }
-export interface Plan extends Shown { readonly audio?: Playback; readonly sounds?: Library; readonly engine: string; readonly nodes: string; readonly assets: Table<string>; readonly folders: Table<readonly Entry[]>; readonly recorded: Table<string>; readonly shaders: Told; readonly gl: Spare }
-interface Pack { readonly nodes: Kit["nodes"]; readonly helpers: Kit["helpers"]; readonly woven: Table<Function | undefined> }
+export interface Plan extends Shown { readonly names?: Table<string>; readonly audio?: Playback; readonly sounds?: Library; readonly engine: string; readonly nodes: string; readonly assets: Table<string>; readonly folders: Table<readonly Entry[]>; readonly recorded: Table<string>; readonly shaders: Told; readonly gl: Spare }
+interface Pack { readonly locations?: Locations; readonly nodes: Kit["nodes"]; readonly helpers: Kit["helpers"]; readonly woven: Table<Function | undefined> }
 export type News = Table<readonly unknown[]>;
-export type Order = readonly ["listen", id: number, port: MessagePort | null] | readonly ["open", id: number, url: string, plan: Plan, canvas: OffscreenCanvas, given: News] | readonly ["touch", id: number, news: News] | readonly ["look", id: number, near: number] | readonly ["state" | "restart" | "close", id: number];
+export type Order = readonly ["settings", id: number, live: Plan["live"]] | readonly ["feel", id: number, pointer: number, edit: number] | readonly ["cards", id: number, view: Watch | Gesture] | readonly ["seen", id: number] | readonly ["update", id: number, url: string, plan: Plan] | readonly ["lead", id: number, on: boolean] | readonly ["received", id: number] | readonly ["arrive", id: number, batch: ArrayBuffer] | readonly ["listen", id: number, port: MessagePort | null] | readonly ["open", id: number, url: string, plan: Plan, canvas: OffscreenCanvas, given: News] | readonly ["touch", id: number, news: News] | readonly ["look", id: number, near: number] | readonly ["state" | "restart" | "close", id: number];
 export interface State { readonly frames?: readonly (readonly [passed: number, took: number])[]; readonly time?: number; readonly still?: boolean; readonly lit?: boolean; readonly faults?: Table<string>; readonly limits?: readonly string[]; readonly memory?: number; readonly failed?: string }
-export type Said = readonly [id: number, name: "watches", controls: readonly string[]] | readonly [id: number, name: "value", value: { readonly name: string; readonly value: unknown }] | readonly [id: number, name: "trouble" | "fault", said: string]
-  | readonly [id: number, name: "ready" | "live" | "dark" | "audible"] | readonly [id: number, name: "state", state: State];
+export type Said = readonly [id: number, name: "drawn", data: { graphics: string; end: number; pointer: number; edit: number }] | readonly [id: number, name: "answer", data: string] | readonly [id: number, name: "cards", bytes: ArrayBuffer] | readonly [id: number, name: "gifts", bytes: ArrayBuffer] | readonly [id: number, name: "watches", controls: readonly string[]] | readonly [id: number, name: "value", value: { readonly name: string; readonly value: unknown }] | readonly [id: number, name: "trouble" | "fault", said: string]
+  | readonly [id: number, name: "clear" | "received" | "ready" | "live" | "dark" | "audible"] | readonly [id: number, name: "state", state: State];
 
 const files = new Map<string, ArrayBuffer>(), loads = new Map<string, Promise<unknown>>(), scenes = new Map<number, Scene>(), away = 3000, often = 1000, soon = 10_000, fewest = 4, [FAR, NEAR, SEEN] = [0, 1, 2];
 const wall = performance.now.bind(performance), say = (said: Said) => postMessage(said), shared: Asset = path => files.get(path) ?? null, open = worlds(shared, decode, webgpu, "page");
@@ -44,14 +46,63 @@ function load(url: string, kind: "json" | "arrayBuffer") {
   return known;
 }
 
+interface Locations { readonly sources: string[]; readonly mappings: string }
+const maps = new Map<string, Locations>();
+function original(stack: string) {
+  const frame = stack.match(/\/(nodes-[a-f0-9]+\.js):(\d+):(\d+)/);
+  const map = frame && maps.get(frame[1]);
+  if (!map || !frame) return "";
+  const line = Number(frame[2]), column = Number(frame[3]), base = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let file = 0, row = 0, col = 0, at = 0;
+  for (let n = 1; n <= line; n++) {
+    let position = 0;
+    const read = () => {
+      let code, value = 0, shift = 0;
+      do {
+        code = base.indexOf(map.mappings[at++]);
+        value |= (code & 31) << shift;
+        shift += 5;
+      } while (code >= 32);
+      return value & 1 ? -(value >>> 1) : value >>> 1;
+    };
+    const more = () => at < map.mappings.length && map.mappings[at] !== ";" && map.mappings[at] !== ",";
+    while (more()) {
+      position += read();
+      if (n === line && position >= column) break;
+      if (more()) {
+        file += read();
+        row += read();
+        col += read();
+        if (more()) read();
+      }
+      if (map.mappings[at] === ",") at++;
+    }
+    at++;
+  }
+  return "    at " + map.sources[file] + ":" + (row + 1) + ":" + (col + 1);
+}
+
 class Scene {
   readonly id: number;
+  readonly cable = cable(bytes => postMessage([this.id, "gifts", bytes], { transfer: [bytes] }));
+  readonly remote = new Remote();
+  drawing?: ReturnType<typeof setInterval>;
   readonly canvas: OffscreenCanvas;
   readonly frames: (readonly [passed: number, took: number])[] = [];
   readonly given = new Map<string, readonly unknown[]>();
   readonly out = new Map<string, string>();
   readonly troubles = new Map<string, string>();
   readonly limits = new Map<string, string>();
+  settings?: Plan["live"];
+  batch?: ArrayBuffer;
+  readonly applied = new Set<"ready" | "received">();
+  browser = false;
+  names?: Table<string>;
+  measuring = false;
+  pointer = 0;
+  edit = 0;
+  pendingPointer = 0;
+  pendingEdit = 0;
   near = FAR;
   busy = false;
   still = false;
@@ -81,6 +132,9 @@ class Scene {
   fell = -Infinity;
   begins?: () => void;
   ready?: Promise<unknown>;
+  words?: Words;
+  readonly inside = new Map<string, ArrayBuffer | readonly Entry[]>();
+  loading?: Promise<void>;
 
   constructor(id: number, canvas: OffscreenCanvas) {
     this.id = id;
@@ -102,7 +156,9 @@ class Scene {
       seat();
     });
     if (this.closed) return open;
+    this.words = words;
     this.card = webgl(this.canvas, words, {
+      keep: this.browser,
       lost: wanted => {
         this.dark();
         if (!wanted) return;
@@ -110,7 +166,7 @@ class Scene {
         setTimeout(crowded, now - this.fell < 10000 ? away : 50);
         this.fell = now;
       },
-      fails: error => setTimeout(() => this.fail(error)),
+      fails: error => setTimeout(() => this.pictureError(error)),
       less: (kind, said) => this.less(kind, said),
     });
     if (!this.card) throw none;
@@ -119,28 +175,78 @@ class Scene {
     return worlds(shared, decode, this.card.webgpu, "page");
   }
 
+  deliver(world: World) {
+    if (world.hanging) return;
+    this.accept();
+    if (this.settings) {
+      world.settings(this.settings);
+      this.settings = undefined;
+      this.applied.add("ready");
+    }
+    if (this.batch) {
+      world.ask(arrivals(this.batch));
+      this.batch = undefined;
+      this.applied.add("received");
+    }
+  }
+
+  accept() {
+    for (const name of this.applied) say([this.id, name]);
+    this.applied.clear();
+  }
+
   async open(url: string, manifest: Plan) {
     const { nodes: kinds, assets, folders, recorded, shaders, gl, sounds, ...plan } = manifest, inside = new Map<string, ArrayBuffer | readonly Entry[]>(Object.entries(folders)), takes: Record<string, Uint8Array> = {};
     const at = (file: string) => new URL(file, url).href, get = (file: string) => load(at(encodeURIComponent(file)), "arrayBuffer") as Promise<ArrayBuffer>;
-    const [make, { nodes, helpers, woven }] = await Promise.all([
-      this.means(shaders, gl, at),
+    this.browser = !!plan.away;
+    if (this.browser) {
+      const current = new Set([...Object.values(assets), ...Object.values(recorded)].map(file => at(encodeURIComponent(file))));
+      if (gl.words) current.add(at(gl.words));
+      for (const file of loads.keys()) if (!current.has(file)) loads.delete(file);
+    }
+    const [make, { nodes, helpers, woven, locations }] = await Promise.all([
+      this.world ? undefined : this.means(shaders, gl, at),
       import(at(kinds)) as Promise<Pack>,
       ...Object.entries(assets).map(async ([path, file]) => (path.startsWith("/made/") ? files : inside).set(path, await get(file))),
       ...Object.entries(recorded).map(async ([id, file]) => { takes[id] = await spread(await get(file)); }),
     ]);
     if (this.closed) return;
+    this.names = plan.names;
+    if (locations) maps.set(kinds, locations);
+    const parts: Kit = { nodes, helpers, original: locations ? original : undefined, weave: <F extends Function>(_: readonly string[], text: string) => woven[String(hash(text))] as F | undefined };
+    if (this.world) {
+      if (this.words && gl.words) Object.assign(this.words, await load(at(gl.words), "json"));
+      while (this.busy) await new Promise(done => setTimeout(done, 1));
+      if (this.closed) return;
+      if (sounds) this.library?.update(sounds);
+      this.inside.clear();
+      for (const [key, value] of inside) this.inside.set(key, value);
+      this.busy = true;
+      try {
+        this.world.update(plan, parts);
+        await this.world.awake();
+      } finally { this.busy = false; }
+      if (this.closed) return;
+      this.stir();
+      wake();
+      say([this.id, "ready"]);
+      return;
+    }
+    if (!make) return;
+    for (const [key, value] of inside) this.inside.set(key, value);
     if (sounds) {
       const { library } = await import(at(sounds.reader)) as typeof import("./reader.ts");
       if (this.closed) return;
       this.library = library(sounds, url);
     }
-    const parts: Kit = { nodes, helpers, weave: <F extends Function>(_: readonly string[], text: string) => woven[String(hash(text))] as F | undefined }, world = make(plan, { parts, play: (streams, blocks) => this.play(streams, blocks), sound: this.library?.sound, asset: path => inside.get(path) ?? null, recorded: takes, heard: controls => say([this.id, "watches", controls]), publish: (name, value) => this.publish(name, value), less: (kind, said) => this.less(kind, said) });
+    const world = make(plan, { parts, give: this.cable.give, play: (streams, blocks) => this.play(streams, blocks), sound: this.library?.sound, asset: path => this.inside.get(path) ?? null, recorded: takes, heard: controls => say([this.id, "watches", controls]), publish: (name, value) => this.publish(name, value), less: (kind, said) => this.less(kind, said) });
     await world.awake();
     if (this.closed) return world.close();
     await Promise.race([this.ready, new Promise(done => setTimeout(done, soon))]);
     if (this.closed) return world.close();
     for (const [control, value] of this.given) world.touch(control, value);
     this.world = world;
+    if (plan.away) say([this.id, "ready"]);
     this.wait();
     wake();
   }
@@ -172,6 +278,42 @@ class Scene {
     this.alarm = setTimeout(() => this.tend(wall(), true), Math.max(0, Math.ceil(due - wall())));
   }
 
+  lead(on: boolean) {
+    this.cable.lead(on);
+    if (!on) this.show();
+    if (on) {
+      this.world?.ask(["renew"]);
+      this.stir();
+    }
+  }
+
+  show(view?: Watch) {
+    this.remote.watch(view);
+    clearInterval(this.drawing);
+    if (this.remote.pending) this.drawing = setInterval(() => {
+      if (!this.world || this.busy) return;
+      try {
+        const data = this.remote.draw(this.world);
+        if (data) postMessage([this.id, "cards", data], { transfer: [data] });
+      } catch (error) {
+        this.less("cards", String(error));
+      }
+    }, 120);
+  }
+
+  cards(request: Watch | Gesture) {
+    if ("watch" in request) return this.show(request);
+    const { gesture: answer } = request;
+    try {
+      const result = this.world?.ask(request.request);
+      const value = typeof result === "string" ? JSON.parse(result) : result;
+      say([this.id, "answer", JSON.stringify({ answer, value })]);
+      this.stir();
+    } catch (error) {
+      say([this.id, "answer", JSON.stringify({ answer, error: String(error) })]);
+    }
+  }
+
   touch(news: News) {
     for (const [control, value] of Object.entries(news)) {
       this.given.set(control, value);
@@ -196,11 +338,16 @@ class Scene {
 
   check(now: number) {
     this.checked = now;
-    for (const [node, said] of Object.entries(this.world?.faults ?? {})) {
-      const [first] = said.split("\n    at ");
+    const faults = this.world?.faults ?? {};
+    if (this.troubles.size && !this.limits.size && !Object.keys(faults).length) {
+      this.troubles.clear();
+      say([this.id, "clear"]);
+    }
+    for (const [node, said] of Object.entries(faults)) {
+      const first = said.split("\n    at ", this.browser ? 2 : 1).join(" at ");
       if (this.troubles.get(node) === first) continue;
       this.troubles.set(node, first);
-      say([this.id, "trouble", `${node}: ${first}`]);
+      say([this.id, "trouble", `${this.names?.[node] ?? node}: ${first}`]);
     }
   }
 
@@ -272,12 +419,21 @@ class Scene {
   }
 
   async frame(world: World, onto: Canvas, now: number, extra: boolean) {
+    if (this.browser) {
+      this.deliver(world);
+      if ((this.settings || this.batch) && !this.speaker) return;
+    }
     const start = wall(), behind = world.hanging, passed = this.carried + (this.last === null ? 0 : (start - this.last) / 1000);
     if (!this.still && (this.speaker || !behind || !this.ahead) && (!this.began || this.time + passed >= this.next || this.touched)) {
       this.last = this.near === SEEN ? start : null;
       this.carried = 0;
       this.touched = false;
       this.ahead = behind;
+      if (this.measuring) {
+        this.pendingPointer = this.pointer || this.pendingPointer;
+        this.pendingEdit = this.edit || this.pendingEdit;
+        this.pointer = this.edit = 0;
+      }
       const went = await world.advance(this.time + passed, !this.shown);
       if (this.closed || !went) return;
       this.time = went.separate && this.began ? this.time + passed : went.time;
@@ -290,13 +446,22 @@ class Scene {
       this.rests = went.reached && went.next === null && !went.running;
     }
     if (extra) return;
-    if (world.hang(onto) && this.rests && !this.touched) {
+    const { pendingPointer: pointer, pendingEdit: edit } = this;
+    const done = this.measuring ? () => {
+      if (this.pendingPointer === pointer) this.pendingPointer = 0;
+      if (this.pendingEdit === edit) this.pendingEdit = 0;
+      say([this.id, "drawn", { pointer, edit, graphics: this.plain ? "WebGL 2" : "WebGPU", end: performance.timeOrigin + wall() }]);
+    } : undefined;
+    if (world.hang(onto, undefined, done) && this.rests && !this.touched) {
       this.still = true;
       this.wait();
     }
+    if (this.browser && !world.hanging) this.accept();
     if (this.still || now - this.checked > often) this.check(now);
     if (this.frames.push([passed * 1000, wall() - start]) > 1200) this.frames.shift();
     this.lit = world.lit;
+    if (this.lit) this.limits.delete("picture");
+    else if (this.browser && this.shown) this.dark();
     if (this.shown || !this.lit) return;
     this.shown = true;
     say([this.id, "live"]);
@@ -310,18 +475,28 @@ class Scene {
     try {
       await this.frame(this.world, this.onto, now, extra);
     } catch (error) {
-      this.fail(error);
+      if ((error as { passing?: string })?.passing === "late") this.stir();
+      else this.pictureError(error);
     } finally { this.busy = false; this.schedule(); }
+  }
+
+  pictureError(error: unknown) {
+    if (!this.browser) return this.fail(error);
+    this.less("picture", String(error));
+    this.world?.dim();
+    this.accept();
+    this.still = !this.touched;
   }
 
   fail(error: unknown) {
     const { stack, message } = Object(error) as Partial<Error>;
-    say([this.id, "fault", String(stack ?? message ?? error)]);
+    say([this.id, "fault", String(this.browser ? message ?? error : stack ?? message ?? error)]);
     this.close();
   }
 
   close() {
     this.closed = true;
+    clearInterval(this.drawing);
     this.listen(null);
     clearTimeout(this.leaving);
     void Promise.resolve(this.world?.close()).catch(error => console.error(error)).finally(() => {
@@ -365,7 +540,7 @@ function begin(id: number, url: string, plan: Plan, canvas: OffscreenCanvas, giv
   const scene = new Scene(id, canvas);
   scenes.set(id, scene);
   scene.touch(given);
-  scene.open(url, plan).catch(error => scene.fail(error));
+  scene.loading = scene.open(url, plan).catch(error => scene.fail(error));
 }
 function state(id: number): State {
   const { frames, time, still, lit, world, limits } = scenes.get(id) ?? {};
@@ -378,6 +553,24 @@ addEventListener("lost", () => {
 onmessage = ({ data: order }: MessageEvent<Order>) => {
   const [name, id, given] = order, scene = scenes.get(id);
   if (name === "open") begin(id, given, order[3], order[4], order[5]);
+  else if (name === "settings") {
+    if (scene) { scene.settings = given; scene.stir(); }
+  }
+  else if (name === "update") {
+    if (scene) scene.loading = scene.loading?.then(() => scene.open(given, order[3])).catch(error => scene.fail(error));
+  }
+  else if (name === "feel") {
+    if (scene) {
+      scene.measuring = true;
+      if (given) scene.pointer = given;
+      if (order[3]) scene.edit = order[3];
+    }
+  }
+  else if (name === "cards") scene?.cards(given);
+  else if (name === "seen") { if (scene) scene.remote.waiting = false; }
+  else if (name === "received") scene?.cable.received();
+  else if (name === "lead") scene?.lead(given);
+  else if (name === "arrive") { if (scene) { scene.batch = given; scene.stir(); } }
   else if (name === "listen") scene?.listen(given);
   else if (name === "touch") scene?.touch(given);
   else if (name === "look") scene?.look(given);

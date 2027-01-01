@@ -173,13 +173,16 @@ Shader supplies `size` and the main output `image`.
 An input can also be named `image`.
 
 Shader uses the Image port for the texture named `image`, or for the first texture if none has that name.
-The remaining inputs go into `parameters` in declaration order.
+The remaining inputs appear in declaration order.
 For Disc, Radius comes first and Ink second.
 An unconnected control starts at the default in the code.
 A value of the wrong type leaves the picture outputs empty and puts a warning on the card.
 
 The additional outputs form a [group](io.md#input-groups) called `extras`.
 In [workspace.json](workspace.md#cables), Disc’s Glow is `extras0`.
+Connect inputs by their declared names, as in `"ink": "color.color"`.
+Use `image` for the texture on Shader’s Image port, whatever its declared name.
+For an input named `parameters` or a nontexture input named `image`, use `_parameters` or `_image`.
 A saved shader preset has its own typed ports.
 
 A numeric or vector declaration can specify a default, limits, and a unit.
@@ -238,7 +241,7 @@ Own size or a cable to Size overrides those dimensions.
 
 | Function | Result |
 | --- | --- |
-| `look(texture, at)` | The sampled color at this pixel. |
+| `look(texture, at)` | Gemma stretches the texture over the whole output and samples it at `at` in output pixels. To repeat it, use `look(image, fract(x) * size)` where each unit of `x` is one tile. |
 | `fromMiddle(at)` | The same point in pixels from the center, with positive y up. |
 | `toPixel(position)` | The point back in top-left pixel coordinates. |
 

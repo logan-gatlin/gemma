@@ -119,6 +119,16 @@ impl Document {
             let text = self.explain(error, &self.graph, None).text;
             found.entry(end.node).or_default().insert(end.port, text);
         }
+        for (id, spec) in self.live.interfaces() {
+            for port in spec.stray.difference(&spec.vacant) {
+                let card = self.title(&self.graph, id);
+                let text = format!("{card} has no input “{port}”.");
+                found
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(port.clone(), text);
+            }
+        }
         found
     }
 

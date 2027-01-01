@@ -3682,7 +3682,7 @@
       }
     },
     "star": {
-      "values": { "view": [-40, 30] },
+      "values": { "view": [-40, 30], "bevel": 30 },
       "inputs": { "path": "path.path" },
       "nodes": {
         "path": {

@@ -83,7 +83,13 @@ impl Handoff {
     }
 }
 
-pub type Assignments = BTreeMap<String, BTreeMap<String, Key>>;
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub enum Destination {
+    Computer(Key),
+    Browser(super::browser::Address),
+}
+
+pub type Assignments = BTreeMap<String, BTreeMap<String, Destination>>;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Book {

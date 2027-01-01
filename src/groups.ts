@@ -362,12 +362,17 @@ export default (api: Surroundings) => {
     }
     for (const crossing of imports) if (!sent.has(crossing.key)) read(crossing);
     if (retry.size) sim.state.retry = retry.union(new Set(sim.state.retry));
+    if (at !== null && at <= clocks.position(clock) + 5e-10 && clock.tick >= 0) {
+      sim.state.edited = true;
+      sim.state.late = Object.assign(new Map(sim.state.late), { intake });
+    }
     const work = start(sim, at, { ...options, scope: id, document: whole.plan, intake });
     group.tick = { ...work, dirty: new Set(), document: whole.plan, sim, sent };
   }
 
   function publish(group: Group, tick: Tick, state: State, time: number, progress: Progress) {
     const whole = live();
+    if (!progress.steps && state.observed) state = { ...state, samples: state.observed };
     tick.sim.state = state;
     if (tick.document !== whole.plan) state = new Simulation(group.plan, whole.hz, tick.sim).state;
     const visible = whole.state;
@@ -451,7 +456,10 @@ export default (api: Surroundings) => {
     }
     for (const group of here()) {
       if (group.tick) turn(group);
-      else if (marked && !drain && (time === null || joining !== undefined || group.clock.tick < 0 || moving && at + 5e-10 >= group.due)) begun.add(group);
+      else if (marked && !drain) {
+        const refresh = !moving && away.size && (state.edited || group.imports.some(entry => away.has(entry.from) && !sameValue(group.sent.get(entry.key)?.raw, incoming(entry))));
+        if (time === null || joining !== undefined || group.clock.tick < 0 || moving && at + 5e-10 >= group.due || refresh) begun.add(group);
+      }
     }
     for (const group of begun) {
       if (joining !== undefined) group.clock = state.clock;
@@ -469,6 +477,10 @@ export default (api: Surroundings) => {
     }
     const remote = marked && away.size && !here().some(() => true);
     if (remote && moving && !drain) steps = 1;
+    if (!moving && begun.size) {
+      state.edited = false;
+      changed = true;
+    }
     if (steps) {
       if (time === null && !running) state.clock = clocks.fixed(state.clock.tick + 1, hz, state.clock);
       else if (time !== null && moving) state.clock = clocks.live(state.clock, hz, at);
@@ -555,7 +567,8 @@ export default (api: Surroundings) => {
     },
     pending: () => groups.values().some(group => !!group.tick),
     drafts: () => groups.values().flatMap(({ tick }) => tick?.draft ? [tick.draft] : []),
-    fault: (id: string) => groups.values().flatMap(group => group.imports).find(entry => entry.reader === id && entry.stream.fault)?.stream.fault,
+    fault: (id: string) => groups.values().flatMap(group => group.imports).find(entry => entry.reader === id && entry.stream.fault)?.stream.fault
+      ?? groups.values().flatMap(group => group.exports).filter(entry => entry.wire.node === id).map(entry => ferry.fault(entry.id)).find(Boolean),
     held: () => groups.values().flatMap(({ sent, tick, imports }) => [...sent.values(), ...tick?.sent.values() ?? [], ...imports.map(entry => entry.stream.held)]).toArray().concat(arrived.values().toArray(), delayed.values().map(queue => queue.frames).toArray()),
   };
 };

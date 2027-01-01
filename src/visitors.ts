@@ -17,9 +17,44 @@ function frozen(text: string) {
   return root;
 }
 
+const CAPACITY = 12e6;
+export class Replies {
+  constructor(readonly id: number, readonly session: string) {}
+  private readonly waiting: { order: number; bytes: number; writer: string }[] = [];
+  private size = 0;
+  private ahead?: { by: object; count: number; size: number };
+
+  prepare(by: object, writer: string, text: string) {
+    const bytes = Buffer.byteLength(text);
+    if (this.ahead?.by !== by) this.ahead = { by, count: 0, size: 0 };
+    const check = (count: number, size: number) => {
+      if (this.waiting.length + count > LIMIT || this.size + size > CAPACITY)
+        throw `Visitor ${this.id} can have at most ${LIMIT} replies or ${CAPACITY / 1e6} MB waiting. Wait for the visitor to ask for more.`;
+    };
+    check(this.ahead.count + 1, this.ahead.size + bytes);
+    this.ahead.count++;
+    this.ahead.size += bytes;
+    return (order: number) => {
+      this.ahead = undefined;
+      check(1, bytes);
+      this.waiting.push({ order, bytes, writer });
+      this.size += bytes;
+    };
+  }
+
+  finish(through: number, failed: (writer: string) => void) {
+    while (this.waiting.length && (!through || this.waiting[0].order <= through)) {
+      const { bytes, writer } = this.waiting.shift()!;
+      this.size -= bytes;
+      if (!through) failed(writer);
+    }
+    return !this.waiting.length;
+  }
+}
+
 const empty = Object.freeze([]);
 export class Visitors {
-  readonly connected = new Set<number>();
+  readonly connected = new Map<number, Replies>();
   private readonly values = new Map<number, unknown>();
   private readonly messages: Message[] = [];
   private start = 0;
@@ -34,15 +69,15 @@ export class Visitors {
       if (what === "lost") {
         this.first = ++this.end;
       } else if (what === "present") {
-        const present = new Map<number, boolean>(JSON.parse(text!));
-        this.connected.clear();
+        const present = new Map<number, string | null>(JSON.parse(text!));
+        for (const id of this.connected.keys()) if (!present.get(id)) this.connected.delete(id);
         for (const id of this.values.keys()) if (!present.has(id)) this.values.delete(id);
-        for (const [id, online] of present) {
-          if (online) this.connected.add(id);
+        for (const [id, session] of present) {
+          if (session && this.connected.get(id)?.session !== session) this.connected.set(id, new Replies(id, session));
           if (!this.values.has(id)) this.values.set(id, null);
         }
       } else if (what === "came") {
-        this.connected.add(id);
+        this.connected.set(id, new Replies(id, text!));
         this.values.set(id, null);
       } else if (what === "sent") {
         let value: unknown;

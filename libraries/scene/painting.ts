@@ -67,7 +67,7 @@ export function arrived(objects: Objects): Objects {
   });
 }
 
-export const foreseePaint = () => foresee(() => [shading(program(standard.source)), measuring, casting, corner + packing, cornering, ...airs(), ...boxings, ...seatings, ...usings]);
+export const foreseePaint = () => foresee(() => [shading(program(standard.source)), measuring, casting, corner + packing, corner + gather, cornering, splatting, ...airs(), ...boxings, ...seatings, ...usings]);
 export const stageOf = (part: Pick<Part, "wires" | "cut">, stage: string) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
 export function paint(camera: View, size: Size & { readonly least?: number }, things: Objects, lamps: readonly Light[], shader: Shader, called?: (index: number) => string) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];

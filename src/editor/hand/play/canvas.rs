@@ -219,7 +219,7 @@ impl Player {
         }
     }
 
-    async fn settled(&mut self) -> Does<()> {
+    pub(super) async fn settled(&mut self) -> Does<()> {
         let since = Instant::now();
         self.until(SOON, "The canvas didn't come to rest.", |editor, _, _| {
             (editor.view_rests() && (editor.glides.rest() || since.elapsed() > GLIDES))
@@ -238,7 +238,8 @@ impl Player {
         })?;
         let by = journey.pull;
         let half = by * 0.5;
-        if self.holds()?.is_none()
+        if !self.hidden()
+            && self.holds()?.is_none()
             && half.x.abs() <= area.size.width
             && half.y.abs() <= area.size.height
             && self.zoom(journey.pivot, -1., journey.out).await?

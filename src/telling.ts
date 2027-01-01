@@ -1,7 +1,7 @@
 import { join, sep } from "node:path";
 import type { Late, Trouble } from "./types.ts";
 
-export default ({ budget, here }: { budget(): number; here(): string }) => {
+export default ({ budget, here, original }: { budget(): number; here(): string; original?(stack: string): string }) => {
   const moves: (readonly [from: string, to: string])[] = [];
   const troubleOf = (error: unknown): Trouble => typeof error === "object" && error || {};
   const tookTooLong = (error: unknown) => troubleOf(error).code === "ERR_SCRIPT_EXECUTION_TIMEOUT";
@@ -32,7 +32,8 @@ export default ({ budget, here }: { budget(): number; here(): string }) => {
       if (place) return clean(first.message + `\n    at ${place.file}:${place.line}:${place.column}`);
       const { message, name, stack } = known;
       const text = typeof error === "string" ? error : typeof message === "string" ? message || name : "The code threw " + error;
-      const lines = typeof stack === "string" ? locate(stack.replaceAll(here() + join("src", "ui.ts"), "ui.ts")).split("\n").filter(line => line.startsWith("    at ")) : [];
+      const frames = typeof stack === "string" ? locate(stack.replaceAll(here() + join("src", "ui.ts"), "ui.ts")) : "";
+      const lines = (original?.(frames) ?? frames).split("\n").filter(line => line.startsWith("    at "));
       const own = lines.filter(line => /[\\/]/.test(line) && !line.includes(here()));
       return clean([text || "Error", ...own.length || error instanceof Refused ? own : lines].join("\n"));
     } catch {

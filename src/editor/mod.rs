@@ -1380,7 +1380,7 @@ impl Editor {
                 self.positions.insert(id.clone(), *position);
                 self.order.push(id.clone());
                 if snapshot.routes.home(id) == self.open_group() {
-                    self.selected = HashSet::from([id.clone()]);
+                    self.select_card(id, false);
                 }
             }
         }
@@ -1754,6 +1754,7 @@ impl Editor {
 
     fn select_card(&mut self, id: &str, more: bool) {
         if !more {
+            self.selected_wire = None;
             self.selected.clear();
         }
         self.selected.insert(id.to_owned());

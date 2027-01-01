@@ -1,0 +1,32 @@
+{
+  "main": "backdrop",
+  "nodes": {
+    "pointer": { "kind": "@gemma/devices#pointer" },
+    "turn": {
+      "kind": "turn-by-hand",
+      "inputs": { "position": "pointer.position", "pressed": "pointer.pressed", "camera": "camera.camera" },
+      "values": { "initial": [8, -6, -10] }
+    },
+    "place": { "kind": "transform-3d", "inputs": { "rotation": "turn.rotation" } },
+    "cube": {
+      "kind": "mesh",
+      "values": { "shape": "Box", "width": 310, "height": 310, "depth": 310, "divisions": 1 }
+    },
+    "paint": { "kind": "material", "values": { "tint": [1, 0.57, 0.17, 1] } },
+    "object": {
+      "kind": "object",
+      "inputs": { "geometry": "cube.mesh", "material": "paint.material", "transform": "place.transform" }
+    },
+    "lens": { "kind": "lens", "values": { "size": [1020, 680] } },
+    "camera": { "kind": "camera", "inputs": { "lens": "lens.lens" } },
+    "render": { "kind": "render", "inputs": { "object0": "object.object", "camera": "camera.camera" } },
+    "backdrop": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image" },
+      "values": {
+        "source": "name Backdrop;\ninput image: texture;\ninput tint: color = #15363e;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * tint;\n}\n",
+        "size": [1020, 680]
+      }
+    }
+  }
+}

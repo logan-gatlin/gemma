@@ -437,14 +437,7 @@ impl Editor {
     pub(in crate::editor) fn petal_seat(&self, word: &str, cx: &App) -> Option<(Pos, bool)> {
         let choices = self.choices()?;
         let nine = self.nine(choices, cx);
-        let seat = |wanted: &dyn Fn(&Choice) -> bool| {
-            (0..SEATS).find(|seat| nine[*seat].as_ref().is_some_and(wanted))
-        };
-        let own = seat(&|own| own.text == word);
-        let more = own.is_none();
-        let seat = own.or_else(|| seat(&|own| matches!(own.item, Item::More)))?;
-        let bloom = &choices.now.bloom;
-        (!bloom.left(seat)).then(|| (bloom.spot(seat), more))
+        petal_seat(&nine, &choices.now.bloom, word)
     }
 
     pub(in crate::editor) fn asks_words(&self) -> bool {
@@ -840,4 +833,34 @@ impl Tabs {
 
 fn ring() -> Vec<gpui::BoxShadow> {
     vec![gpui::BoxShadow::new(px(0.), px(0.), rgb(CREAM).into()).spread_radius(px(1.5))]
+}
+
+fn petal_seat(nine: &nine::Nine, bloom: &flower::Bloom, word: &str) -> Option<(Pos, bool)> {
+    let seat = |wanted: &dyn Fn(&Choice) -> bool| {
+        (0..SEATS).find(|seat| nine[*seat].as_ref().is_some_and(wanted))
+    };
+    let own = seat(&|own| own.text == word);
+    let more = own.is_none();
+    let seat = own.or_else(|| seat(&|own| matches!(own.item, Item::More)))?;
+    (!bloom.left(seat)).then(|| (bloom.spot(seat), more))
+}
+
+#[test]
+fn the_hand_can_reach_open_and_leave_group_without_a_display_frame() {
+    let center = pos(535., 546.);
+    let now = Instant::now();
+    for (item, word) in [
+        (Item::Open("box".into()), "Open"),
+        (Item::Leave, "Leave group"),
+    ] {
+        let choices = vec![Choice::new(item, word), Choice::new(Item::More, "More")];
+        let menu = nine::arrange(choices, 0, nine::Heart::default());
+        let mut bloom = flower::Bloom::new(center, now);
+        bloom.fit(&menu, None);
+        motion::offscreen(|| bloom.step(now, center, flower::Pose::Open(None)));
+        let (at, more) = petal_seat(&menu, &bloom, word).unwrap();
+        assert!(!more);
+        let hit = bloom.touched(at).unwrap();
+        assert_eq!(menu[hit].as_ref().unwrap().text, word);
+    }
 }

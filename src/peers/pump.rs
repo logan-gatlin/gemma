@@ -146,6 +146,7 @@ struct Work {
 }
 
 pub struct Port {
+    browser: Option<std::sync::Weak<super::browser::Room>>,
     pub id: u64,
     pub told: Bell,
     pub release: Bell,
@@ -173,6 +174,7 @@ impl Default for Port {
     fn default() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
+            browser: None,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             told: Bell::default(),
             release: Bell::default(),
@@ -187,6 +189,13 @@ impl Default for Port {
 }
 
 impl Port {
+    pub fn browser(room: std::sync::Weak<super::browser::Room>) -> Self {
+        Self {
+            browser: Some(room),
+            ..Default::default()
+        }
+    }
+
     pub fn run(&self, next: Claim) {
         let mut work = lock(&self.work);
         if work.wanted != next || work.ticket == 0 {
@@ -333,6 +342,12 @@ impl Port {
     }
 
     pub fn put(&self, run: u64, mut items: Vec<Item>) -> bool {
+        if let Some(room) = &self.browser {
+            if let Some(room) = room.upgrade() {
+                room.put(run, items);
+            }
+            return true;
+        }
         let mut out = lock(&self.out);
         if !out.begin(run) {
             return false;

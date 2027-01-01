@@ -1156,8 +1156,32 @@ impl Editor {
     }
 
     pub(in crate::editor) fn finish_edits(&mut self, cx: &mut Context<Self>) {
-        if self.hidden && self.worker.waits() {
+        if self.worker.waits() {
             self.request_samples(cx);
+        }
+        let Some(mut wait) = self.worker.tries_again_in() else {
+            self.canvas.again = None;
+            return;
+        };
+        if self.canvas.again.is_none() {
+            self.canvas.again = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(wait).await;
+                    let next = this.update(cx, |this, cx| {
+                        let due = this.worker.tries_again_in();
+                        if let Some(left) = due.filter(|left| !left.is_zero()) {
+                            return Some(left);
+                        }
+                        this.canvas.again = None;
+                        if due.is_some() && !this.worker.retired() {
+                            this.request_samples(cx);
+                        }
+                        None
+                    });
+                    let Ok(Some(left)) = next else { break };
+                    wait = left;
+                }
+            }));
         }
     }
 
@@ -1184,11 +1208,8 @@ impl Editor {
         }
         let hand = self.drag.as_ref().and_then(Drag::control);
         let hand = hand.map(|target| target.node.clone());
-        let asked = self
-            .worker
-            .request_view(self.canvas.sampled.clone(), wire, hand);
-        self.canvas.again = Self::redraw_after(self.worker.tries_again_in(), cx);
-        asked
+        self.worker
+            .request_view(self.canvas.sampled.clone(), wire, hand)
     }
 
     fn shown_by<'a>(&'a self, id: &'a String) -> impl Iterator<Item = &'a String> {

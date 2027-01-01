@@ -189,6 +189,9 @@ pub(super) enum Item {
     Share,
     Watch(Key),
     Give(String, Option<Key>),
+    Browser(String, bool),
+    OpenBrowser(String),
+    CopyBrowser(String),
     Screens(String, Vec<String>, bool),
     Meet(String, String, SocketAddr),
     Address(String),
@@ -1516,8 +1519,25 @@ impl Editor {
                     cx.emit(crate::editor::tabs::TabEvent::Watch(key));
                 }
             }
-            Item::Give(group, key) => self.worker.fleet.give(&group, key),
-            Item::Meet(group, name, place) => self.worker.fleet.meet(&name, place, &group),
+            Item::Give(group, key) => self
+                .worker
+                .run_on(group, move |fleet, id| fleet.give(id, key)),
+            Item::Browser(group, network) => self
+                .worker
+                .run_on(group, move |fleet, id| fleet.browser(id, network)),
+            Item::CopyBrowser(group) => {
+                if let Some((link, _)) = self.worker.fleet.link(&group) {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
+                }
+            }
+            Item::OpenBrowser(group) => {
+                if let Some((link, _)) = self.worker.fleet.link(&group) {
+                    cx.open_url(&link);
+                }
+            }
+            Item::Meet(group, name, place) => self
+                .worker
+                .run_on(group, move |fleet, id| fleet.meet(&name, place, id)),
             Item::Address(group) => self.name_address(group, press, window, cx),
             Item::Ungroup => self.ungroup_selection(),
             Item::Replace => self.toggle_library(true, None, window, cx),

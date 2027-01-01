@@ -115,12 +115,11 @@
     "shape-6": {
       "kind": "shape",
       "values": {
-        "shape": "Polygon",
-        "width": 230,
-        "height": 230,
-        "position": [300, -155],
-        "sides": 5,
-        "cornerRadius": 30
+        "shape": "Star",
+        "width": 285,
+        "height": 285,
+        "position": [300, -165],
+        "cornerRadius": 12
       }
     }
   }

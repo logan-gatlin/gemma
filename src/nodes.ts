@@ -139,7 +139,7 @@ export default (given: Given) => {
 
   function hang(id: string, port: string, onto: Canvas, old: unknown) {
     const { samples, observed = samples } = graph.live.state, handle = observed.get(id)?.value?.[port] ?? null;
-    if (!isPicture(handle)) return { handle: null };
+    if (!isPicture(handle)) return { empty: true };
     pace.shown(graph.live.state.clock.tick);
     if (handle === old) return { handle: null };
     const { hang, pictureOf } = graphics("pass.ts");
@@ -1183,7 +1183,7 @@ export default (given: Given) => {
           addresses.samples.reset();
           published.clear();
         }
-        forgetRows(next.plan);
+        forgetRows(next.plan, away);
         for (const step of graph.live.plan.values()) {
           const { id, def, entry } = step, current = next.plan.get(id);
           steps.detach(step, current);
@@ -1209,6 +1209,12 @@ export default (given: Given) => {
       }
       case "portCap":
         return JSON.stringify(portCap());
+      case "reload": {
+        addresses.refresh();
+        const stale = graph.live.plan.keys().filter(id => addresses.stampsOf(id).some(([, stamp]) => stamp === null));
+        revive(stale);
+        return;
+      }
       case "refresh":
         return withFreshBuffers(() => finish(refresh(arg, config), "live"));
       case "shutdown": return shutdown();

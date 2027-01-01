@@ -48,7 +48,7 @@
     "extrude": {
       "kind": "extrude",
       "inputs": { "path": "path.path" },
-      "values": { "depth": 130 }
+      "values": { "depth": 130, "bevel": 34 }
     },
     "path": {
       "kind": "@gemma/graphics#path",

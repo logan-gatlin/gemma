@@ -40,7 +40,7 @@
       "Surface": ["material", "wrap-drawing", "surface-shader"],
       "Camera": ["render", "camera", "lens", "window-camera", "project-point", "pick-object", "fit-projector"],
       "Light": ["lamp", "sun", "ambient-light"],
-      "Move": ["object", "transform-3d", "transform", "parent", "look-at", "animation", "rigid-bodies", "attach-to-surface", "apply-transform", "motion-map"],
+      "Move": ["object", "transform-3d", "turn-by-hand", "transform", "parent", "look-at", "animation", "rigid-bodies", "attach-to-surface", "apply-transform", "motion-map"],
       "Many": ["distribute", "instance", "color-from-picture", "pose", "connect"],
       "Particles": ["particles", "force", "trail"]
     },
@@ -55,6 +55,7 @@
       "object": "./object.ts",
       "transform": "./transform.ts",
       "transform-3d": "./transform-3d.ts",
+      "turn-by-hand": "./turn-by-hand.ts",
       "apply-transform": "./apply-transform.ts",
       "parent": "./parent.ts",
       "look-at": "./look-at.ts",

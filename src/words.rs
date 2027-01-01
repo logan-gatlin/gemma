@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use crate::{Literal, Ports, Shape};
+use crate::{Literal, Shape};
 
 const CHOICES: usize = 4;
 
@@ -326,40 +326,77 @@ pub fn a_kind(shape: &Shape) -> String {
     Noun::of(shape).one
 }
 
-fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
-    let missing = |fields: &'a Ports, whole: fn(Ports) -> Shape| {
-        let taken = |(key, shape): &(&String, &Shape)| {
-            let part = Ports::from([((*key).clone(), (*shape).clone())]);
-            whole(part).accepts(actual)
-        };
-        fields.iter().find(|field| !taken(field))
-    };
-    let field = match (expected, actual) {
-        (Shape::Union { union }, _) => {
-            return union.iter().find_map(|shape| lacking(shape, actual));
+fn field_problem(taker: &str, port: &str, expected: &Shape, actual: &Shape) -> Option<String> {
+    use Shape::*;
+    match (expected, actual) {
+        (_, Union { union }) => union
+            .iter()
+            .filter(|part| !expected.accepts_item(part))
+            .find_map(|part| field_problem(taker, port, expected, part)),
+        (Union { union }, _) => union
+            .iter()
+            .find_map(|part| field_problem(taker, port, part, actual)),
+        (Mesh { mesh }, Mesh { mesh: given }) => mesh
+            .iter()
+            .find(|(key, need)| given.get(*key).is_none_or(|part| !need.accepts_item(part)))
+            .map(|(key, _)| format!("{taker} needs a mesh with “{key}”.")),
+        (Record { fields, .. }, Record { fields: given, .. }) => {
+            let mut reasons = vec![];
+            for (key, field) in fields {
+                let (need, optional) = match field {
+                    Optional { optional } => (optional.as_ref(), true),
+                    _ => (field, false),
+                };
+                let part = match given.get(key) {
+                    None if optional => continue,
+                    None => {
+                        reasons.push(format!(
+                            "{port} needs “{key}”, but the output has no such field."
+                        ));
+                        continue;
+                    }
+                    Some(Optional { optional: part }) if optional => part,
+                    Some(Optional { .. }) => {
+                        reasons.push(format!(
+                            "{port} needs “{key}”, but the output can leave it out."
+                        ));
+                        continue;
+                    }
+                    Some(part) => part,
+                };
+                let fits = |part: &Shape| {
+                    if optional {
+                        need.accepts(part)
+                    } else {
+                        need.accepts_item(part)
+                    }
+                };
+                let other = match part {
+                    Union { union } => union.iter().find(|part| !fits(part)),
+                    _ => (!fits(part)).then_some(part),
+                };
+                let Some(other) = other else { continue };
+                if let Some(reason) = field_problem(taker, port, need, other) {
+                    reasons.push(reason);
+                    continue;
+                }
+                let (wanted, got) = (a_kind(need), a_kind(other));
+                let when = if optional { " when present" } else { "" };
+                reasons.push(if wanted == got {
+                    format!("{port} can't use the output’s “{key}” field.")
+                } else {
+                    format!(
+                        "{port} needs {wanted} for “{key}”{when}, but the output can give {got}."
+                    )
+                });
+            }
+            (!reasons.is_empty()).then(|| reasons.join(" "))
         }
-        (Shape::Mesh { mesh }, Shape::Mesh { .. }) => missing(mesh, |mesh| Shape::Mesh { mesh }),
-        (
-            Shape::Record {
-                fields,
-                name: Some(name),
-                ..
-            },
-            Shape::Record {
-                name: Some(given), ..
-            },
-        ) if name == given => missing(fields, |fields| Shape::Record {
-            fields,
-            index: None,
-            name: None,
-            word: None,
-        }),
         _ => match (expected.list(), actual.list()) {
-            (Some((_, items)), Some((_, given))) => return lacking(items, given),
+            (Some((_, items)), Some((_, given))) => field_problem(taker, port, items, given),
             _ => None,
         },
-    };
-    field.map(|(key, _)| key.as_str())
+    }
 }
 
 fn members(shape: &Shape) -> Vec<&Shape> {
@@ -447,15 +484,11 @@ fn arrival(expected: &Shape, actual: &Shape) -> Noun {
 }
 
 pub fn refusal(taker: &str, port: &str, expected: &Shape, actual: &Shape) -> String {
-    if let Some(part) = lacking(expected, actual) {
-        let mut whole = actual;
-        while let Some((_, items)) = whole.list() {
-            whole = items;
-        }
-        return format!("{taker} needs {} with “{part}”.", a_kind(whole));
+    if let Some(reason) = field_problem(taker, port, expected, actual) {
+        return reason;
     }
     let given = arrival(expected, actual).one;
-    match wanted(expected) {
+    match wanted(expected).filter(|wanted| *wanted != given) {
         Some(wanted) => format!("{port} takes {wanted}, not {given}."),
         None => format!("{taker} can't use {given} here."),
     }
@@ -650,6 +683,58 @@ mod tests {
     }
 
     #[test]
+    fn a_record_input_names_the_fields_that_can_arrive_with_another_type() {
+        let record = |fields: serde_json::Value| -> Shape {
+            serde_json::from_value(json!({"type":"struct","fields":fields})).unwrap()
+        };
+        let mesh = json!({"type":"mesh","mesh":{}});
+        let lines = json!({"type":"struct","name":"lines","fields":{}});
+        let optional = json!({"type":"optional","optional":{"type":"number"}});
+        let input = record(json!({"geometry":mesh,"material":optional}));
+        let output =
+            record(json!({"geometry":{"type":"union","union":[mesh,lines]},"material":optional}));
+        assert!(!input.can_wire(&output));
+        assert_eq!(
+            refusal("Probe", "Shape", &input, &output),
+            "Shape needs a mesh for “geometry”, but the output can give lines."
+        );
+    }
+
+    #[test]
+    fn a_list_names_the_field_that_does_not_fit() {
+        let list = |amount| -> Shape {
+            serde_json::from_value(
+                json!({"type":"array","items":{"type":"struct","fields":{"amount":amount}}}),
+            )
+            .unwrap()
+        };
+        let number = json!({"type":"number"});
+        let text = json!({"type":"string"});
+        let optional = |part| json!({"type":"optional","optional":part});
+        for (input, output, reason) in [
+            (
+                number.clone(),
+                json!({"type":"union","union":[number,text]}),
+                "Data needs a number for “amount”, but the output can give text.",
+            ),
+            (
+                optional(number.clone()),
+                optional(text),
+                "Data needs a number for “amount” when present, but the output can give text.",
+            ),
+            (
+                number.clone(),
+                optional(number),
+                "Data needs “amount”, but the output can leave it out.",
+            ),
+        ] {
+            let (input, output) = (list(input), list(output));
+            assert!(!input.can_wire(&output));
+            assert_eq!(refusal("Probe", "Data", &input, &output), reason);
+        }
+    }
+
+    #[test]
     fn types_read_like_words() {
         let numbers =
             |length| json!({"type": "vector", "length": length, "items": {"type": "number"}});
@@ -801,8 +886,14 @@ mod tests {
             camera(json!({"type": "number"})),
             camera(json!({"type": "boolean"})),
         ];
-        assert_eq!(lacking(&given[0], &given[1]), Some("depth"));
-        assert_eq!(lacking(&given[0], &given[0]), None);
+        assert_eq!(
+            refusal("Render", "Camera", &given[0], &given[1]),
+            "Camera needs a number for “depth”, but the output can give true or false."
+        );
+        assert_eq!(
+            field_problem("Render", "Camera", &given[0], &given[0]),
+            None
+        );
         let picture = serde_json::from_value(picture).unwrap();
         assert_eq!(kind_of("Image", &picture), None);
         assert_eq!(kind_of("Shape", &picture).unwrap(), "image");

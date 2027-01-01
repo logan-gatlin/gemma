@@ -150,11 +150,12 @@ export function region(rings: readonly (readonly { readonly x: number; readonly 
   }
   return {
     cell, x: xs.map(n => n * cell), y: ys.map(n => n * cell),
-    islands: islands.map(({ loops }) => ({ loops, ...fill(loops, side, xs, ys) })),
+    islands: islands.map(({ loops }) => ({ loops, ...fill(loops, xs, ys) })),
   };
 }
 
-function fill(loops: readonly (readonly Border[])[], side: (a: number, b: number, c: number) => number, xs: Numbers, ys: Numbers) {
+export function fill(loops: readonly (readonly Border[])[], xs: Numbers, ys: Numbers) {
+  const side = (a: number, b: number, c: number) => area(xs[a], ys[a], xs[b], ys[b], xs[c], ys[c]);
   const link = (edges: readonly Border[]) => {
     const nodes = edges.map(edge => ({ p: edge.from, edge }) as Node);
     nodes.forEach((node, i) => { node.next = nodes[(i + 1) % nodes.length], node.next.before = node; });

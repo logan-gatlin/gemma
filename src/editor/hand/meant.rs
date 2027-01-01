@@ -141,6 +141,7 @@ impl Sight<'_> {
                 self.note(&mut meant, card, |side, _| side == Side::Setting);
             }
             Deed::Project(_)
+            | Deed::Go(_)
             | Deed::View(_)
             | Deed::Point { .. }
             | Deed::Menu(Menu { say: Some(_), .. }) => {}

@@ -2,6 +2,11 @@ import type { Kind, Picker } from "./schemes.ts";
 
 export type Scheme = { readonly kind?: Kind; readonly read: Picker | null; readonly write: Picker | null; readonly speed?: number; readonly most?: number; readonly socket?: boolean; readonly own?: boolean } & ({ readonly page: true } | { readonly noun: string });
 
+export const denied = {
+  openFilm: "A web page can't play films yet",
+  vectorFile: "A web page can't read vector files yet",
+};
+
 const all = {
   "http:": { kind: "web", read: "line", write: null, page: true },
   "https:": { kind: "web", read: "line", write: null, page: true },

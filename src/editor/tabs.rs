@@ -353,7 +353,7 @@ impl Tabs {
             seeks: None,
         };
         Self::hear(&front, window, cx);
-        front.update(cx, |front, cx| front.come_back(true, cx));
+        front.update(cx, |front, cx| front.come_back(true, window, cx));
         tabs.prepare(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let mut asked = asked.await.flatten();
@@ -946,7 +946,7 @@ impl Tabs {
         if to.read(cx).visit.is_none() {
             self.focus.focus(window, cx);
         }
-        to.update(cx, |to, cx| to.come_back(anew, cx));
+        to.update(cx, |to, cx| to.come_back(anew, window, cx));
         self.load_chat(cx);
         self.bring_chat(cx);
         self.show_controls(cx);
@@ -1004,7 +1004,7 @@ impl Tabs {
         self.ways.go(true, cx);
     }
 
-    fn stand_still(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stand_still(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let front = (!self.at_home()).then_some(&self.front);
         self.ways.settle(front, cx);
         self.settled = false;
@@ -2241,7 +2241,7 @@ impl Tabs {
                 let new = self.editor(at, window, cx);
                 self.front = new.clone();
                 self.show_controls(cx);
-                new.update(cx, |new, cx| new.come_back(false, cx));
+                new.update(cx, |new, cx| new.come_back(false, window, cx));
                 self.ways.swap(&old, &new);
             }
         }

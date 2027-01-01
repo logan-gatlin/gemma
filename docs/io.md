@@ -698,6 +698,9 @@ export default class Vote {
 Choose `vote.html` for Page.
 In it, load `/gemma.js` to send and receive values.
 The visitor’s number is `gemma.id` while connected.
+When you edit the page or a file it loaded from Gemma, `/gemma.js` updates style sheets in place and reloads the page for other changes.
+With session storage, Gemma keeps your visitor number and tries to restore the scroll position and form entries present when the page loads.
+It skips passwords, hidden fields, and files.
 
 ```text
 <script src="/gemma.js"></script>
@@ -713,6 +716,16 @@ The visitor’s number is `gemma.id` while connected.
 New visitors get the last such value when they join.
 `write("server:8080/3", value)` sends just to visitor 3 if connected.
 A private reply isn’t saved for later.
+
+Both `write` and Web Server’s Broadcast input take JSON values such as text, numbers, lists, and records.
+You can’t send a picture directly.
+Each message can be at most 1 MB.
+A slow visitor gets only the latest broadcast.
+Private replies go in order.
+If more than 1,024 replies or 12 MB would be waiting for one visitor, the sending card shows an error.
+Until you set `gemma.onmessage`, the page keeps the last 64 messages it receives.
+Until it connects, the page keeps the last 1,024 messages you send with `gemma.send`.
+The browser console warns you if either queue drops a message.
 
 To serve a folder with its own `index.html`, end the path in `/`.
 Anyone on the chosen network can read the visible files in that folder.

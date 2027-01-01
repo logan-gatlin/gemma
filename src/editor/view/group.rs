@@ -146,8 +146,15 @@ impl Editor {
         .size_full();
         let field = self.name_field(&Input::Name(Target::new(id, "")), 20., scale, cx);
         let high = f32::from(data.layout.bounds.size.height);
-        let room =
-            f32::from(data.layout.header.size.width) - if group.independent { 80. } else { 0. };
+        let link = self.worker.fleet.link(id);
+        let room = f32::from(data.layout.header.size.width)
+            - if link.is_some() {
+                145.
+            } else if group.independent {
+                80.
+            } else {
+                0.
+            };
         let name = field.unwrap_or_else(|| {
             let name = single_line(self.film_waits(id).unwrap_or(&group.name));
             let mut font = gpui::font(fonts::SLAB);
@@ -175,7 +182,11 @@ impl Editor {
                 .children(hint);
             Self::renames(title, id, cx)
         });
-        let title = Bounds::centered_at(data.layout.header.center(), size(px(room), px(51.)));
+        let mut center = data.layout.header.center();
+        if link.is_some() {
+            center.x += px(16.);
+        }
+        let title = Bounds::centered_at(center, size(px(room), px(51.)));
         let mut card = self
             .grabbable(column().relative().size_full(), cx)
             .child(behind)
@@ -211,6 +222,37 @@ impl Editor {
             card = card.child(mark);
         }
         if group.independent {
+            if let Some((url, _)) = link {
+                let hint = self.hover_tip(format!("browser:{}", self.spot(id)), "Open in browser");
+                card = card.child(
+                    column()
+                        .absolute()
+                        .left(u(42.))
+                        .w(u(102.))
+                        .items_center()
+                        .justify_center()
+                        .top(u(high - 68.))
+                        .h(u(48.))
+                        .text_size(u(17.).max(px(11.)))
+                        .line_height(u(19.).max(px(12.)))
+                        .text_color(rgb(INK))
+                        .underline()
+                        .cursor_pointer()
+                        .children(if scale < 0.5 {
+                            vec!["↗"]
+                        } else {
+                            vec!["Open in", "browser"]
+                        })
+                        .children(hint)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                cx.open_url(&url);
+                            }),
+                        ),
+                );
+            }
             let sticker = self.machine_sticker(id, scale, cx);
             card = card.child(
                 sticker

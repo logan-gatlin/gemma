@@ -374,3 +374,31 @@ async fn the_corners_of_a_window_are_the_corners_of_its_picture() {
         json!([[0., 0.], [w, 0.], [w, h], [0., h]]),
     );
 }
+
+#[tokio::test]
+async fn turning_by_hand_keeps_the_last_turn_until_reset() {
+    let engine = library(&["turn-by-hand"]).await;
+    let mut hand = crate::hand::Hand::new(engine, graph(json!({"h":{"kind":"turn-by-hand"}})));
+    let start = json!([42, 90, 217]);
+    hand.set(json!({"initial":start,"pressed":true,"position":[100,100]}));
+    assert_eq!(hand.output("rotation"), &start);
+    hand.set(json!({"position":[250,100]}));
+    let held = hand.output("rotation").clone();
+    assert_ne!(held, start);
+    assert_eq!(hand.saved("initial"), &start);
+    hand.set(json!({"pressed":false,"position":[0,0]}));
+    hand.set(json!({"pressed":true,"position":[-50,20]}));
+    assert_eq!(hand.output("rotation"), &held);
+    hand.set(json!({"reset":true}));
+    assert_eq!(hand.output("rotation"), &start);
+    hand.set(json!({"pressed":false,"reset":false}));
+    hand.pull(0, &[[20., 0.], [40., 0.]]);
+    let turned = hand.output("rotation").clone();
+    assert_ne!(turned, start);
+    assert_eq!(hand.saved("initial"), &turned);
+    hand.set(json!({"pressed":true}));
+    hand.set(json!({"position":[20,20]}));
+    assert_ne!(hand.output("rotation"), &turned);
+    hand.set(json!({"reset":true}));
+    assert_eq!(hand.output("rotation"), &turned);
+}

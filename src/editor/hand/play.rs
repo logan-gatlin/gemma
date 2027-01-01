@@ -23,7 +23,7 @@ use super::{
     step::{Beside, Deed, Menu, Of, Spot, Whom, told},
     wrist::{Beat, How, Stroke, Wrist, slow},
 };
-use crate::settings;
+use crate::{editor::motion, settings};
 use futures::{channel::oneshot, future::select};
 use gemma::{Aimed, Connection, Endpoint};
 use gpui::{
@@ -101,6 +101,7 @@ pub enum Term {
 
 pub struct Player {
     tabs: WeakEntity<Tabs>,
+    waiting_frame: std::rc::Rc<std::cell::Cell<Option<Instant>>>,
     cx: AsyncWindowContext,
     guest: usize,
     term: Term,
@@ -121,6 +122,9 @@ pub fn reading(text: &str) -> u64 {
 impl Player {
     pub fn new(tabs: WeakEntity<Tabs>, cx: &AsyncWindowContext, guest: usize, term: Term) -> Self {
         Self {
+            waiting_frame: tabs
+                .read_with(cx, |tabs, _| tabs.hand.waiting_frame.clone())
+                .unwrap_or_default(),
             tabs,
             cx: cx.clone(),
             guest,
@@ -158,6 +162,10 @@ impl Player {
                 Ok(()) => continue,
                 Err(Stop::Fails(why)) => id.zip(Some((why, false))),
                 Err(Stop::Slipped) => id.zip(Some((SLIPPED.into(), false))),
+                Err(Stop::Late(_)) if self.hidden() => id.zip(Some((
+                    "The window is hidden and the control did not appear.".into(),
+                    true,
+                ))),
                 Err(Stop::Late(why)) => id.zip(Some((why.into(), true))),
                 Err(Stop::Halt | Stop::Resized) => None,
             };
@@ -367,6 +375,34 @@ impl Player {
     async fn play(&mut self, deed: &Deed) -> Does<()> {
         match deed {
             Deed::Project(project) => self.project(project).await,
+            Deed::Go(card) => {
+                let Some(id) = card.id.as_deref() else {
+                    return fails("The card is not there.");
+                };
+                self.desk(|editor, window, cx| {
+                    let view = editor.canvas_size(window);
+                    editor.go_to(id, view);
+                    let goal = editor.frame_for(&Of::Cards(vec![card.clone()]), window)?;
+                    editor.move_view(goal);
+                    editor.redraw(cx);
+                    cx.notify();
+                    Ok(())
+                })?
+                .map_err(Stop::Fails)?;
+                self.settled().await?;
+                let seen = self.desk(|editor, window, cx| {
+                    let view = placement::window(editor.canvas_size(window));
+                    editor.here(id)
+                        && editor.card_seen(id).is_some_and(|bounds| {
+                            bounds.intersects(&view)
+                                && editor.canvas_at(bounds.intersect(&view).center(), window, cx)
+                        })
+                })?;
+                if !seen {
+                    return fails(format!("{} is still out of sight.", card.name));
+                }
+                self.land(format!("Went to {}.", card.name))
+            }
             Deed::View(of) => {
                 self.fit(of).await?;
                 let view = self.desk(|editor, window, _| editor.canvas_size(window))?;
@@ -428,16 +464,68 @@ impl Player {
         }
     }
 
+    fn hidden(&mut self) -> bool {
+        self.waiting_frame
+            .get()
+            .is_some_and(|at| at.elapsed() >= Duration::from_millis(350))
+            || self
+                .cx
+                .update(|window, _| !window.is_visible())
+                .unwrap_or_default()
+    }
+
+    fn layout(&mut self) -> Does<()> {
+        self.stands()?;
+        self.tabs
+            .update_in(&mut self.cx, |tabs, window, cx| {
+                if tabs.ways.open() || tabs.ways.moving() {
+                    tabs.stand_still(window, cx);
+                    cx.notify();
+                }
+                tabs.front.update(cx, |editor, cx| {
+                    editor.rouse(cx);
+                    if !editor.shifts.idle() {
+                        editor.give_way();
+                        editor.redraw(cx);
+                        cx.notify();
+                    }
+                    editor.finish_edits(cx);
+                });
+            })
+            .map_err(|_| Stop::Halt)?;
+        self.cx
+            .update(|window, cx| {
+                if window.is_dirty() {
+                    motion::offscreen(|| window.draw(cx).clear(cx));
+                }
+            })
+            .map_err(|_| Stop::Halt)
+    }
+
     async fn frame(&mut self) -> Does<()> {
-        let (tell, told) = oneshot::channel::<()>();
-        let asked = self.cx.update(|window, _| {
-            window.on_next_frame(move |_, _| {
-                let _ = tell.send(());
-            });
-        });
-        asked.map_err(|_| Stop::Halt)?;
-        let late = self.cx.background_executor().timer(LATE);
-        select(told, Box::pin(late)).await;
+        if self.hidden() {
+            self.layout()?;
+            self.cx
+                .background_executor()
+                .timer(Duration::from_millis(4))
+                .await;
+        } else {
+            let (tell, told) = oneshot::channel::<()>();
+            let waiting = self.waiting_frame.clone();
+            self.cx
+                .update(|window, _| {
+                    if waiting.get().is_none() {
+                        waiting.set(Some(Instant::now()));
+                    }
+                    window.on_next_frame(move |_, _| {
+                        waiting.set(None);
+                        let _ = tell.send(());
+                    });
+                })
+                .map_err(|_| Stop::Halt)?;
+            let late = self.cx.background_executor().timer(LATE);
+            select(told, Box::pin(late)).await;
+        }
         self.stands()?;
         if let Some(size) = self.aiming
             && self
@@ -453,7 +541,7 @@ impl Player {
     async fn pause(&mut self, milliseconds: u64) -> Does<()> {
         let end = Instant::now() + Duration::from_millis(milliseconds);
         self.stands()?;
-        while Instant::now() < end {
+        while Instant::now() < end && !self.hidden() {
             self.frame().await?;
         }
         Ok(())
@@ -466,9 +554,15 @@ impl Player {
         self.stands()?;
         let front = self.tabs.read_with(&self.cx, |tabs, _| tabs.front.clone());
         let front = front.map_err(|_| Stop::Halt)?;
-        let done = self
-            .cx
-            .update(|window, cx| front.update(cx, |editor, cx| work(editor, window, cx)));
+        let hidden = self.hidden();
+        let done = self.cx.update(|window, cx| {
+            let run = || front.update(cx, |editor, cx| work(editor, window, cx));
+            if hidden {
+                motion::offscreen(run)
+            } else {
+                run()
+            }
+        });
         done.map_err(|_| Stop::Halt)
     }
 
@@ -511,7 +605,11 @@ impl Player {
         &mut self,
         mut seek: impl FnMut(&mut Editor, &mut Context<Editor>) -> Option<Pos>,
     ) -> Does<Pos> {
-        let rests = RESTS.mul_f32(self.slow);
+        let rests = if self.hidden() {
+            Duration::ZERO
+        } else {
+            RESTS.mul_f32(self.slow)
+        };
         let mut last: Option<(Pos, Instant)> = None;
         let mut seen: Option<Instant> = None;
         self.until(SOON, "It isn't in sight.", |editor, _, cx| {
@@ -535,6 +633,10 @@ impl Player {
     }
 
     async fn beat(&mut self, beat: Beat) -> Does<()> {
+        if self.hidden() {
+            self.layout()?;
+            return self.stands();
+        }
         let slow = self.slow;
         let long = self.wrist(|wrist| wrist.beat(beat, slow))?;
         self.pause(long.as_millis() as u64).await
@@ -552,8 +654,14 @@ impl Player {
             return Ok(());
         }
         self.stands()?;
+        let visible = !self.hidden();
         let sent = self.cx.update(|window, cx| {
-            crate::touch::by_guest(|| window.dispatch_event(event, cx));
+            let send = || crate::touch::by_guest(|| window.dispatch_event(event, cx));
+            if visible {
+                send();
+            } else {
+                motion::offscreen(send);
+            }
         });
         sent.map_err(|_| Stop::Halt)
     }
@@ -605,6 +713,12 @@ impl Player {
             let Some(to) = self.desk(|editor, _, cx| goal(editor, cx))? else {
                 return fails("It went out of sight.");
             };
+            if self.hidden() {
+                if how == How::Pull {
+                    self.check_pull(to)?;
+                }
+                return self.move_to(to);
+            }
             if reach.is_none() {
                 reach = Some((
                     to,
@@ -801,7 +915,13 @@ impl Player {
 
     async fn write(&mut self, text: &str) -> Does<()> {
         let slow = self.slow;
-        let strokes = self.wrist(|wrist| wrist.types(text, slow))?;
+        let strokes = if self.hidden() {
+            text.chars()
+                .map(|letter| (Stroke::Letter(letter), Duration::ZERO))
+                .collect()
+        } else {
+            self.wrist(|wrist| wrist.types(text, slow))?
+        };
         let mut late = Instant::now();
         for (stroke, pace) in strokes {
             let takes = self.desk(|editor, _, cx| {

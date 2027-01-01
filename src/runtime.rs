@@ -1634,6 +1634,10 @@ impl LiveGraph {
         })
     }
 
+    pub fn live_steps(&self) -> impl Iterator<Item = &[u8]> {
+        self.engine.runtime.live_steps()
+    }
+
     pub fn share(&mut self, share: Share, graph: &Graph) -> Result<bool, Error> {
         if self.share == share {
             return Ok(false);

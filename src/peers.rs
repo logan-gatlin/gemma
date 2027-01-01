@@ -1,4 +1,5 @@
 mod book;
+mod browser;
 mod cards;
 mod clock;
 mod direct;

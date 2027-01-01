@@ -1,12 +1,12 @@
 import type { Vector4 } from "@gemma/core";
-import { region, type Border } from "./region.ts";
+import { fill, region, type Border } from "./region.ts";
 import { extent, parts, trace, type Part } from "./trace.ts";
 import type { Path } from "@gemma/graphics/knots.ts";
 
 export interface Spot { readonly point: number; readonly at: number; readonly u: number; readonly nx: number; readonly ny: number }
 export interface Wall { readonly edge?: Border; readonly part: Part; readonly contour: number; readonly backward: boolean; readonly open?: boolean; readonly length: number; readonly stops: Spot[]; number: number; before?: Wall; after?: Wall }
 interface Corner { readonly point: number; readonly wall?: Wall; readonly step?: number; readonly twin: number | undefined }
-export interface Cap { readonly number: number; readonly triangles: readonly number[]; readonly corners: readonly Corner[] }
+export interface Cap { readonly number: number; readonly loops: readonly (readonly Border[])[]; readonly triangles: readonly number[]; readonly corners: readonly Corner[]; inset(x: number[], y: number[]): Cap }
 export type Section = ReturnType<typeof section>;
 const { abs, hypot, max, min } = Math;
 
@@ -47,12 +47,16 @@ export function section(path: Path, steps: number, { open = false } = {}) {
   const numbers = new Set<number>();
   let spare = path.contours.length;
   for (const { loops, triangles, way } of islands) {
-    const [outline] = loops.map(around), start = way.findIndex(({ edge }) => edge === outline[0].edge);
-    const nodes = [...way.slice(start), ...way.slice(0, start)], places = new Map(nodes.map((node, i): [typeof node | undefined, number] => [node, i]));
-    const corners = nodes.map(({ p, edge, twin }) => ({ point: p, ...spots.get(edge), twin: places.get(twin) }));
+    const [outline] = loops.map(around);
     const own = min(...outline.map(wall => wall.contour)), number = numbers.has(own) ? spare++ : own;
     numbers.add(number);
-    caps.push({ number, triangles, corners });
+    const coverCap = ({ triangles, way }: ReturnType<typeof fill>): Cap => {
+      const start = way.findIndex(({ edge }) => edge === outline[0].edge);
+      const nodes = [...way.slice(start), ...way.slice(0, start)], places = new Map(nodes.map((node, i): [typeof node | undefined, number] => [node, i]));
+      const corners = nodes.map(({ p, edge, twin }) => ({ point: p, ...spots.get(edge), twin: places.get(twin) }));
+      return { number, loops, triangles, corners, inset: (x, y) => coverCap(fill(loops, x, y)) };
+    };
+    caps.push(coverCap({ triangles, way }));
   }
   if (open) all.forEach((parts, contour) => {
     if (path.contours[contour].closed) return;

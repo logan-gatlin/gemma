@@ -12,6 +12,17 @@ pub(super) fn told(home: &Home) -> String {
     let Some(name) = home.name.as_ref().filter(|_| home.trouble.is_none()) else {
         return String::new();
     };
+    if name == "Browser" && home.key.is_none() {
+        return match (home.lamp, home.late) {
+            (Lamp::On, Some(late)) => format!(
+                "Runs in the browser, {:.1} ms away",
+                late.as_secs_f64() * 1e3
+            ),
+            (Lamp::On, None) => "Runs in the browser".into(),
+            (Lamp::Loads, _) => "Getting the page ready".into(),
+            (Lamp::Off, _) => "Waiting for a browser".into(),
+        };
+    }
     match (home.lamp, home.late) {
         (Lamp::On, Some(late)) => {
             let late = late.as_secs_f64() * 1e3;
@@ -26,10 +37,21 @@ pub(super) fn told(home: &Home) -> String {
 impl Editor {
     pub(super) fn machine_choices(&self, group: &str) -> Vec<Choice> {
         let fleet = &self.worker.fleet;
-        let home = fleet.home(group).and_then(|home| home.key);
+        let place = fleet.home(group);
+        let browser = place
+            .as_ref()
+            .is_some_and(|home| home.key.is_none() && home.name.as_deref() == Some("Browser"));
+        let home = place.and_then(|home| home.key);
+        let network = fleet.network(group).unwrap_or(false);
+        let parented = self
+            .worker
+            .snapshot
+            .graph
+            .group(group)
+            .is_some_and(|g| !g.independent);
         let give = |key| Item::Give(group.to_owned(), key);
         let own = Choice {
-            chosen: home.is_none(),
+            chosen: !parented && home.is_none() && !browser,
             ..Choice::new(
                 give(None),
                 match (group.is_empty(), home.is_some(), fleet.home("").is_some()) {
@@ -63,7 +85,7 @@ impl Editor {
         let parent = parent.placed(Art::Group, VIOLET, 8);
         let rest = [address]
             .into_iter()
-            .chain((!group.is_empty()).then_some(parent));
+            .chain((!group.is_empty() && !parented).then_some(parent));
         let snapshot = &self.worker.snapshot;
         let screens = home.and_then(|_| {
             let nodes: Vec<_> = snapshot
@@ -92,8 +114,33 @@ impl Editor {
                 ),
             )
         });
+        let page = (!group.is_empty()).then(|| Choice {
+            chosen: browser,
+            ..Choice::new(Item::Browser(group.into(), network), "Browser").placed(
+                Art::Screen,
+                SKY,
+                4,
+            )
+        });
+        let open = fleet.link(group).map(|_| {
+            [
+                Choice::new(Item::OpenBrowser(group.into()), "Open in browser"),
+                Choice::new(Item::CopyBrowser(group.into()), "Copy link"),
+            ]
+        });
+        let share = (browser && (network || fleet.can_share())).then(|| {
+            let name = if network {
+                "Only this computer"
+            } else {
+                "Allow local network"
+            };
+            Choice::new(Item::Browser(group.into(), !network), name)
+        });
         [own]
             .into_iter()
+            .chain(page)
+            .chain(open.into_iter().flatten())
+            .chain(share)
             .chain(others)
             .chain(screens)
             .chain(rest)
@@ -106,6 +153,12 @@ impl Editor {
         let lit = home.is_some_and(|home| home.lamp == Lamp::On);
         let turn = |text| Choice::new(Item::Turn(Page::Machines), text);
         match name {
+            Some(ref name) if name == "Browser" && self.worker.fleet.link(group).is_some() => {
+                Choice {
+                    art: Art::Machine(lit),
+                    ..turn("Runs in the browser")
+                }
+            }
             Some(_) => Choice {
                 art: Art::Machine(lit),
                 ..turn("Runs on").side(name)

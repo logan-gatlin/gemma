@@ -278,6 +278,45 @@ async fn every_plate_is_closed_and_its_faces_know_each_other() {
 }
 
 #[tokio::test]
+async fn a_bevel_stays_inside_the_star_and_the_ring() {
+    let shapes = library("", "return {star: outlines.star, ring: outlines.ring};").await;
+    let mut bench = Bench::new("extrude").await;
+    for (name, shape) in shapes.as_object().unwrap() {
+        let input = json!({"path":shape});
+        let plain = bench.make(input.clone(), json!({"depth":100}));
+        let bounds = |solid: &Solid| {
+            [0, 1, 2].map(|k| {
+                solid
+                    .vertices
+                    .iter()
+                    .map(|v| v.at()[k])
+                    .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], x| {
+                        [lo.min(x), hi.max(x)]
+                    })
+            })
+        };
+        for bevel in [12, 200] {
+            let body = bench.make(input.clone(), json!({"depth":100,"bevel":bevel}));
+            body.check(name, true, false);
+            assert_eq!(bounds(&body), bounds(&plain));
+            assert!(body.volume() < plain.volume());
+            let mut edges = BTreeMap::new();
+            for t in body.triangles() {
+                let [a, b, c] = [t[0].at(), t[1].at(), t[2].at()];
+                let out = gemma_measure::cross(minus(b, a), minus(c, a));
+                for (v, w) in t.iter().zip(t.iter().cycle().skip(1)) {
+                    assert!(gemma_measure::dot(out, v.normal) > 0.);
+                    let mut edge = [bits(v.position), bits(w.position)];
+                    edge.sort();
+                    *edges.entry(edge).or_insert(0) += 1;
+                }
+            }
+            assert!(edges.values().all(|&count| count == 2));
+        }
+    }
+}
+
+#[tokio::test]
 async fn every_tube_is_closed_and_its_faces_know_each_other() {
     let shapes = library("", "return { ways, profiles };").await;
     let mut bench = Bench::new("sweep").await;

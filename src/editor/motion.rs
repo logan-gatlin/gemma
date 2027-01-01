@@ -15,8 +15,20 @@ pub const NOTCH: Duration = Duration::from_millis(128);
 static REDUCED: AtomicBool = AtomicBool::new(false);
 static STILL: AtomicBool = AtomicBool::new(false);
 
+thread_local! {
+    static OFFSCREEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn offscreen<T>(work: impl FnOnce() -> T) -> T {
+    let before = OFFSCREEN.replace(true);
+    let done = work();
+    OFFSCREEN.set(before);
+    done
+}
+
 pub fn enabled() -> bool {
-    !STILL.load(Ordering::Relaxed)
+    !OFFSCREEN.get()
+        && !STILL.load(Ordering::Relaxed)
         && match settings::animations() {
             Animations::System => !REDUCED.load(Ordering::Relaxed),
             Animations::Full => true,

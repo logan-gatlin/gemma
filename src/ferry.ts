@@ -1,3 +1,4 @@
+import { serialize, deserialize, largest } from "./parcel.ts";
 import type { Given, Media, Values } from "./types.ts";
 
 const RGBA = 0x476d7604, LINEAR = 0x476d7608;
@@ -7,20 +8,21 @@ interface Load { readonly exact?: boolean; readonly owner: string; readonly valu
 type Quality = Readonly<Record<string, Readonly<Record<string, number>>>>;
 type Packet = [Gift, Uint8Array];
 interface Batch { readonly quality: Quality; readonly items: Map<string, Load>; readonly since: number; readonly ready: Map<string, Packet[]> }
-interface Surroundings extends Pick<Media, "pack" | "unpack">, Pick<Values, "sameValue">, Pick<Given, "serialize" | "deserialize" | "troubleOf"> {}
+interface Surroundings extends Pick<Media, "pack" | "unpack">, Pick<Values, "sameValue">, Pick<Given, "troubleOf"> {}
 
 export default (api: Surroundings) => {
   "use strict";
-  const { pack, unpack, sameValue, serialize, deserialize, troubleOf } = api;
+  const { pack, unpack, sameValue, troubleOf } = api;
   const given = new Map<string, Load>(), sounds: [Gift, Uint8Array][] = [];
   const waits = new Map<string, Load>(), loading = new Map<string, Batch>();
+  const errors = new Map<string, string>();
   const pixels = new Map<string, { stamp: string; due: number; exact?: string }>();
   const stills = new Map<string, { item: Load; due: number }>();
 
   let thin: Quality = {};
   const received = new Map<string, { generation: number; current: number; sound: number }>();
 
-  const alike = (a: Load, b: Load) => a.to.size === b.to.size && a.to.isSubsetOf(b.to) && a.at === b.at && sameValue(a.value, b.value);
+  const alike = (a: Load, b: Load) => a.to.size === b.to.size && a.to.isSubsetOf(b.to) && a.owner === b.owner && sameValue(a.value, b.value);
 
   function packed(id: string, item: Load, heard: boolean, quality: Quality = {}): Packet[] {
     const { value: root, to, owner } = item;
@@ -29,7 +31,11 @@ export default (api: Surroundings) => {
     const { value, media } = pack(root, { across: heard ? undefined : Number(!!moving.length) });
     const picture = !heard && media.some(part => "handle" in part && "texture" in part.handle);
     const about = { value, media, at: item.at };
-    const exact = (destinations: string[]): Packet => [[id, destinations, heard, owner, clear, picture, 0], new Uint8Array(serialize(about))];
+    const exact = (destinations: string[]): Packet => {
+      const bytes = serialize(about);
+      if (bytes.byteLength > largest) throw new Error(`A value can carry at most ${largest >> 20} MB.`);
+      return [[id, destinations, heard, owner, clear, picture, 0], bytes];
+    };
     const part = media.length === 1 && media[0];
     if (!picture || !moving.length && !pixels.has(id) || !part || !("handle" in part) || !("texture" in part.handle)
       || !(part.data instanceof Uint8Array || part.data instanceof Float16Array)
@@ -45,13 +51,13 @@ export default (api: Surroundings) => {
     let last = pixels.get(id);
     if (last?.stamp !== stamp) pixels.set(id, last = { stamp, due: now + 85 });
     if (!moving.length || now >= last.due) {
-      const tag = String(Bun.hash(serialize([owner, targets, value, rest, item.at])));
+      const tag = String(Bun.hash(serialize([owner, targets, value, rest])));
       if (!item.exact && tag === last.exact) return [];
       const packet = exact(targets);
       last.exact = tag;
       return [packet];
     }
-    const tail = new Uint8Array(serialize({ ...about, media: [rest] }));
+    const tail = serialize({ ...about, media: [rest] });
     const bytes = new Uint8Array(12 + data.byteLength + tail.length);
     const header = new DataView(bytes.buffer);
     header.setUint32(0, data instanceof Uint8Array ? RGBA : LINEAR);
@@ -80,6 +86,7 @@ export default (api: Surroundings) => {
   }
 
   return {
+    fault(id: string) { return errors.get(id); },
     thin(ids: Quality) { thin = ids; },
     retry(ids: readonly string[]) {
       for (const id of ids) {
@@ -115,8 +122,11 @@ export default (api: Surroundings) => {
         for (const [id, item] of items) {
           try {
             ready.set(id, packed(id, item, false, quality));
+            errors.delete(id);
           } catch (error) {
-            if (troubleOf(error).passing === "late") continue;
+            const { passing, message } = troubleOf(error);
+            if (passing === "late") continue;
+            errors.set(id, "This value can't cross the cable. " + message);
           }
           items.delete(id);
         }
@@ -161,7 +171,7 @@ export default (api: Surroundings) => {
       waits.set(id, { owner: last.owner, to: last.to, value: null });
     },
     keep(ids: ReadonlySet<string>) {
-      for (const loads of [given, waits, stills, pixels]) {
+      for (const loads of [given, waits, stills, pixels, errors]) {
         for (const id of loads.keys()) if (!ids.has(id)) loads.delete(id);
       }
       for (const { items, ready } of loading.values()) for (const loads of [items, ready]) {
@@ -171,6 +181,7 @@ export default (api: Surroundings) => {
     },
     renew() { given.clear(); pixels.clear(); },
     reset() {
+      errors.clear();
       received.clear();
       given.clear();
       waits.clear();

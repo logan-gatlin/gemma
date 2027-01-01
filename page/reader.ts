@@ -17,7 +17,7 @@ export function reader(find: (path: string) => File | undefined) {
 
 export function library({ tracks, worker }: Library, base: string) {
   const orders: (readonly [path: string, ...Parameters<Port["window"]>])[] = [];
-  let thread: Worker | undefined, broken = false;
+  let thread: Worker | undefined, broken = false, revision = 0;
   function stop(error = "The sound reader stopped") {
     thread?.terminate();
     thread = undefined;
@@ -50,8 +50,18 @@ export function library({ tracks, worker }: Library, base: string) {
     if (typeof track === "string") throw new Error(track);
     return { track, window(pick, give) { if (orders.push([path, pick, give]) === 1) next(); } };
   });
+  const made: typeof sound = api => sound({ ...api, stamp: () => String(revision) });
   return {
-    sound, restart() { if (broken || orders.length) stop(); },
+    sound: made,
+    update(next: Library) {
+      if (worker === next.worker && JSON.stringify(tracks) === JSON.stringify(next.tracks)) return;
+      stop();
+      close();
+      revision++;
+      tracks = next.tracks;
+      worker = next.worker;
+    },
+    restart() { if (broken || orders.length) stop(); },
     close() {
       stop();
       close();

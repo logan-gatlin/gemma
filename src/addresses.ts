@@ -2,7 +2,7 @@ import { cached, digest } from "../libraries/core/transfer.ts";
 import { fileFault, type MidiClock, type ServiceCall, type ServiceReply } from "../libraries/core/internal.ts";
 import type { Picture, Sound } from "../libraries/core/index.ts";
 import audio from "./audio.ts";
-import { LIMIT, NETWORKS, Visitors, type Turn } from "./visitors.ts";
+import { LIMIT, NETWORKS, Visitors, type Replies, type Turn } from "./visitors.ts";
 import type { Plate } from "./porch.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
 import type { Active, Draft, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Schemes, Shared, Shown, Spot, Step, Told, Values } from "./types.ts";
@@ -27,7 +27,7 @@ interface Goal extends Source { last?: Value | null; raw?: Map<string, Buffer>; 
 interface Loaded { readonly charset?: string; readonly status?: number; readonly large?: number; readonly bytes?: Uint8Array | null; readonly tags?: Record<string, string> }
 type Fetched = Told | { readonly size: number | null; readonly refused: boolean };
 interface Load extends ReturnType<Schemes["origin"]> { size?: number | null; refused?: boolean; readonly ids: Map<string, number>; waits: { readonly id: string; readonly asks: boolean; answer(told: Told): void }[] }
-type Ushered = readonly ["door", name: string, id: number, listening: boolean, trouble: string | undefined] | readonly ["visitor", name: string, id: number, turn: Turn];
+type Ushered = readonly ["replied", session: string, through: number] | readonly ["door", name: string, id: number, listening: boolean, trouble: string | undefined] | readonly ["visitor", name: string, id: number, turn: Turn];
 type Done =
   | readonly ["wrote", key: string, first: number, last: number] | readonly ["written", key: string, first: number, order: number, stamp: string, trouble: Fault | null, broken: boolean] | readonly ["loaded", address: string, answer: Loaded] | readonly ["line", name: string, id: number, value: unknown, trouble?: string | null] | readonly ["fetched", address: string, answer: Fetched];
 interface Surroundings extends Pick<Shared, "closing">, Pick<Given, "clocks" | "inputs" | "disk" | "office" | "resolve" | "watch" | "troubleOf">, Pick<Values, "fail">, Pick<Media, "pack" | "unpack"> {
@@ -53,11 +53,12 @@ export default (api: Surroundings) => {
   const presents = () => displays.size > 0 || speakers.size > 0 || serves();
   const opened = new Map<string, Iterable<string>>(), touched = new Set<string>(), fresh = new Set<string>(), taken = new Map<string, { readonly name: string; readonly ids: Set<string> }>(), loads = new Map<string, Load>();
   interface Tuned { readonly id: number; turns: number }
-  let tuned = new Map<string, Tuned>(), looking = false, looked = -Infinity, desk: Office | undefined, porch: Office | undefined, plated = "", main = "127.0.0.1", orders = 0, moves = false;
+  let tuned = new Map<string, Tuned>(), looking = false, looked = -Infinity, desk: Office | undefined, porch: Office | undefined, plated = "", orders = 0, moves = false;
   let says: (readonly [address: string, messages: readonly (readonly number[])[], more: boolean])[] = [], told: string | undefined, home: string | undefined, playing = false, turned: number | undefined;
 
   let density = 1;
-  const sent = new Set<string>();
+  const pendingReplies = new Map<string, Replies>();
+  const sent = new Set<string>(), missed = new Map<string, { id: number; at: number }>();
   const post = (...order: Parameters<Office["post"]>) => (desk ??= office()).post(...order);
   const usher = (...order: Parameters<Office["post"]>) => (porch ??= office("porch")).post(...order);
   const bufferOf = ({ buffer, byteOffset, byteLength }: Uint8Array) => Buffer.from(buffer, byteOffset, byteLength);
@@ -241,7 +242,7 @@ export default (api: Surroundings) => {
       pages.delete(id);
       for (const other of pages.keys()) touched.add(other);
     }
-    pages.set(id, { ...binding, page: key, stamp: disk.stamp(key), folder: page.kind === "folder" });
+    pages.set(id, { ...binding, page: key, folder: page.kind === "folder" });
     const first = pages.values().next().value!;
     if (first.host !== binding.host) throw `Port ${binding.port} is in use`;
     if (first.page !== key) {
@@ -274,6 +275,8 @@ export default (api: Surroundings) => {
     return value;
   }
 
+  const networks = (port: number) => open({ name: NETWORKS + port, kind: "list" });
+
   function open(source: Source) {
     const { node } = watch, now = api.mode(), mode = node || now !== "live" ? now : "exact", live = mode === "live", id = node?.id ?? "";
     if (source.kind === "sound") {
@@ -286,6 +289,7 @@ export default (api: Surroundings) => {
     }
     if (source.kind === "crowd" && api.inputs) return null;
     if (source.page) open(source.page);
+    if (live && source.binding && !source.binding.host) networks(source.binding.port);
     if (source.kind === "list" && !source.name.startsWith(NETWORKS) && live) useDevice();
     const entry = entryOf(source, mode), goal = goals.get(entry.key), acts = !live && goal && aheadOf(goal)?.acts || [];
     if (entry.kind === "web" && live && node?.draft) {
@@ -370,7 +374,16 @@ export default (api: Surroundings) => {
         if (trouble || value === true) came([["to " + name, null, trouble]]);
       }
     }
-    for (const [what, name, id, value, more] of porch?.news<Ushered>() ?? []) {
+    for (const news of porch?.news<Ushered>() ?? []) {
+      if (news[0] === "replied") {
+        const [, session, through] = news, replies = pendingReplies.get(session);
+        if (replies?.finish(through, writer => {
+          missed.set(writer, { id: replies.id, at: wall() });
+          api.announce(writer);
+        })) pendingReplies.delete(session);
+        continue;
+      }
+      const [what, name, id, value, more] = news;
       const entry = entries.get(name);
       if (entry?.asked === undefined || doors.get(name)?.id !== id) continue;
       if (what === "visitor") (entry.queue ??= { list: [], size: 0 }).list.push(value);
@@ -404,14 +417,13 @@ export default (api: Surroundings) => {
   }
 
   let doors = new Map<string, Plate>();
-  function plate(controls?: string[]) {
+  function plate() {
     const plates = new Map<string, Plate>();
     if (playing) for (const { name, pages } of entries.values()) {
       const page = pages?.values().next().value;
       if (!page) continue;
       const before = doors.get(name);
       plates.set(name, { ...page, id: before && before.host === page.host ? before.id : ++orders });
-      if (!page.host) controls?.push(NETWORKS + page.port);
     }
     const now = plates.size ? JSON.stringify([...plates]) : "";
     if (now === plated) return;
@@ -436,7 +448,7 @@ export default (api: Surroundings) => {
   }
 
   function tune(controls?: string[]) {
-    plate(controls);
+    plate();
     const names = new Set<string>();
     const add = ({ name, socket, kind }: Source, to = "") => {
       if (kind === "crowd") return;
@@ -569,9 +581,8 @@ export default (api: Surroundings) => {
       if (!tuned.has(name)) tune();
       post("send", name, tuned.get(name), messages, more);
     } else if (kind === "crowd") {
-      const [server, visitor] = name.split("/");
-      const plate = doors.get(server);
-      if (plate && (!messages[1] || plate.host === messages[1])) usher("tell", server, messages[0], visitor ? Number(visitor) : undefined);
+      const plate = doors.get(name);
+      if (plate && (!messages[1] || plate.host === messages[1])) usher("tell", name, messages[0]);
     } else if (!sight(goal)) says.push([name, messages.map(message => [...message as Buffer]), more]);
   }
 
@@ -723,7 +734,21 @@ export default (api: Surroundings) => {
     if (mode !== "live" && !own) return false;
     if (kind === "crowd") {
       const [server, visitor] = name.split("/"), entry = entries.get(server), host = source.binding?.host;
-      if (host && doors.has(server) && host !== doors.get(server)?.host || visitor && !entry?.visitors?.connected.has(+visitor)) return false;
+      if (host && doors.has(server) && host !== doors.get(server)?.host) return false;
+      if (visitor) {
+        const replies = entry?.visitors?.connected.get(+visitor);
+        if (!playing || !replies || !draft) return false;
+        const text = (value as readonly string[])[0], writer = spot[0];
+        const reserve = replies.prepare(draft, writer, text);
+        known.add(writer);
+        note(() => {
+          reserve(++orders);
+          pendingReplies.set(replies.session, replies);
+          usher("tell", server, text, replies.session, orders);
+          sent.add(writer);
+        });
+        return true;
+      }
     }
     let goal = goals.get(key);
     if (!goal) {
@@ -834,6 +859,7 @@ export default (api: Surroundings) => {
     captures.delete(id);
     displays.delete(id);
     speakers.delete(id);
+    missed.delete(id);
     known.delete(id);
   }
 
@@ -1000,9 +1026,9 @@ export default (api: Surroundings) => {
   function came(news: Iterable<News>) {
     for (const [name, value, trouble] of news) {
       if (name.startsWith(NETWORKS)) {
-        const address = (value as { address: string }[] | null)?.[0]?.address ?? "127.0.0.1";
-        if (main !== address) for (const entry of entries.values()) if (entry.listening && !doors.get(entry.name)?.host) entry.anew = true;
-        main = address;
+        if (!Array.isArray(value)) continue;
+        const server = entries.get("server:" + name.slice(NETWORKS.length));
+        if (server?.listening && !doors.get(server.name)?.host) server.anew = true;
       }
       const entry = entries.get(name), goal = name.startsWith("to ") && goals.get(name.slice(3));
       if (goal) {
@@ -1100,6 +1126,11 @@ export default (api: Surroundings) => {
     return list.length ? Object.freeze(list.splice(0)) : NONE;
   }
 
+  function link({ host, port }: Plate) {
+    const ways = entries.get(NETWORKS + port)?.held.value as readonly { address: string }[] | null;
+    return `http://${host ?? ways?.[0]?.address ?? "127.0.0.1"}:${port}`;
+  }
+
   function turn(tick: number) {
     const woken = new Set<string>();
     gather();
@@ -1111,7 +1142,7 @@ export default (api: Surroundings) => {
         if (queue && plate) usher("heard", name, plate.id, queue.list.length);
         entry.queue = undefined;
         entry.anew = false;
-        const value = listening && plate ? `http://${plate.host ?? main}:${plate.port}` : null;
+        const value = listening && plate ? link(plate) : null;
         for (const id of renew(entry, { value })) {
           api.announce(id);
           woken.add(id);
@@ -1149,6 +1180,7 @@ export default (api: Surroundings) => {
     samples.reset();
     radio.reset();
     changes.clear();
+    missed.clear();
     for (const goal of goals.values()) {
       if (goal.broken) post("forget", goal.key);
       if (midi(goal) && opens(goal)) reconcile(goal, false);
@@ -1201,7 +1233,7 @@ export default (api: Surroundings) => {
       const entry = entries.get(key);
       return radio.is(key) ? !radio.fits(key, stamp) : samples.is(key) || !!entry && !local(entry);
     }) ?? false,
-    networks: (port: number) => open({ name: NETWORKS + port, kind: "list" }),
+    networks,
     sendClock(device: string, schedule: object | null) {
       if (api.mode() !== "live" || api.inputs || !watch.node?.draft || watch.node.draft.film) return;
       const goal = parse(device, watch.node.id, "write", "live");
@@ -1299,6 +1331,8 @@ export default (api: Surroundings) => {
     },
     busy: () => entries.values().filter(({ loading, stamp }) => loading && !stamp).toArray().length + goals.values().filter(({ waits }) => waits.length).toArray().length,
     fault(id: string) {
+      const lost = missed.get(id);
+      if (lost && wall() - lost.at < HELD) return `A reply to visitor ${lost.id} could not be sent.`;
       for (const key of reads.get(id)?.keys() ?? []) {
         const entry = entries.get(key);
         if (entry?.kind === "crowd" && entry.piles.values().some(pile => pile.spot?.[0] === id && pile.missed !== undefined && wall() - pile.missed < 3000))

@@ -169,7 +169,10 @@ impl Editor {
                 continue;
             }
             if own.is_empty() {
-                if let Some(value) = spec.written(key).filter(|value| plain(value) && pushes) {
+                if let Some(value) = rules
+                    .and_then(|data| data.get("current"))
+                    .filter(|value| plain(value) && pushes)
+                {
                     let name = shown(spec, Side::Setting, key);
                     lines.push(format!("now {name} = {}", told(value)));
                 }
@@ -211,7 +214,7 @@ impl Editor {
                 super::step::CODE
             ));
         }
-        if closely && pushes {
+        if pushes {
             let names = self.button_names(id);
             lines.push(format!(
                 "press {}",
@@ -231,7 +234,10 @@ impl Editor {
                 _ => String::new(),
             };
             let name = shown(spec, Side::Input, key);
-            lines.push(format!("in {name}{from}{}", more(true, key)));
+            let trouble = snapshot
+                .misfit(&end(key))
+                .map_or(String::new(), |why| format!(" — {why}"));
+            lines.push(format!("in {name}{from}{}{trouble}", more(true, key)));
         }
         for key in parts(spec, Side::Output) {
             let mut to = self.wires(&end(key), false, sight);
