@@ -82,8 +82,8 @@ fn grip(area: Bounds<Pixels>, by: Pos, bare: impl Fn(Pos) -> bool) -> Option<Pos
         let dot = f32::from(from.x) * f32::from(by.x) + f32::from(from.y) * f32::from(by.y);
         dot <= 0. && within(at)
     };
-    free_paper(near, 44., |at| side(at) && bare(*at))
-        .or_else(|| free_paper(near, 0.2 * PAPER, |at| within(at) && bare(*at)))
+    free_paper(area, near, 44., |at| side(at) && bare(*at))
+        .or_else(|| free_paper(area, near, 0.2 * PAPER, |at| within(at) && bare(*at)))
 }
 
 impl Player {
@@ -375,6 +375,13 @@ impl Editor {
 mod tests {
     use super::*;
     use gpui::size;
+
+    #[test]
+    fn bare_paper_can_be_far_from_the_pointer() {
+        let area = Bounds::new(pos(0., 0.), size(px(1800.), px(900.)));
+        let bare = |at: &Pos| area.contains(at) && at.x > px(1570.);
+        assert!(free_paper(area, area.center(), 12., bare).is_some());
+    }
 
     #[test]
     fn a_grip_needs_bare_canvas_and_room_to_finish_the_pull() {

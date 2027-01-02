@@ -81,6 +81,7 @@ enum Mark {
     Socket(Socket),
     Cable(Connection),
     Tile(String),
+    Copy(String),
     Petal(MenuOf, String),
     Project(Folder),
     Folder(usize),
@@ -998,7 +999,7 @@ impl Player {
             }
             Ok(editor.cards_there())
         })??;
-        self.pass(Sign::Placed(before))?;
+        self.pass(Sign::Placed(before, kind.to_owned()))?;
         self.release()?;
         self.proven().await
     }
@@ -1010,6 +1011,10 @@ impl Player {
         .await?;
         self.beat(Beat::Seen).await?;
         self.write(base).await?;
+        self.reach_tile(kind).await
+    }
+
+    async fn reach_tile(&mut self, kind: &str) -> Does<()> {
         let roll = self
             .until(SOON, "The node didn't show in the list.", |editor, _, _| {
                 editor.scroll_to_tile(kind)
@@ -1028,7 +1033,7 @@ impl Player {
         let switch = self.with(|tabs, _| tabs.hand.marks.get().dilate(px(24.)))?;
         let paper = self.desk(|editor, window, cx| {
             let view = placement::window(editor.canvas_size(window));
-            free_paper(near, 0.2 * PAPER, |at| {
+            free_paper(view, near, 0.2 * PAPER, |at| {
                 view.contains(at) && !switch.contains(at) && editor.bare_at(*at, window, cx)
             })
         })?;
@@ -1069,6 +1074,25 @@ impl Player {
             Of::Paper => {
                 let near = self.at()?;
                 return self.unfold_paper(near).await;
+            }
+            Of::Library => {
+                let room = self.desk(|editor, window, _| {
+                    let goal = editor.seat_beside("", None, editor.canvas_size(window));
+                    editor.shape_of("", None).1 + goal
+                })?;
+                self.on_canvas(room, async |hand| {
+                    let near = hand.desk(|editor, _, _| editor.camera.project(room.center()))?;
+                    hand.unfold_paper(near).await
+                })
+                .await?;
+                self.follow(&["New node".into()]).await?;
+                self.click().await?;
+                self.until(SOON, "The library didn't open.", |editor, _, _| {
+                    editor.library_open().then_some(())
+                })
+                .await?;
+                self.glide(12., How::Press, |editor, _| Some(editor.library_margin()))
+                    .await?;
             }
             Of::Cards(cards) => {
                 let ids: Option<Vec<_>> = cards.iter().map(|card| card.id.clone()).collect();
@@ -1275,7 +1299,26 @@ impl Player {
         let Some((path, asks)) = found else {
             return fails(format!("“{word}” isn't in the menu of {of} now."));
         };
-        self.follow(&path).await?;
+        if asks == Asks::Copy {
+            let Of::Cards(cards) = &menu.of else {
+                return Err(Stop::Slipped);
+            };
+            let card = cards
+                .first()
+                .and_then(|card| card.id.as_deref())
+                .ok_or(Stop::Slipped)?;
+            self.follow(&path[..path.len() - 1]).await?;
+            self.open_page().await?;
+            self.still(|editor, cx| editor.authoring.copy_sign(card, cx))
+                .await?;
+            self.glide(SIGN, How::Press, |editor, cx| {
+                editor.authoring.copy_sign(card, cx)
+            })
+            .await?;
+            self.mark = Some(Mark::Copy(card.to_owned()));
+        } else {
+            self.follow(&path).await?;
+        }
         if let Some(say) = &menu.say {
             self.say(say).await?;
             return self.land(format!(
@@ -1298,6 +1341,10 @@ impl Player {
             Sign::Chosen(before, asks == Asks::Words)
         };
         match (asks, &menu.with) {
+            (Asks::Code, Some(text)) => {
+                self.open_page().await?;
+                self.submit_page(None, text, Sign::Creating).await?;
+            }
             (Asks::Node, Some(with)) => {
                 self.click().await?;
                 let kind = self.desk(|editor, _, _| editor.kind_called(with))?;
@@ -1309,7 +1356,7 @@ impl Player {
                 })
                 .await?;
             }
-            (Asks::Line(_) | Asks::Words, with) => {
+            (Asks::Line(_) | Asks::Words | Asks::Copy, with) => {
                 self.click().await?;
                 self.name(with.as_deref(), Some(sign)).await?;
             }
@@ -1791,17 +1838,25 @@ impl Player {
         let text = to
             .as_str()
             .ok_or_else(|| Stop::Fails("The page takes text.".into()))?;
+        self.submit_page(
+            Some((&target, old.as_str().unwrap_or_default())),
+            text,
+            Sign::Set(old.clone(), to.clone()),
+        )
+        .await
+    }
+
+    async fn submit_page(
+        &mut self,
+        existing: Option<(&Target, &str)>,
+        text: &str,
+        sign: Sign,
+    ) -> Does<()> {
         self.beat(Beat::Seen).await?;
-        self.pass(Sign::Set(old.clone(), to.clone()))?;
+        self.pass(sign)?;
         let id = self
             .until(SOON, "The page wasn't ready.", |editor, window, cx| {
-                editor.authoring.write_page(
-                    &target,
-                    old.as_str().unwrap_or_default(),
-                    text,
-                    window,
-                    cx,
-                )
+                editor.authoring.write_page(existing, text, window, cx)
             })
             .await?
             .map_err(Stop::Fails)?;
@@ -2306,6 +2361,7 @@ impl Editor {
                     && self.target_at(at, Some(MouseButton::Right)).is_none()
                     && self.wire_at(at) == Some(wire)
             }
+            Mark::Copy(card) => near(self.authoring.copy_sign(card, cx), SIGN / 2.),
             Mark::Tile(kind) => near(self.tile_seat(kind), TILE / 2.) || self.tile_waits(kind, at),
             Mark::Petal(menu, word) => {
                 self.menu_is(menu) && near(self.petal_seat(word, cx).map(|seat| seat.0), PETAL / 2.)
@@ -2398,7 +2454,12 @@ impl Editor {
     }
 }
 
-fn free_paper(middle: Pos, margin: f32, free: impl Fn(&Pos) -> bool) -> Option<Pos> {
+fn free_paper(
+    area: Bounds<Pixels>,
+    middle: Pos,
+    margin: f32,
+    free: impl Fn(&Pos) -> bool,
+) -> Option<Pos> {
     let rings = (1..24).flat_map(|ring| {
         let far = 24. * ring as f32;
         (0..12).map(move |turn| {
@@ -2406,7 +2467,12 @@ fn free_paper(middle: Pos, margin: f32, free: impl Fn(&Pos) -> bool) -> Option<P
             middle + pos(way.cos() * far, way.sin() * far)
         })
     });
+    let across =
+        |length: Pixels| (0..(f32::from(length) / 24.) as usize).map(|i| 12. + 24. * i as f32);
+    let grid = across(area.size.height)
+        .flat_map(|y| across(area.size.width).map(move |x| area.origin + pos(x, y)));
     std::iter::once(middle)
         .chain(rings)
+        .chain(grid)
         .find(|at| roomy(*at, margin, &free))
 }

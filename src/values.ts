@@ -522,7 +522,7 @@ export default (api: Shared) => {
   }
 
   const isColor = (kind: Kind) => kind.type === "color" || kind.type === "vector" && kind.name === "color";
-  const colorHint = "a color needs four numbers, red, green, blue and alpha. Use 1 for opaque.";
+  const colorHint = "a color needs four numbers, red, green, blue, and alpha. Use 1 for opaque.";
   function allowsNull(kind: Kind & { readonly nullable?: boolean }): boolean {
     return kind.type === "any" || kind.literal === null || !!kind.nullable || native(kind).type === "recursive" && allowsNull(unfold(kind)) || !!kind.union?.some(allowsNull);
   }

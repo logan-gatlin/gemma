@@ -208,7 +208,7 @@ impl Editor {
                 ));
             }
         }
-        if closely && let Some(code) = self.node_code(id) {
+        if closely && let Some(code) = self.editable_code(id) {
             lines.push(format!(
                 "set {} = “{code}” (shared by all cards of this kind)",
                 super::step::CODE

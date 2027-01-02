@@ -52,7 +52,7 @@ impl Track {
             Self::Run => {
                 "Elapsed time in node calls, including waits. CPU covers just the calling thread."
             }
-            Self::Card => "Previewing data, display code and drawing cards in the editor.",
+            Self::Card => "Previewing data, display code, and drawing cards in the editor.",
             Self::Background => {
                 "Time from posting to reply within the sample. Completed tasks can overlap."
             }

@@ -194,9 +194,9 @@ pub fn schema() -> Value {
             step(
                 json!({
                     "do": one("menu"),
-                    "of": of("Whose menu: a card, several cards as a list, a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"project\" for its tab or \"Gemma\" for the sign of the program. Left out, the menu of the canvas."),
-                    "choose": text("Required unless you give `say`. What to choose there, by its words, e.g. \"Delete\", \"Group\", \"Disconnect\" or \"Settings > Rename\". `look` with `at` tells what a menu has."),
-                    "with": text("A name, a node for New node, Replace and Insert node, or a file path for Save picture, Save as, export or comparison. Paths may be absolute, start with ~/ or be relative to the project. Omit to open the file window."),
+                    "of": of("Whose menu: a card, several cards as a list, a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"library\" for Write node, \"project\" for its tab or \"Gemma\" for the sign of the program. Use card:Library for a card with that name. Left out, the menu of the canvas."),
+                    "choose": text("Required unless you give `say`. What to choose there, by its words, e.g. \"Delete\", \"Group\", \"Settings > Rename\" or \"Make a copy\" to edit a shipped card’s Node code. `look` with `at` tells what a menu has."),
+                    "with": text("Whole TypeScript source for Write node, a name, a node for New node, Replace and Insert node, or a file path for Save picture, Save as, export or comparison. Paths may be absolute, start with ~/ or be relative to the project. Omit to open the file window."),
                     "as": text("A short name of your own for the card it makes, for later steps."),
                     "say": text("Open the menu and say this sentence without choosing anything. Give `choose` to point at a particular item, or omit it to point at the menu itself."),
                     "leave": text("Choose it and leave the page it opens (code, files, channels) on the screen for the user, with this sentence beside your pointer. Without it your next step closes the page.")
@@ -307,6 +307,7 @@ impl Beside {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Of {
     Paper,
+    Library,
     Cards(Vec<Whom>),
     Socket(Spot),
     Cable(Spot, Spot),
@@ -318,6 +319,7 @@ impl Of {
     pub fn name(&self) -> String {
         match self {
             Self::Paper => "the canvas".into(),
+            Self::Library => "the library".into(),
             Self::Cards(cards) => {
                 let names = cards.iter().map(|card| card.name.clone());
                 words::list(names, MOST).unwrap_or_default()
@@ -342,7 +344,7 @@ impl Of {
             Self::Cards(cards) => cards.iter_mut().collect(),
             Self::Socket(spot) => vec![&mut spot.card],
             Self::Cable(from, to) => vec![&mut from.card, &mut to.card],
-            Self::Paper | Self::Project | Self::Gemma => vec![],
+            Self::Paper | Self::Library | Self::Project | Self::Gemma => vec![],
         }
     }
 }
@@ -369,6 +371,26 @@ pub struct Menu {
 impl Menu {
     pub fn pastes(&self) -> bool {
         self.of == Of::Paper && self.say.is_none() && alike(&self.petal(), "Paste")
+    }
+
+    pub fn copying(&self) -> Option<&Whom> {
+        let Of::Cards(cards) = &self.of else {
+            return None;
+        };
+        let [card] = cards.as_slice() else {
+            return None;
+        };
+        (self.say.is_none() && alike(self.choose.last()?, "Make a copy")).then_some(card)
+    }
+
+    fn creates_code(&self, card: &Whom) -> bool {
+        self.copying() == Some(card)
+            || (card.id.is_none()
+                && self.of == Of::Library
+                && self
+                    .made
+                    .as_ref()
+                    .is_some_and(|made| made.name == card.name))
     }
 
     pub fn petal(&self) -> String {
@@ -629,6 +651,7 @@ impl Deed {
                         format!("Show the menu of {of} and say “{say}”")
                     }
                     (Some(say), _) => format!("Show {petal} on {of}: “{say}”"),
+                    (None, Some(_)) if menu.of == Of::Library => format!("Choose {petal} on {of}"),
                     (None, Some(with)) => format!("Choose {petal} on {of}: “{with}”"),
                     (None, None) => format!("Choose {petal} on {of}"),
                 }
@@ -918,7 +941,16 @@ impl<'a> Sight<'a> {
         }
     }
 
+    fn creating(&self, card: &Whom) -> bool {
+        self.before
+            .iter()
+            .any(|step| matches!(step, Deed::Menu(menu) if menu.creates_code(card)))
+    }
+
     pub(super) fn rewriting(&self, card: &Whom) -> bool {
+        if self.creating(card) {
+            return true;
+        }
         self.before.iter().any(|step| {
             let Deed::Set { what, .. } = step else {
                 return false;
@@ -954,27 +986,14 @@ impl<'a> Sight<'a> {
         let Some(wanted) = wanted else {
             return Ok(Spot { card, part: None });
         };
-        let Some(spec) = self.spec(&card) else {
-            return Err(match card.id {
-                Some(_) => format!("{} is not ready yet.", card.name),
-                None => format!(
-                    "The parts of {} are known once it is there. Send this step after that.",
-                    card.name
-                ),
-            });
-        };
-        if let Some(found) = Spot::named(spec, sides, wanted) {
+        let spec = self.spec(&card);
+        if let Some(found) = spec.and_then(|spec| Spot::named(spec, sides, wanted)) {
             return Ok(Spot {
                 card,
                 part: Some(found),
             });
         }
-        if sides == [Side::Setting]
-            && alike(wanted, CODE)
-            && self
-                .kind_of(&card)
-                .is_some_and(|kind| self.editor.owns(&kind))
-        {
+        if sides == [Side::Setting] && alike(wanted, CODE) {
             return Ok(Spot {
                 card,
                 part: Some((Side::Setting, CODE.into(), CODE.into())),
@@ -986,6 +1005,15 @@ impl<'a> Sight<'a> {
                 part: Some((sides[0], String::new(), wanted.into())),
             });
         }
+        let Some(spec) = spec else {
+            return Err(match card.id {
+                Some(_) => format!("{} is not ready yet.", card.name),
+                None => format!(
+                    "The parts of {} are known once it is there. Send this step after that.",
+                    card.name
+                ),
+            });
+        };
         let there = sides
             .iter()
             .flat_map(|side| parts(spec, *side).into_iter().map(|key| (*side, key)));
@@ -1029,16 +1057,22 @@ impl<'a> Sight<'a> {
             let from = self.port(from.trim(), Side::Output)?;
             return Ok(Of::Cable(from, self.port(to.trim(), Side::Input)?));
         }
-        let plain = name.trim().trim_start_matches("the ");
-        let known = self.whom(name.trim());
-        match plain {
-            _ if known.is_ok() => {}
+        let name = name.trim();
+        if let Some(card) = name.strip_prefix("card:") {
+            return Ok(Of::Cards(vec![self.whom(card.trim())?]));
+        }
+        match name
+            .trim_start_matches("the ")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "library" => return Ok(Of::Library),
             "canvas" | "paper" | "" => return Ok(Of::Paper),
             "project" | "project tab" => return Ok(Of::Project),
-            _ if plain.eq_ignore_ascii_case("gemma") => return Ok(Of::Gemma),
+            "gemma" => return Ok(Of::Gemma),
             _ => {}
         }
-        let spot = self.spot(name.trim(), &[Side::Output, Side::Input])?;
+        let spot = self.spot(name, &[Side::Output, Side::Input])?;
         Ok(match spot.part {
             Some(_) => Of::Socket(spot),
             None => Of::Cards(vec![spot.card]),
@@ -1099,6 +1133,10 @@ impl<'a> Sight<'a> {
             .as_ref()
             .and_then(|petals| Petal::find(petals, &choose));
         let (kind, base) = match (petal, &with) {
+            (Some(petal), _) if petal.asks == Asks::Code => (
+                String::new(),
+                Some(alias.clone().unwrap_or_else(|| "New node".into())),
+            ),
             (Some(petal), Some(with)) if petal.asks == Asks::Node => {
                 let (kind, base) = self.editor.kind_called(with)?;
                 (kind, Some(base))
@@ -1318,6 +1356,17 @@ impl<'a> Sight<'a> {
     }
 
     pub fn check(&self, deed: &Deed, tabs: &Tabs) -> Result<(), String> {
+        if let Some(Coming {
+            alias: Some(alias),
+            id: None,
+            ..
+        }) = coming(deed)
+            && self.whom(alias).is_ok()
+        {
+            return Err(format!(
+                "A card already has the name {alias}. Choose another `as`."
+            ));
+        }
         let editor = self.editor;
         let mut own = deed.clone();
         for card in own.cards() {
@@ -1396,11 +1445,14 @@ impl<'a> Sight<'a> {
             }
             Deed::Connect { from, to } => self.fits(from, to),
             Deed::Set { what, to } if what.key() == CODE => {
-                if !self
-                    .kind_of(&what.card)
-                    .is_some_and(|kind| editor.owns(&kind))
+                if !self.creating(&what.card)
+                    && !self
+                        .kind_of(&what.card)
+                        .is_some_and(|kind| editor.owns(&kind))
                 {
-                    return Err("This node's file is read-only.".into());
+                    return Err(
+                        "This node is read-only. Choose “Make a copy” on the card first.".into(),
+                    );
                 }
                 to.is_string()
                     .then_some(())
@@ -1524,7 +1576,7 @@ impl<'a> Sight<'a> {
                 "Give `with` to choose a file or `leave` to leave the choice to the user.".into(),
             ),
             (Asks::File(_), Some(path)) => file_path(path).map(|_| ()),
-            (Asks::Nothing, Some(_)) => {
+            (Asks::Nothing | Asks::Copy, Some(_)) => {
                 let hint = match menu.of {
                     Of::Project | Of::Gemma => {
                         " To save a copy, choose “Save as” on “project” with the file path as `with`."
@@ -1540,6 +1592,10 @@ impl<'a> Sight<'a> {
             }
             (Asks::Line(what), None) => {
                 Err(format!("“{word}” asks for {what}, give it as `with`."))
+            }
+            (Asks::Code, None) => Err("Give the whole node source as `with`.".into()),
+            (Asks::Code, _) if menu.leave.is_some() => {
+                Err("Write node places the card. Leave `leave` out.".into())
             }
             (Asks::Node, None) => Err(format!("“{word}” asks for a node, give it as `with`.")),
             (Asks::Node, Some(with)) => self.editor.kind_called(with).map(drop),
@@ -1664,7 +1720,12 @@ impl Editor {
     pub(super) fn node_code(&self, id: &str) -> Option<&str> {
         let kind = &self.worker.snapshot.node(id)?.kind;
         let node = self.worker.library.get(kind)?;
-        (node.listed && self.owns(kind)).then_some(node.source.as_ref())
+        node.listed.then_some(node.source.as_ref())
+    }
+
+    pub(super) fn editable_code(&self, id: &str) -> Option<&str> {
+        let kind = &self.worker.snapshot.node(id)?.kind;
+        self.node_code(id).filter(|_| self.owns(kind))
     }
 
     pub(super) fn node_keys(&self, name: &str) -> Vec<&str> {
@@ -1732,6 +1793,32 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn showing_a_copy_button_never_makes_the_next_step_writable() {
+        let card = Whom {
+            name: "Blur".into(),
+            id: Some("blur".into()),
+        };
+        let mut menu = Menu {
+            of: Of::Cards(vec![card.clone()]),
+            choose: vec!["Show code".into(), "Make a copy".into()],
+            with: None,
+            say: Some("Here".into()),
+            leave: None,
+            made: None,
+            renames: false,
+        };
+        assert!(!menu.creates_code(&card));
+        menu.say = None;
+        assert!(menu.creates_code(&card));
+        assert!(!menu.creates_code(&Whom {
+            id: Some("other".into()),
+            ..card.clone()
+        }));
+        menu.choose = vec!["Copy".into()];
+        assert!(!menu.creates_code(&card));
+    }
 
     #[test]
     fn a_small_change_is_noticed_and_a_small_number_keeps_its_digits() {

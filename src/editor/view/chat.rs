@@ -948,7 +948,7 @@ impl Tabs {
             ("Allow this one step?", "Allow once")
         } else {
             (
-                "Allow all AIs in this project to write code, open and save files outside the project, use the network, camera and microphone?",
+                "Allow all AIs in this project to write code, open and save files outside the project, use the network, camera, and microphone?",
                 "Allow in this project",
             )
         };

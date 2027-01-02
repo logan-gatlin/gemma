@@ -276,7 +276,7 @@ fn tools() -> Vec<Tool> {
             "look",
             "See the start page or canvas, the file window, open tabs, who is working and your queue. On the canvas, see cards, settings, slots, sockets and cables. Give `at` for details and menu choices. A card includes state, console, errors, timing and up to 32 socket values. Card.Socket zooms in on a value, with counts, range and the first six items. Use Card.Source, Card.Node code or a text field to read its whole page. Works out of sight and while the user works.",
             object(
-                json!({"at": {"type": "string", "description": "A card like \"Counter\", a slot like \"Map.Step\", a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"canvas\", \"project\" or \"Gemma\"."}}),
+                json!({"at": {"type": "string", "description": "A card like \"Counter\", a slot like \"Map.Step\", a socket like \"Counter.Trigger\", a cable like \"Button.Pressed -> Counter.Trigger\", \"canvas\", \"library\", \"project\" or \"Gemma\". Use card:Library for a card with that name."}}),
                 &[],
             ),
         ),

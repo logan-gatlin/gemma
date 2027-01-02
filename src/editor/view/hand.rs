@@ -107,6 +107,8 @@ pub(in crate::editor) enum Asks {
     Words,
     Line(&'static str),
     Node,
+    Code,
+    Copy,
 }
 
 pub(in crate::editor) enum Effect {
@@ -151,6 +153,12 @@ impl Petal {
         if matches!(self.asks, Asks::File(_)) {
             path += " (file path in `with`)";
         }
+        if self.asks == Asks::Copy {
+            path += " (copies its package, then set Card.Node code)";
+        }
+        if self.asks == Asks::Code {
+            path += " (whole source in `with`, places the card)";
+        }
         path
     }
 
@@ -190,6 +198,7 @@ impl Item {
             | Self::Rename(_)
             | Self::Tab(_, Deed::Rename) => Asks::Line("a name"),
             Self::Save(_) | Self::Ask(..) => Asks::Words,
+            Self::NewNode(_) => Asks::Code,
             Self::AddNode | Self::Replace | Self::Insert(_) => Asks::Node,
             _ => Asks::Nothing,
         }
@@ -321,6 +330,7 @@ impl Editor {
     ) -> Option<Vec<Petal>> {
         let whose = match of {
             Of::Paper => Whose::Canvas,
+            Of::Library => Whose::Library,
             Of::Cards(cards) => {
                 let ids: Option<Vec<_>> = cards.iter().map(|card| card.id.clone()).collect();
                 let ids = ids?.into_iter().filter(|id| !self.is_end(id));
@@ -367,7 +377,9 @@ impl Editor {
             (MenuOf::Of(of), _) => of,
         };
         match (of, &choices.whose) {
-            (Of::Paper, Whose::Canvas) | (Of::Gemma, Whose::Gemma(_)) => true,
+            (Of::Paper, Whose::Canvas)
+            | (Of::Library, Whose::Library)
+            | (Of::Gemma, Whose::Gemma(_)) => true,
             (Of::Cards(cards), Whose::Cards(own)) => {
                 let ids = cards.iter().filter_map(|card| card.id.as_deref());
                 let ids: std::collections::HashSet<_> = ids.filter(|id| !self.is_end(id)).collect();
@@ -419,6 +431,20 @@ impl Editor {
             let path: Vec<_> = above.iter().chain([&choice.text]).cloned().collect();
             let leads = choice.item.leads();
             let opens = within.filter(|_| leads || !choice.there());
+            if let Item::Edit(kind, Some(_)) = &choice.item
+                && !self.owns(kind)
+                && self
+                    .worker
+                    .library
+                    .get(kind)
+                    .is_some_and(|node| node.listed)
+            {
+                let mut copy = self.petal(choices, choice.clone(), path.clone(), false);
+                copy.path.push("Make a copy".into());
+                copy.effect = Some(Effect::Ask("write new code"));
+                copy.asks = Asks::Copy;
+                petals.push(copy);
+            }
             petals.push(self.petal(choices, choice, path.clone(), leads));
             if let Some(page) = opens {
                 self.collect_petals(choices, page, &path, cx, petals);
@@ -440,12 +466,12 @@ impl Editor {
         use crate::editor::{clipboard::Transfer, surface::Outlet};
         let effect = match &choice.item {
             Item::NewNode(_)
-            | Item::Ask(Want::File, _)
+            | Item::Ask(Want::File | Want::Copy, _)
             | Item::Strike(Writing::Code, _)
             | Item::Line(_) => Some(Effect::Ask("write new code")),
             Item::Package(_)
             | Item::Sure(_)
-            | Item::Ask(Want::Package | Want::Copy | Want::Dependency | Want::Version, _) => {
+            | Item::Ask(Want::Package | Want::Dependency | Want::Version, _) => {
                 Some(Effect::Ask("change packages"))
             }
             Item::Put(_) => Some(Effect::Ask("put code in your library for every project")),

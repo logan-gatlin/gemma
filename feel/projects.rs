@@ -79,6 +79,49 @@ pub fn canvas(folder: &Path) -> Does<()> {
     keep(folder, [0.62, 1000., 480.], nodes)
 }
 
+pub fn running(folder: &Path) -> Does<()> {
+    let mut nodes = json!({
+        "clock": card("motion#clock", [-1900, 0], json!({}), json!({})),
+        "loose": card("basics#number", [-940, 0], json!({"value": 130}), json!({})),
+        "shape": card("graphics#shape", [-440, 0], json!({"shape": "Ellipse"}), json!({})),
+        "rings": card("graphics#shader", [680, 0], json!({"source": INK.replace(", 0 to 1", ""), "size": [256, 144]}), json!({"soft": "clock.elapsed"})),
+        "screen": card("graphics#monitor", [1200, 0], json!({"size": [256, 144]}), json!({"image": "rings.image"})),
+    });
+    for row in 0..6 {
+        let y = (row - if row < 3 { 3 } else { 2 }) * 480;
+        let at = |column: i32| [(column - 4) * 520, y];
+        let number = format!("fixed-{row}");
+        nodes[&number] = card("basics#number", at(0), json!({"value": row}), json!({}));
+        nodes[format!("list-{row}")] = card(
+            "basics#list",
+            at(1),
+            json!({}),
+            json!({"in0": "clock.elapsed", "in1": format!("{number}.value"), "in2": "clock.elapsed", "in3": "loose.value"}),
+        );
+        nodes[format!("series-{row}")] = card(
+            "basics#number-series",
+            at(2),
+            json!({"count": 24, "to": row + 10}),
+            json!({"from": "clock.elapsed"}),
+        );
+        nodes[format!("ellipse-{row}")] = card(
+            "graphics#shape",
+            at(3),
+            json!({"shape": "Ellipse", "width": 12 + row, "square": 5}),
+            json!({"height": "clock.elapsed"}),
+        );
+        for column in 4..9 {
+            nodes[format!("dial-{row}-{column}")] = card(
+                "basics#number",
+                at(column),
+                json!({"value": 10 * column + row}),
+                json!({}),
+            );
+        }
+    }
+    keep(folder, [0.27, 160., 120.], nodes)
+}
+
 pub const BLUE: &str = "vec3f(0., 0., 1.)";
 
 pub fn stars(folder: &Path, projects: &Path) -> Does<()> {

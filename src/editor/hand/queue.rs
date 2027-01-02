@@ -107,6 +107,15 @@ impl Batch {
         self.done.extend(step.parts);
     }
 
+    pub fn finishing_creation(&mut self) -> bool {
+        let proof = self.steps.first().and_then(|step| step.proof.as_ref());
+        if !proof.is_some_and(Proof::creating) {
+            return false;
+        }
+        self.steps.truncate(1);
+        true
+    }
+
     fn landed(&self) -> String {
         let parts = self.steps.iter().flat_map(|step| &step.parts);
         let done: Vec<_> = self.done.iter().chain(parts).cloned().collect();
@@ -293,7 +302,7 @@ impl Queue {
         }
     }
 
-    pub fn stop(&mut self, matches: impl Fn(&Batch) -> bool, why: &str) {
+    pub fn stop(&mut self, matches: impl Fn(&mut Batch) -> bool, why: &str) {
         let stopped = self.batches.extract_if(.., |batch| matches(batch));
         for batch in stopped.collect::<Vec<_>>() {
             let left = batch

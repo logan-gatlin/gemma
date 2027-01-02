@@ -131,7 +131,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
       const text = medium && medium !== "points" ? undefined : custom || medium
         ? JSON.stringify(value, (_, part) => ArrayBuffer.isView(part) ? Array.from(part as Uint8Array) : part)
         : JSON.stringify(value);
-      if (text === undefined) return fail("write", "expected a text, a number, a list or a record for the visitors");
+      if (text === undefined) return fail("write", "expected a text, a number, a list, or a record for the visitors");
       return source.binding?.host ? [text, source.binding.host] : [text];
     }
     const { whole, socket, most = Infinity } = source, messages = (Array.isArray(value) ? value : [value]).filter(message => message !== null).map(message => whole && typeof message === "string" ? Buffer.from(message) : message);

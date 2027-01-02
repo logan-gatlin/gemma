@@ -15,7 +15,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicU64, Ordering},
         mpsc,
     },
@@ -73,6 +73,7 @@ pub(super) struct Wiring {
 #[derive(Default)]
 pub struct Snapshot {
     pub parents: Arc<HashMap<String, String>>,
+    links: OnceLock<HashSet<[String; 2]>>,
     pub project: Arc<gemma::Project>,
     pub outdated: bool,
     shared: Arc<Code>,
@@ -89,6 +90,26 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    fn same_links(&self, next: &Self) -> bool {
+        self.graph.connections == next.graph.connections
+            && (Arc::ptr_eq(&self.routes, &next.routes) || self.routes == next.routes)
+            && self.links() == next.links()
+    }
+
+    fn links(&self) -> &HashSet<[String; 2]> {
+        self.links.get_or_init(|| {
+            let slots = self
+                .graph
+                .slot_links()
+                .into_iter()
+                .flat_map(|(id, others)| others.into_iter().map(move |other| [id, other]));
+            slots
+                .chain(self.graph.calls(&self.interfaces))
+                .map(|pair| pair.map(str::to_owned))
+                .collect()
+        })
+    }
+
     fn new(doc: &Document, catalog: &Catalog) -> Self {
         let wiring = doc.wiring.get_or_init(|| {
             let routes = doc.routes();
@@ -113,6 +134,7 @@ impl Snapshot {
             outdated: catalog.sources.kept(),
             shared: catalog.sources.shared.clone(),
             graph: doc.graph.clone(),
+            links: OnceLock::new(),
             broadcasts: doc.live.broadcasts.clone(),
             nodes: wiring.nodes.clone(),
             parents: wiring.parents.clone(),
@@ -257,6 +279,7 @@ pub enum Edit {
     Revert(String),
     Trash(String),
     Publish(Destination, String),
+    Create(String, Option<String>),
     Delete(HashSet<String>),
     Mount(Insertion),
     Unmount {
@@ -341,9 +364,14 @@ struct Owed {
     queued: u64,
     sent: u64,
     made: u64,
-    reach: Vec<String>,
-    of: Option<(String, u64)>,
-    shown: Vec<u64>,
+    of: Option<String>,
+    shown: HashMap<String, Progress>,
+}
+
+#[derive(Default, Debug)]
+struct Progress {
+    needed: u64,
+    shown: u64,
 }
 
 fn control<'a>(name: &'a str, event: &'a Value) -> &'a str {
@@ -440,7 +468,7 @@ impl Edit {
             Self::Publish(Destination::Text(_), _) => "change text",
             Self::Ticks(_) => "change rate",
             Self::Publish(Destination::File { .. }, _) => "change code",
-            Self::Publish(..) => "create node",
+            Self::Publish(..) | Self::Create(..) => "create node",
             Self::Package(_) | Self::Trash(_) => return None,
             Self::Transport(_) | Self::Travel(..) | Self::GiveBack(_) => return None,
         })
@@ -940,6 +968,21 @@ fn evaluate(
             let mut graph = doc.graph.clone();
             graph.ticks = hz;
             doc.commit(graph)
+        }
+        Edit::Create(source, group) => {
+            changed = true;
+            let mut id = None;
+            let place = super::catalog::Placement {
+                group: group.as_deref(),
+                added: &mut id,
+            };
+            catalog
+                .publish(doc, Destination::New, source, Some(place))
+                .map(|done| {
+                    edited.added = id.map(|id| (id, Pos::default()));
+                    edited.rewrite = done.map(Box::new);
+                })
+                .map_err(Refusal::from)
         }
         Edit::Publish(dest, source) => {
             changed = !matches!(dest, Destination::Text(_));
@@ -2771,7 +2814,7 @@ pub struct Worker {
     pub snapshot: Tracked<Snapshot>,
     pub connection_edits: u64,
     pub graph_edits: u64,
-    feeds: std::sync::OnceLock<HashMap<String, Vec<usize>>>,
+    feeds: OnceLock<HashMap<String, Vec<String>>>,
     pub worn: Vec<Snapshot>,
     pub previews: Previews,
     pub asked: Vec<gemma::Load>,
@@ -2989,11 +3032,10 @@ impl Worker {
     }
 
     fn replace_snapshot(&mut self, snapshot: Snapshot) -> bool {
-        let rewired = self.snapshot.graph.connections != snapshot.graph.connections;
-        let regrouped = self.snapshot.graph.groups != snapshot.graph.groups
-            && self.snapshot.routes != snapshot.routes;
-        self.connection_edits += u64::from(rewired);
-        if rewired || regrouped {
+        self.connection_edits +=
+            u64::from(self.snapshot.graph.connections != snapshot.graph.connections);
+        let rewired = !self.snapshot.same_links(&snapshot);
+        if rewired {
             self.graph_edits += 1;
             self.feeds.take();
         }
@@ -3294,7 +3336,7 @@ impl Worker {
 
     pub fn cancel_submission(&mut self) -> bool {
         self.pending
-            .retain(|(_, edit)| !matches!(edit, Edit::Publish(..)));
+            .retain(|(_, edit)| !matches!(edit, Edit::Publish(..) | Edit::Create(..)));
         if self.state == State::Publishing
             && let Some(handle) = &self.interrupt
         {
@@ -3865,36 +3907,48 @@ impl Worker {
         if self.snapshot.graph.connections != next.graph.connections
             || self.snapshot.routes != next.routes
         {
-            fn connections(
-                snapshot: &Snapshot,
-            ) -> impl Iterator<Item = (&Endpoint, (Option<&Endpoint>, bool))> {
-                snapshot.graph.connections.iter().map(|wire| {
-                    let source = snapshot.routes.source(&wire.from);
-                    let late = snapshot.routes.late(&wire.from, &wire.to);
-                    (&wire.to, (source, late))
-                })
+            fn connections(snapshot: &Snapshot) -> HashSet<(&Endpoint, Option<&Endpoint>, bool)> {
+                snapshot
+                    .graph
+                    .connections
+                    .iter()
+                    .map(|wire| {
+                        let source = snapshot.routes.source(&wire.from);
+                        let late = snapshot.routes.late(&wire.from, &wire.to);
+                        (&wire.to, source, late)
+                    })
+                    .collect()
             }
-            let mut old: HashMap<_, _> = connections(&self.snapshot).collect();
-            for (to, source) in connections(next) {
-                if old.remove(to) != Some(source) {
-                    cards.insert(to.node.clone());
-                }
-            }
-            cards.extend(old.keys().map(|to| to.node.clone()));
-            cards.retain(|id| next.node(id).is_some());
+            let ends = [connections(&self.snapshot), connections(next)];
+            let sources = ends.each_ref().map(|ends| {
+                let sources = ends.iter().filter_map(|(_, from, _)| *from);
+                sources.collect::<HashSet<_>>()
+            });
+            let targets = ends[0].symmetric_difference(&ends[1]).map(|(to, ..)| *to);
+            let changed = targets.chain(sources[0].symmetric_difference(&sources[1]).copied());
+            cards.extend(changed.map(|end| end.node.clone()));
         }
+        for pair in self.snapshot.links().symmetric_difference(next.links()) {
+            cards.extend(pair.iter().cloned());
+        }
+        cards.retain(|id| next.node(id).is_some());
         cards
     }
 
     fn reached(&self, from: &HashSet<String>) -> (HashSet<String>, HashSet<String>) {
-        let wires = &self.snapshot.graph.connections;
         let feeds = self.feeds.get_or_init(|| {
-            let mut feeds = HashMap::<String, Vec<usize>>::new();
-            for (i, wire) in wires.iter().enumerate() {
+            let mut feeds = HashMap::<String, Vec<String>>::new();
+            for [from, to] in self.snapshot.links() {
+                feeds.entry(from.clone()).or_default().push(to.clone());
+            }
+            for wire in &self.snapshot.graph.connections {
                 if self.snapshot.node(&wire.to.node).is_some()
                     && let Some(source) = self.snapshot.routes.source(&wire.from)
                 {
-                    feeds.entry(source.node.clone()).or_default().push(i);
+                    feeds
+                        .entry(source.node.clone())
+                        .or_default()
+                        .push(wire.to.node.clone());
                 }
             }
             feeds
@@ -3902,13 +3956,13 @@ impl Worker {
         let mut reached = from.clone();
         let mut next: Vec<_> = from.iter().map(String::as_str).collect();
         while let Some(id) = next.pop() {
-            for &i in feeds.get(id).into_iter().flatten() {
-                let to = wires[i].to.node.as_str();
-                if reached.insert(to.to_owned()) {
+            for to in feeds.get(id).into_iter().flatten() {
+                if reached.insert(to.clone()) {
                     next.push(to);
                 }
             }
         }
+        reached.retain(|id| self.snapshot.node(id).is_some());
         if reached.len() == from.len() {
             return (reached, HashSet::new());
         }
@@ -4093,7 +4147,7 @@ impl Worker {
             });
             self.state = adding.unwrap_or_else(|| match &edit {
                 Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_) => State::Validating,
-                Edit::Publish(..) => State::Publishing,
+                Edit::Publish(..) | Edit::Create(..) => State::Publishing,
                 Edit::Package(_) => State::Managing,
                 Edit::Connect(from, to) => State::Connecting(from.clone(), to.clone()),
                 Edit::Disconnect(_)
@@ -4303,47 +4357,44 @@ impl Worker {
         answer
     }
 
-    fn owe(&mut self, one: Option<&str>, refused: bool) {
+    fn owe(&mut self, one: Option<&str>, touched: Option<&HashSet<String>>, refused: bool) {
         let made = std::mem::take(&mut self.owed.sent);
         if made == 0 {
             return;
         }
         self.owed.made = made;
+        self.owed.of = one.map(str::to_owned);
+        self.owed
+            .shown
+            .retain(|id, _| self.snapshot.node(id).is_some());
         if refused {
-            self.owed.shown.clear();
             self.show_owed();
             return;
         }
-        let of = one.map(|id| (id.to_owned(), self.graph_edits));
-        if of.is_none() || self.owed.of != of {
-            self.owed.reach = match one {
-                Some(id) => {
-                    let mut reach: Vec<_> = self
-                        .reached(&HashSet::from([id.to_owned()]))
-                        .0
-                        .into_iter()
-                        .collect();
-                    reach.sort_by_key(|node| node != id);
-                    reach
-                }
-                None => self.refresh.visible.to_vec(),
-            };
-            self.owed.of = of;
-            self.owed.shown.clear();
+        let mut need = |id: &String| {
+            self.owed.shown.entry(id.clone()).or_default().needed = made;
+        };
+        match touched {
+            Some(cards) => cards.iter().for_each(&mut need),
+            None => self.refresh.visible.iter().for_each(&mut need),
         }
-        self.owed.shown.resize(self.owed.reach.len(), 0);
+        if let Some(id) = &self.owed.of {
+            need(id);
+        }
     }
 
     fn show_owed(&self) {
         let Owed {
             made, of, shown, ..
         } = &self.owed;
-        let own = shown.first().filter(|_| of.is_some());
-        let whole = shown.iter().min().unwrap_or(made);
+        let own = of
+            .as_ref()
+            .map(|id| shown.get(id).map_or(*made, |card| card.shown));
+        let whole = shown.values().map(|card| card.shown).min().unwrap_or(*made);
         for (touch, whole) in own
-            .map(|own| (*own, false))
+            .map(|own| (own, false))
             .into_iter()
-            .chain([(*whole, true)])
+            .chain([(whole, true)])
         {
             let own = true;
             touch::beat_of(self.owner, touch::What::Shown { touch, own, whole });
@@ -4355,13 +4406,9 @@ impl Worker {
             return;
         }
         let visible = &self.refresh.visible;
-        let made = self.owed.made;
-        for (id, shown) in self.owed.reach.iter().zip(&mut self.owed.shown) {
-            if !visible.contains(id) {
-                *shown = made;
-            }
-            if *shown >= made {
-                continue;
+        self.owed.shown.retain(|id, card| {
+            if whole && !visible.contains(id) {
+                return false;
             }
             let looked = previews.looked.get(id).copied();
             let busy = previews.displays.get(id).is_some_and(|card| card.busy);
@@ -4373,11 +4420,12 @@ impl Worker {
             };
             if same && !busy {
                 let behind = previews.behind.get(id).copied();
-                *shown = behind.unwrap_or(previews.touch).max(*shown);
+                card.shown = behind.unwrap_or(previews.touch).max(card.shown);
             }
-        }
+            card.shown < card.needed
+        });
         self.show_owed();
-        if self.owed.shown.iter().all(|shown| *shown >= made) {
+        if self.owed.shown.is_empty() {
             self.owed.made = 0;
         }
     }
@@ -4386,11 +4434,7 @@ impl Worker {
         if self.owed.queued == 0 || !self.drawn() {
             return;
         }
-        let made = self.owed.made;
-        let mut left = self.owed.reach.iter().zip(&self.owed.shown);
-        let busy = self.owed.made > 0
-            && self.owed.of.is_some()
-            && left.any(|(id, shown)| *shown < made && self.busy(id));
+        let busy = self.owed.made > 0 && self.owed.shown.keys().any(|id| self.busy(id));
         if busy {
             return;
         }
@@ -4579,8 +4623,12 @@ impl Worker {
                 self.idle_frame = None;
             }
             Reply::Transport(status, _) => {
+                if self.status.rate != status.rate {
+                    self.needs_layout = true;
+                    self.owe_faces(Some(self.refresh.visible.iter().cloned().collect()));
+                }
                 self.status = status;
-                self.owe(None, false);
+                self.owe(None, None, false);
             }
             Reply::Disk(..)
             | Reply::Opened(..)
@@ -4739,30 +4787,29 @@ impl Worker {
                         .iter()
                         .map(|n| &n.kind)
                         .eq(snapshot.graph.nodes.iter().map(|n| &n.kind));
-                let focused = setting
-                    && !checked.is_empty()
-                    && self.snapshot.graph.connections == snapshot.graph.connections;
+                let focused = setting && !checked.is_empty() && self.snapshot.same_links(&snapshot);
                 let changed = if toolkit || replaced || restored {
                     self.deferred.clear();
                     None
+                } else if self.snapshot.graph.ticks != snapshot.graph.ticks {
+                    Some(self.refresh.visible.iter().cloned().collect())
                 } else if focused {
                     Some(checked.into_iter().collect())
                 } else {
-                    Some(self.changed_faces(&snapshot))
+                    let mut cards = self.changed_faces(&snapshot);
+                    cards.extend(checked);
+                    Some(cards)
                 };
                 let rewired = self.replace_snapshot(snapshot);
                 let touched = changed.map(|changed| {
-                    let (mut cards, later) = self.reached(&changed);
+                    let (cards, later) = self.reached(&changed);
                     self.deferred.extend(later);
-                    if !focused && !reloading {
-                        cards.extend(self.refresh.visible.iter().cloned());
-                    }
                     self.deferred
                         .retain(|id| !cards.contains(id) && self.snapshot.node(id).is_some());
                     cards
                 });
                 let one = self.making.clone().filter(|_| setting);
-                self.owe(one.as_deref(), error.is_some());
+                self.owe(one.as_deref(), touched.as_ref(), error.is_some());
                 self.reconcile_config();
                 self.idle_frame = None;
                 if drawing {
@@ -7496,6 +7543,49 @@ mod tests {
             worker.request(ids.to_vec(), None);
         }
         assert!(worker.confirmed("n"));
+    }
+
+    #[tokio::test]
+    async fn a_cable_redraws_its_source_only_when_an_output_starts_or_stops_being_used() {
+        let (_folder, mut worker, mut events) = fader().await;
+        worker.queue(Edit::Add("fader".into(), Pos::default()));
+        drain(&mut worker, &mut events, &["n".into()]).await;
+        let added = worker.snapshot.graph.nodes[2].id.clone();
+        let ids = ["n", "m", &*added].map(str::to_owned);
+        let mut concerned = async |cable: Edit| {
+            (worker.owed.sent, worker.refresh.visible) = (1, ids.to_vec().into());
+            worker.owed.shown.clear();
+            worker.queue(cable);
+            until_edited(&mut worker, &mut events).await;
+            let mut cards: Vec<_> = worker.owed.shown.keys().cloned().collect();
+            cards.sort_by_key(|id| ids.iter().position(|known| known == id));
+            drain(&mut worker, &mut events, &ids).await;
+            cards
+        };
+        let join = |to: &str| Edit::Connect(WireSource::Output(port("n", "x")), port(to, "x"));
+        assert_eq!(concerned(join("m")).await, ["n", "m"]);
+        assert_eq!(concerned(join(&added)).await, [&*added]);
+    }
+
+    #[tokio::test]
+    async fn a_deletion_cannot_finish_an_earlier_change_of_tick_rate() {
+        let (_folder, mut worker, mut events) = fader().await;
+        let remove = Edit::Delete(HashSet::from(["m".to_owned()]));
+        for (touch, edit) in [(1, Edit::Ticks(20)), (2, remove)] {
+            worker.owed.sent = touch;
+            worker.queue(edit);
+            worker.request_view(vec!["n".into(), "m".into()], None, None);
+            until_edited(&mut worker, &mut events).await;
+        }
+        worker.pay(&Previews::default(), true, false);
+        assert_eq!(worker.owed.made, 2);
+        let frame = Previews {
+            touch: 1,
+            looked: [("n".to_owned(), true)].into(),
+            ..Default::default()
+        };
+        worker.pay(&frame, true, false);
+        assert_eq!(worker.owed.made, 0);
     }
 
     #[tokio::test]

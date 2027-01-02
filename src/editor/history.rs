@@ -191,6 +191,14 @@ impl Goal {
         let Some(code) = self.code else {
             return self.parts.restore(doc, catalog);
         };
+        if code.removes_file() {
+            self.parts.restore(doc, catalog)?;
+            match catalog.rewrite(doc, code) {
+                Ok(done) => edited.rewrite = Some(Box::new(done)),
+                Err(said) => doc.note = Some(said.into()),
+            }
+            return Ok(vec![]);
+        }
         let code = catalog.rewrite(doc, code);
         let settings = self.parts.restore(doc, catalog);
         match code {

@@ -151,6 +151,14 @@ impl Stage<'_> {
         self.begun = Instant::now();
     }
 
+    fn isolate(&mut self) {
+        self.single.clear();
+        self.answers = true;
+        wait(1100);
+        self.begun = Instant::now();
+        wait(100);
+    }
+
     fn turns(&mut self, radius: f32, ms: u64) -> Does<()> {
         let hand = &self.editor.screen;
         let [x, y] = hand.at();
@@ -466,7 +474,7 @@ fn single_undo(stage: &mut Stage) -> Does<()> {
     Ok(())
 }
 
-fn pull_cable(stage: &mut Stage) -> Does<()> {
+fn cable(stage: &mut Stage, release: bool) -> Does<()> {
     let socket = |own: Option<&Spot>| own.copied().ok_or("The socket is not in sight".into());
     let from = stage.find("loose", 8, |seen| socket(seen.outputs.get("value")))?;
     let to = stage.find("shape", 8, |seen| socket(seen.inputs.get("height")))?;
@@ -480,13 +488,18 @@ fn pull_cable(stage: &mut Stage) -> Does<()> {
     hand.glide([to[0] - 90., to[1] + 130.], 500)?;
     hand.glide(to, 400)?;
     let done = Instant::now();
-    wait(80);
+    if release {
+        stage.isolate();
+        stage.single.push(Instant::now());
+    } else {
+        wait(80);
+        stage.moving.push([
+            begun + Duration::from_millis(120),
+            done - Duration::from_millis(120),
+        ]);
+    }
     hand.button(1, false)?;
     stage.ended = Instant::now();
-    stage.moving.push([
-        begun + Duration::from_millis(120),
-        done - Duration::from_millis(120),
-    ]);
     for _ in 0..50 {
         wait(100);
         if stage.workspace()?["nodes"]["shape"]["inputs"]["height"] == "loose.value" {
@@ -513,7 +526,7 @@ fn open_menu(stage: &mut Stage) -> Does<()> {
     Ok(())
 }
 
-fn place_node(stage: &mut Stage) -> Does<()> {
+fn choose_node(stage: &mut Stage) -> Does<()> {
     let spot = stage.paper()?;
     stage.editor.screen.glide(spot, 200)?;
     stage.begins();
@@ -524,7 +537,30 @@ fn place_node(stage: &mut Stage) -> Does<()> {
         stage.strikes(letter, 1, 110)?;
     }
     wait(400);
+    Ok(())
+}
+
+fn place_node(stage: &mut Stage) -> Does<()> {
+    choose_node(stage)?;
     stage.strikes("enter", 1, 0)
+}
+
+fn add_running(stage: &mut Stage) -> Does<()> {
+    let before = stage.workspace()?;
+    choose_node(stage)?;
+    stage.isolate();
+    stage.strikes("enter", 1, 0)?;
+    for _ in 0..50 {
+        wait(100);
+        let after = stage.workspace()?;
+        if after["nodes"]
+            .as_object()
+            .is_some_and(|nodes| nodes.keys().any(|id| before["nodes"][id].is_null()))
+        {
+            return Ok(());
+        }
+    }
+    Err("The new node is not in the project".into())
 }
 
 fn type_number(stage: &mut Stage) -> Does<()> {
@@ -976,7 +1012,13 @@ pub const CASES: &[Case] = &[
     case(8, "undo-knob", "canvas", undo_knob, SOON),
     case(9, "type-number", "canvas", type_number, SOON),
     case(7, "move-card", "canvas", move_card, STEADY),
-    case(9, "pull-cable", "canvas", pull_cable, STEADY),
+    case(
+        9,
+        "pull-cable",
+        "canvas",
+        |stage| cable(stage, false),
+        STEADY,
+    ),
     case(8, "move-canvas", "canvas", move_canvas, STEADY),
     case(18, "frame-cards", "canvas", frame_cards, STEADY),
     case(9, "zoom-canvas", "canvas", zoom_canvas, STEADY),
@@ -988,6 +1030,14 @@ pub const CASES: &[Case] = &[
     visited(21, "move-canvas-visited", "canvas", move_canvas),
     case(12, "take-back", "canvas", take_back, STEADY),
     case(12, "place-node", "canvas", place_node, SOON),
+    case(
+        24,
+        "connect-running",
+        "running",
+        |stage| cable(stage, true),
+        STEADY,
+    ),
+    case(24, "add-running", "running", add_running, STEADY),
     case(13, "turn-knob-films", "films", turn_knob, STEADY),
     case(13, "size-monitor-films", "films", size_monitor, STEADY),
     case(22, "move-canvas-films", "films", move_canvas, STEADY),

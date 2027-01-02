@@ -44,6 +44,11 @@ pub enum Destination {
     Text(Target),
 }
 
+pub(super) struct Placement<'a> {
+    pub group: Option<&'a str>,
+    pub added: &'a mut Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Rewrite {
     pub path: PathBuf,
@@ -59,6 +64,10 @@ impl Rewrite {
             new: self.old,
             ..self
         }
+    }
+
+    pub(super) fn removes_file(&self) -> bool {
+        self.new.is_none()
     }
 
     pub fn changes(&self) -> bool {
@@ -1123,6 +1132,16 @@ impl Catalog {
         dest: Destination,
         source: String,
     ) -> Result<Option<Rewrite>, String> {
+        self.publish(doc, dest, source, None)
+    }
+
+    pub(super) fn publish(
+        &mut self,
+        doc: &mut Document,
+        dest: Destination,
+        source: String,
+        place: Option<Placement<'_>>,
+    ) -> Result<Option<Rewrite>, String> {
         use Destination::*;
         let old = match &dest {
             File { expected, .. } => expected.clone(),
@@ -1230,6 +1249,15 @@ impl Catalog {
             definition = NodeKind::resolve(&mut stage, &kind, &source)?;
             checked.verify()?;
         }
+        let mut added = None;
+        if let Some(place) = place {
+            doc.live
+                .register_signed_at(&kind, &source, Some(&final_path), signature.as_deref())
+                .map_err(NodeKind::diagnostic)?;
+            rollback = Some(doc.graph.clone());
+            let id = doc.add_to(place.group, &kind)?;
+            added = Some((place, id));
+        }
         definition.signature = signature;
         let definition = definition.with_file(&stem, &self.sources);
         let interrupt = doc.live.interrupt_handle();
@@ -1253,6 +1281,9 @@ impl Catalog {
         }
         if let Some(old) = previous {
             self.entries.remove(old);
+        }
+        if let Some((place, id)) = added {
+            *place.added = Some(id);
         }
         let path = self.sources.path(&definition.stem);
         self.entries.insert(kind, Arc::new(definition));

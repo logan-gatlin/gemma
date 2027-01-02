@@ -86,7 +86,7 @@ pub struct Goods {
     pub later: Vec<(String, Option<u64>)>,
 }
 
-pub const UNSEEN: &str = "No sound, screen, camera or web server output seen yet";
+pub const UNSEEN: &str = "No sound, screen, camera, or web server output seen yet";
 
 pub enum Presentation {
     Ready,

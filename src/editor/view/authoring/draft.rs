@@ -130,6 +130,7 @@ struct DragSelection {
 
 pub(super) struct Draft {
     pub close: Gap,
+    pub copy: Gap,
     pub destination: Destination,
     pub origin: Option<Origin>,
     pub nested: bool,
@@ -198,6 +199,7 @@ impl Draft {
         .detach();
         Self {
             close: Gap::default(),
+            copy: Gap::default(),
             destination,
             origin: None,
             imports: None,

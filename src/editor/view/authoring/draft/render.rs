@@ -254,7 +254,11 @@ impl Draft {
                 cx.emit(DraftEvent::Copy(owner.clone(), window.mouse_position()));
             };
             let copy = button("Make a copy", YELLOW, cx, press);
-            copy.h(px(FIELD)).px(px(20.)).ml(px(8.))
+            copy.h(px(FIELD))
+                .px(px(20.))
+                .ml(px(8.))
+                .relative()
+                .child(bar::measured(self.copy.clone()))
         });
         ways.children(state.map(|state| state.flex_none().mr(px(8.))))
             .children(help)

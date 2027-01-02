@@ -23,7 +23,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
       if (error instanceof TypeError) throw sentenceOf(sentence(key), kind, value);
       throw error;
     }
-    if (mediaIn(fits)) fail(key, "an image, a mesh, a sound or a long list only travels on cables");
+    if (mediaIn(fits)) fail(key, "an image, a mesh, a sound, or a long list only travels on cables");
     return fits;
   }
 

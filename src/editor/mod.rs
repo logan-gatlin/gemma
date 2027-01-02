@@ -1156,6 +1156,26 @@ impl Editor {
         }
         let package = matches!(&reply, Reply::Edited(e) if e.package.is_some());
         let submitted = self.worker.publishing();
+        if submitted
+            && let Reply::Edited(Edited {
+                added: Some((id, at)),
+                library: Some(library),
+                snapshot,
+                ..
+            }) = &mut reply
+        {
+            self.authoring.created = Some(id.clone());
+            if let Some(view) = self.viewport.size()
+                && let Some(node) = snapshot.node(id)
+                && let Some(definition) = library.get(&node.kind)
+            {
+                let layout = self.library_layout(definition);
+                let aim = self.camera.unproject(placement::window(view).center());
+                *at = self.block_near(layout.footprint(), aim, view);
+                self.library_layouts.insert(node.kind.clone(), layout);
+                self.reveal_new(&node.kind, None, *at, view);
+            }
+        }
         if matches!(reply, Reply::Failed(_)) {
             self.store_workspace();
         }
@@ -1554,6 +1574,15 @@ impl Editor {
         (self.measured, self.library_layouts) = known;
     }
 
+    fn library_layout(&self, t: &catalog::NodeKind) -> CardLayout {
+        CardLayout::measured(
+            &t.interface,
+            t.display.card.as_ref(),
+            &t.metadata.name,
+            &|label, role| self.typography.width(label, role),
+        )
+    }
+
     fn meet_library(&mut self) {
         self.stash.melt();
         self.showroom.restale();
@@ -1569,12 +1598,7 @@ impl Editor {
             if !t.listed || self.library_layouts.contains_key(kind) {
                 continue;
             }
-            let mut layout = CardLayout::measured(
-                &t.interface,
-                t.display.card.as_ref(),
-                &t.metadata.name,
-                &|label, role| self.typography.width(label, role),
-            );
+            let mut layout = self.library_layout(t);
             let known = changed.get(kind).and_then(|old| old.survey.as_ref());
             layout.recall(known);
             self.measure_layout |= layout.needs_measurement();

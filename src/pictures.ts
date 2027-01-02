@@ -31,7 +31,7 @@ export default (memory: number, reduce?: Reduce) => (api: Surroundings) => {
   const LEAST = 128, ALONE = 2 ** 18, ROOM: Vector2 = [512, 300], SLACK = 64 * 1024 * 1024, SLICE = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
-    full: "There is no memory left. Use smaller pictures, shorter lists or a shorter delay.",
+    full: "There is no memory left. Use smaller pictures, shorter lists, or a shorter delay.",
     crowded: "The graphics card has too little free memory for this picture.",
     gone: "The graphics card was reset, so this picture is gone.",
     late: "The graphics card is still at work on this picture.",

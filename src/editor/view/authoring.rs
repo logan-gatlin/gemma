@@ -84,6 +84,7 @@ export default class {
 pub(in crate::editor) struct Authoring {
     opening: Option<gpui::Task<()>>,
     hand_opening: bool,
+    pub(in crate::editor) created: Option<String>,
     abandoned: bool,
     packages: packages::State,
     draft: Option<Entity<Draft>>,
@@ -97,6 +98,13 @@ impl Authoring {
         (!close.is_empty()).then(|| close.center())
     }
 
+    pub(in crate::editor) fn copy_sign(&self, card: &str, cx: &App) -> Option<Pos> {
+        let draft = self.draft.as_ref()?.read(cx);
+        let button = draft.copy.get();
+        (draft.card.as_deref() == Some(card) && !draft.writable() && !button.is_empty())
+            .then(|| button.center())
+    }
+
     pub(in crate::editor) fn editing(&self) -> bool {
         self.draft.is_some()
     }
@@ -105,26 +113,29 @@ impl Authoring {
         if self.draft.is_some() || self.opening.is_some() || self.abandoned {
             return false;
         }
+        self.created = None;
         self.hand_opening = true;
         true
     }
 
     pub(in crate::editor) fn write_page(
         &self,
-        target: &Target,
-        old: &str,
+        existing: Option<(&Target, &str)>,
         text: &str,
         window: &mut Window,
         cx: &mut Context<Editor>,
     ) -> Option<Result<gpui::EntityId, String>> {
         let page = self.draft.as_ref()?;
         let draft = page.read(cx);
-        let matches = match &draft.destination {
-            Destination::Text(own) => own == target,
-            Destination::File { expected: None, .. } => {
+        let matches = match (&draft.destination, existing) {
+            (Destination::New, None) => true,
+            (Destination::Text(own), Some((target, _))) => own == target,
+            (Destination::File { expected: None, .. }, _) => {
                 return Some(Err("The node file is missing.".into()));
             }
-            Destination::File { .. } => draft.card.as_ref() == Some(&target.node),
+            (Destination::File { .. }, Some((target, _))) => {
+                draft.card.as_ref() == Some(&target.node)
+            }
             _ => false,
         };
         if draft.hand.is_none()
@@ -132,7 +143,7 @@ impl Authoring {
             || !draft.writable()
             || !draft.can_edit()
             || draft.buffer.dirty()
-            || draft.buffer.text != old
+            || existing.is_some_and(|(_, old)| draft.buffer.text != old)
         {
             return Some(Err("The page changed. Use `look` before writing it.".into()));
         }
@@ -398,7 +409,14 @@ impl Editor {
                             return;
                         }
                         let text = draft.read(cx).buffer.text.to_string();
-                        this.worker.queue(Edit::Publish(dest.clone(), text));
+                        let edit =
+                            if draft.read(cx).hand.is_some() && matches!(dest, Destination::New) {
+                                let group = this.open_group().map(str::to_owned);
+                                Edit::Create(text, group)
+                            } else {
+                                Edit::Publish(dest.clone(), text)
+                            };
+                        this.worker.queue(edit);
                     }
                 }
                 cx.notify();
@@ -990,6 +1008,9 @@ impl Editor {
         if let Err(error) = result {
             draft.update(cx, |draft, cx| draft.reject(error, cx));
         } else {
+            if draft.read(cx).hand.is_some() && self.authoring.created.is_some() {
+                self.leave_picker();
+            }
             self.authoring.draft = self.authoring.history.pop();
             if self.authoring.draft.is_none() && self.picker.is_some() {
                 self.showroom.publish(published);

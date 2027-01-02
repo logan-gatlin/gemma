@@ -268,7 +268,7 @@ commands! {
         At "keys.go_to_tab" "Go to tab by number" as "tab with this number" ["Ctrl+1-9"];
         Settings "keys.settings" "Settings" ["Ctrl+,"];
     }
-    Edit edit "Canvas, text fields and code editor" {
+    Edit edit "Canvas, text fields, and code editor" {
         Undo "keys.undo" "Undo" ["Ctrl+Z"];
         Redo "keys.redo" "Redo" REDO;
         Cut "keys.cut" "Cut" ["Ctrl+X", "Shift+Del"];
@@ -290,7 +290,7 @@ commands! {
         Selection "keys.zoom_to_selection" "Zoom to selection" as "show the selection" ["F"];
         Fit "keys.zoom_to_fit" "Zoom to fit" as "show everything" ["Home"];
     }
-    Things things "Canvas, library and start page" {
+    Things things "Canvas, library, and start page" {
         Rename "keys.rename" "Rename" ["F2"];
         Menu "keys.menu" "Open menu at pointer" as "menu under the pointer" ["F10"];
         Own "keys.selection_menu" "Open menu for selection" as "menu of the selection" ["Menu", "Shift+F10"];

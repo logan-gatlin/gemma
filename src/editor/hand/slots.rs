@@ -143,7 +143,7 @@ impl Sight<'_> {
         };
         let slots = self
             .spec(&host)
-            .ok_or_else(|| format!("{} isn't ready yet.", host.name))?;
+            .ok_or_else(|| format!("Send this step after {} is on the canvas.", host.name))?;
         let field = slots
             .slots
             .keys()

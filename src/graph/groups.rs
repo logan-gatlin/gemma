@@ -297,7 +297,7 @@ impl Graph {
         open
     }
 
-    fn slot_links(&self) -> HashMap<&str, Vec<&str>> {
+    pub fn slot_links(&self) -> HashMap<&str, Vec<&str>> {
         let mut links = HashMap::<&str, Vec<&str>>::new();
         for host in &self.nodes {
             for child in host.children() {

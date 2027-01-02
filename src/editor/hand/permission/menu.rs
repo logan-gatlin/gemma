@@ -83,7 +83,7 @@ impl Sight<'_> {
                 Some(to) => self.inputs(vec![(to, None)]),
                 None => unknown(),
             },
-            Of::Gemma | Of::Project => unknown(),
+            Of::Gemma | Of::Project | Of::Library => unknown(),
         }
     }
 
@@ -181,7 +181,7 @@ impl Sight<'_> {
         }
         match (petal.asks, menu.with.as_deref()) {
             (Asks::Node, Some(name)) => self.choose_node(&menu.of, name),
-            (Asks::Node, None) => unknown(),
+            (Asks::Code | Asks::Copy, _) | (Asks::Node, None) => unknown(),
             (Asks::File(errand), Some(with)) => {
                 let Ok(path) = file_path(with) else {
                     return unknown();

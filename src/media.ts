@@ -248,7 +248,7 @@ export default (api: Shared & Values & Kinds) => {
     extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER);
     const kinds = api.mapRecord(attributes, "mesh", kind => kind.type === "color" ? { ...vector(4, { min: kind.min, max: kind.max }), name: "color" } : kind);
     if (!Object.keys(kinds).length) fail("mesh", "expected mesh attributes");
-    if (kinds.color && kinds.color.length !== 4) fail("mesh.color", "expected four numbers per vertex, red, green, blue and alpha");
+    if (kinds.color && kinds.color.length !== 4) fail("mesh.color", "expected four numbers per vertex, red, green, blue, and alpha");
     for (const [key, { type, length, items }] of Object.entries(kinds)) {
       if (type !== "number" && !(type === "vector" && items?.type === "number" && Number.isInteger(length) && length! > 0)) fail("mesh." + key, "expected a number or a fixed nonempty vector");
     }

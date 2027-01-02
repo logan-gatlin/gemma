@@ -866,6 +866,26 @@ async fn the_history_stays_small_and_shares_what_is_the_same() {
 }
 
 #[tokio::test]
+async fn undoing_a_request_takes_back_the_card_and_its_new_file() {
+    let (folder, paths) = Paths::bare();
+    let mut desk = Desk::at(folder, paths).await;
+    let code = r#"export default class { static meta = { name: "Pulse" }; execute() {} }"#;
+    desk.press([Edit::Publish(Destination::New, code.into())])
+        .await;
+    let path = desk.folder.path().join("nodes/pulse.ts");
+    assert!(path.exists());
+    let id = desk.add(&desk.kind("pulse").unwrap()).await;
+    desk.history
+        .group_request(None, desk.history.position()[0])
+        .unwrap();
+    desk.go(Way::Undo).await;
+    assert!(desk.worker.snapshot.node(&id).is_none() && !path.exists());
+    desk.go(Way::Redo).await;
+    assert!(desk.worker.snapshot.node(&id).is_some());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), code);
+}
+
+#[tokio::test]
 async fn code_goes_back_and_forth_but_never_over_what_others_wrote() {
     let mut desk = Desk::new().await;
     let id = desk.add("number").await;

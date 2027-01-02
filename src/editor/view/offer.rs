@@ -300,7 +300,7 @@ impl Offer {
         });
         notice(
             "Connect an AI",
-            "Give this line to Claude Code, Codex or another AI that can use tools:",
+            "Give this line to Claude Code, Codex, or another AI that can use tools:",
             close,
         )
         .child(div().font_family(fonts::CODE).child(line))

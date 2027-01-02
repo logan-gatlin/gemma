@@ -292,9 +292,10 @@ impl Tabs {
         let working = self.hand.seats.iter().filter(|seat| self.works_here(seat));
         let working: Vec<_> = working.map(|seat| seat.id).collect();
         self.take(window, cx);
-        self.hand
-            .queue
-            .stop(|batch| batch.owner.desk == desk, "The user stopped work.");
+        self.hand.queue.stop(
+            |batch| batch.owner.desk == desk && !batch.finishing_creation(),
+            "The user stopped work.",
+        );
         for guest in working {
             if let Some(seat) = self.hand.seat_mut(guest) {
                 seat.halt = Some(Halt {

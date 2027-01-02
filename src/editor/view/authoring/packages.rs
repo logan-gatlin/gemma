@@ -25,7 +25,7 @@ impl Want {
         match self {
             Self::Package => "@studio/filters",
             Self::Copy => "Name of your copy",
-            Self::Dependency => "npm name, folder or .tgz",
+            Self::Dependency => "npm name, folder, or .tgz",
             Self::Version => "1.0.0",
             Self::File => "trig.ts",
         }

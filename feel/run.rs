@@ -42,7 +42,7 @@ Use the Gemma that is shipped like a person on a private screen and measure how 
 const EDGE: f32 = 6.;
 const REMEMBERS: &str = "box";
 const WRONG: f64 = 0.12;
-const TICKS: [&str; 3] = ["films", "cube-ticking", "stars-running"];
+const TICKS: [&str; 4] = ["films", "cube-ticking", "stars-running", "running"];
 const SHORTLY: Duration = Duration::from_secs(110);
 const BEGINS: Duration = Duration::from_secs(30);
 const JUDGES: Duration = Duration::from_secs(43);
@@ -159,6 +159,7 @@ fn project(options: &Options, name: &str) -> Does<PathBuf> {
             return Ok(made);
         }
         "canvas" => projects::canvas,
+        "running" => projects::running,
         "films" => projects::films,
         "points" => projects::points,
         _ => {
@@ -276,7 +277,7 @@ fn play(
         times = editor.times(stage.begun)?;
     }
     if stage.answers && times.hand.is_empty() {
-        return Err("No key was answered".into());
+        return Err("The editor did not answer the input".into());
     }
     drop(guest);
     let (first, settled, done) = rest(editor)?;

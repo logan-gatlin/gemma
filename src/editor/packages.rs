@@ -601,7 +601,7 @@ impl Catalog {
             Action::Install { owner, spec } => {
                 let spec = spec.trim();
                 if spec.starts_with('-') || spec.is_empty() || spec.contains(['\r', '\n']) {
-                    return Err("Enter a package name, version, local directory or archive".into());
+                    return Err("Enter a package name, version, local directory, or archive".into());
                 }
                 let dir = owner_dir(project, owner)?;
                 if !root.join("package.json").is_file() {

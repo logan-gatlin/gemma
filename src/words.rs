@@ -99,10 +99,11 @@ fn joined(mut names: Vec<String>, word: &str, most: usize) -> Option<String> {
         names.push(format!("{} more", rest.len()));
     }
     let last = names.pop()?;
+    let comma = if names.len() > 1 { "," } else { "" };
     Some(if names.is_empty() {
         last
     } else {
-        format!("{} {word} {last}", names.join(", "))
+        format!("{}{comma} {word} {last}", names.join(", "))
     })
 }
 
@@ -559,8 +560,8 @@ mod tests {
         assert_eq!(list(&[]), None);
         assert_eq!(list(&["Image"]).unwrap(), "Image");
         assert_eq!(list(&["Mix", "Image", "Mix"]).unwrap(), "2 × Mix and Image");
-        assert_eq!(list(&["A", "B", "C"]).unwrap(), "A, B and C");
-        assert_eq!(list(&["A", "B", "C", "D"]).unwrap(), "A, B and 2 more");
+        assert_eq!(list(&["A", "B", "C"]).unwrap(), "A, B, and C");
+        assert_eq!(list(&["A", "B", "C", "D"]).unwrap(), "A, B, and 2 more");
     }
 
     #[test]
@@ -637,7 +638,7 @@ mod tests {
             (
                 &several,
                 &list(any(&[number.clone(), text.clone(), null])),
-                "Smooth can't use a list of numbers, texts or null here.",
+                "Smooth can't use a list of numbers, texts, or null here.",
             ),
             (
                 &several,
@@ -795,8 +796,8 @@ mod tests {
             ),
             (
                 json!({"type": "union", "union": [{"type": "number"}, numbers(json!(2)), numbers(json!(3))]}),
-                "1, 2 or 3 numbers",
-                "1, 2 or 3 numbers",
+                "1, 2, or 3 numbers",
+                "1, 2, or 3 numbers",
             ),
             (
                 json!({"type": "union", "union": [picture, list(picture.clone())]}),
@@ -805,20 +806,20 @@ mod tests {
             ),
             (
                 json!({"type": "union", "union": [{"type": "number"}, {"type": "boolean"}, {"type": "literal", "literal": null}]}),
-                "number, true, false or null",
-                "a number, true, false or null",
+                "number, true, false, or null",
+                "a number, true, false, or null",
             ),
             (
                 json!({"type": "union", "union": [{"type": "number"}, picture, {"type": "string"}, {"type": "boolean"}]}),
-                "number, image, text, true or false",
-                "a number, an image, text, true or false",
+                "number, image, text, true, or false",
+                "a number, an image, text, true, or false",
             ),
             (
                 list(
                     json!({"type": "union", "union": [{"type": "number"}, {"type": "boolean"}, {"type": "string"}, picture, {"type": "sound"}]}),
                 ),
-                "list of numbers, texts, images or 2 more",
-                "a list of numbers, texts, images or 2 more",
+                "list of numbers, texts, images, or 2 more",
+                "a list of numbers, texts, images, or 2 more",
             ),
             (
                 json!({"type": "union", "union": [place, list(place.clone())]}),
@@ -829,8 +830,8 @@ mod tests {
                 list(
                     json!({"type": "union", "union": [mesh, lines, object, {"type": "literal", "literal": null}]}),
                 ),
-                "list of meshes, lines, objects or null",
-                "a list of meshes, lines, objects or null",
+                "list of meshes, lines, objects, or null",
+                "a list of meshes, lines, objects, or null",
             ),
             (
                 json!({"type": "union", "union": [{"type": "any"}, list(json!({"type": "struct", "fields": {}}))]}),
@@ -854,8 +855,8 @@ mod tests {
             ),
             (
                 json!({"type": "union", "union": [list(place.clone()), list(json!({"type": "union", "union": [lens, {"type": "literal", "literal": null}]}))]}),
-                "list of places, lenses or null",
-                "a list of places, lenses or null",
+                "list of places, lenses, or null",
+                "a list of places, lenses, or null",
             ),
             (
                 list(
@@ -866,13 +867,13 @@ mod tests {
             ),
             (
                 json!({"type": "union", "union": [lens, list(json!({"type": "union", "union": [lens, object]})), list(place)]}),
-                "list of lenses, objects or places or lens",
-                "a list of lenses, objects or places or a lens",
+                "list of lenses, objects, or places or lens",
+                "a list of lenses, objects, or places or a lens",
             ),
             (
                 choice(&["a", "b", "c", "d", "e"]),
-                "“a”, “b”, “c” or 2 more",
-                "“a”, “b”, “c” or 2 more",
+                "“a”, “b”, “c”, or 2 more",
+                "“a”, “b”, “c”, or 2 more",
             ),
         ] {
             let shape: Shape = serde_json::from_value(shape).unwrap();

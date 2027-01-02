@@ -1509,7 +1509,7 @@ export default (api: Surroundings) => {
           }
           if (element.edit) {
             const { binding, action } = element.edit;
-            if (element.press || element.drag && (element.drag.type !== "slide" || element.drag.binding !== binding)) fail("surface", "choose a press, a drag or typing");
+            if (element.press || element.drag && (element.drag.type !== "slide" || element.drag.binding !== binding)) fail("surface", "choose a press, a drag, or typing");
             if (!action?.startsWith("$gemma.hand ")) bind(binding);
             toolkit.openEdit(element, config, refusedBy(step));
           }

@@ -95,7 +95,7 @@ pub(super) fn address(root: &Path, to: &Value, writing: bool) -> Option<String> 
             path
         }
         Some("screen" | "camera" | "window") => {
-            return (!writing).then(|| "capture a camera, screen or window".into());
+            return (!writing).then(|| "capture a camera, screen, or window".into());
         }
         Some("sound") => return (!writing).then(|| "turn on a microphone".into()),
         Some("midi" | "serial" | "pad" | "key" | "mouse" | "channel") => return None,

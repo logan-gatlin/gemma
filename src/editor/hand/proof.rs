@@ -21,7 +21,8 @@ const WRITES: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug)]
 pub enum Sign {
-    Placed(HashSet<String>),
+    Creating,
+    Placed(HashSet<String>, String),
     Joined(SharedList<Connection>),
     Dropped(Option<String>),
     Moved(Option<super::Pos>),
@@ -50,6 +51,10 @@ pub struct Handover {
 }
 
 impl Proof {
+    pub fn creating(&self) -> bool {
+        matches!(self.sign, Sign::Creating)
+    }
+
     pub fn writing(&self) -> Option<&str> {
         match &self.sign {
             Sign::Writing(_, text, writing) if writing.get().is_none() => Some(text),
@@ -131,6 +136,18 @@ impl Editor {
 
     fn proven(&self, deed: &Deed, proof: &Proof, plays: bool, cx: &gpui::App) -> Verdict {
         let (worker, spent) = (&self.worker, proof.since.elapsed());
+        if proof.creating() {
+            if worker.publishing() {
+                return None;
+            }
+            let Some(id) = &self.authoring.created else {
+                return Some(Err("No node file or card was created.".into()));
+            };
+            if worker.snapshot.node(id).is_none() {
+                return Some(Err("The node was written, but its card is gone.".into()));
+            }
+            return Some(Ok(Shown::Card(id.clone())));
+        }
         if let Sign::Writing(_, _, writing) = &proof.sign {
             if let Some(result) = writing.get() {
                 return Some(result.clone().map(Shown::Written));
@@ -158,7 +175,7 @@ impl Editor {
             return Some(Err(why.into()));
         }
         let found = match (deed, &proof.sign) {
-            (Deed::Place { kind, into, .. }, Sign::Placed(before)) => {
+            (Deed::Place { .. } | Deed::Menu(_), Sign::Placed(before, kind)) => {
                 let mut nodes = worker.snapshot.graph.nodes.iter();
                 let new = nodes.find(|node| !before.contains(&node.id) && node.kind == *kind)?;
                 if spent < STAYS
@@ -170,7 +187,9 @@ impl Editor {
                 {
                     return None;
                 }
-                if let Some(slot) = into
+                if let Deed::Place {
+                    into: Some(slot), ..
+                } = deed
                     && !slot.holds(&worker.snapshot.graph, &new.id)
                 {
                     return Some(Err(format!("The new card missed {}.", slot.name())));
@@ -316,7 +335,13 @@ impl Editor {
                     _ => format!("Untangle on {what} moved {count} cards."),
                 })
             }
-            (Deed::Menu(_), Sign::Chosen(_, writes)) => {
+            (Deed::Menu(menu), Sign::Chosen(_, writes)) => {
+                if let Some(card) = menu.copying() {
+                    let id = card.id.as_deref()?;
+                    if self.editable_code(id).is_none() || (plays && !self.authoring.editing()) {
+                        return None;
+                    }
+                }
                 let still = self.glides.rest() || spent > LANDS + GLIDES;
                 let there = self.view_rests() && still;
                 let told = !writes || self.remark.is_some() || spent > WRITES;
@@ -361,14 +386,20 @@ impl Tabs {
         let shown = match editor.read(cx).proven(&own.deed, &proof, plays, cx) {
             Some(Ok(shown)) => shown,
             Some(Err(why))
-                if !plays && matches!(proof.sign, Sign::Writing(..) | Sign::Broken(..)) =>
+                if !plays
+                    && matches!(
+                        proof.sign,
+                        Sign::Writing(..) | Sign::Broken(..) | Sign::Creating
+                    ) =>
             {
                 self.hand.queue.fail(step, &why);
+                self.update_work();
+                cx.notify();
                 return Some(Ok(()));
             }
             Some(Err(_)) if !plays => return self.unprove(step),
             Some(Err(why)) => return Some(Err(why)),
-            None if proof.writing().is_some() => return None,
+            None if proof.writing().is_some() || proof.creating() => return None,
             None => {
                 let still = editor.read(cx).worker.caught_up() && proof.since.elapsed() > STAYS;
                 return (still && !plays).then(|| self.unprove(step))?;
@@ -383,7 +414,15 @@ impl Tabs {
             });
         }
         let told = match (shown, own.deed, proof.sign) {
-            (Shown::Card(id), Deed::Place { name, .. }, _) => {
+            (
+                Shown::Card(id),
+                Deed::Menu(Menu {
+                    made: Some(super::step::Made { name, .. }),
+                    ..
+                }),
+                _,
+            )
+            | (Shown::Card(id), Deed::Place { name, .. }, _) => {
                 format!("Placed {}", self.arrived(guest, &editor, &id, &name, cx))
             }
             (Shown::Chosen, Deed::Menu(menu), Sign::File(before, path)) => {

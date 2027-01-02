@@ -146,7 +146,7 @@ impl Sight<'_> {
             | Deed::Point { .. }
             | Deed::Menu(Menu { say: Some(_), .. }) => {}
             Deed::Menu(menu) => match &menu.of {
-                Of::Paper => meant.place = place(),
+                Of::Paper | Of::Library => meant.place = place(),
                 Of::Cards(cards) => {
                     meant.whole = true;
                     cards

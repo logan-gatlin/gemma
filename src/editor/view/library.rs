@@ -1368,6 +1368,11 @@ impl Editor {
         });
     }
 
+    pub(in crate::editor) fn library_margin(&self) -> Pos {
+        let space = &self.showroom.space;
+        pos(space.left() + space.search_width() / 2., BAR + plan::TOP)
+    }
+
     pub(in crate::editor) fn scroll_to_tile(&self, kind: &str) -> Option<(Pos, f32)> {
         let room = &self.showroom;
         let at = room.plan.find(self.kinds().tile(kind))?;
