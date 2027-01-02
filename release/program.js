@@ -36,13 +36,13 @@ async function checker(work, program, system) {
 
 export async function stage(work, program, system) {
   cpSync(`${work}/modules`, program, { recursive: true, verbatimSymlinks: true });
-  cpSync("libraries", `${program}/libraries`, { recursive: true, filter: path => !["node_modules", "shots.json", "tsconfig.json"].includes(basename(path)) });
+  cpSync("libraries", `${program}/libraries`, { recursive: true, filter: path => !path.endsWith(".test.ts") && !["node_modules", "shots.json", "tsconfig.json"].includes(basename(path)) });
   for (const file of ["package.json", "bun.lock"]) rmSync(`${program}/${file}`);
   const modules = `${program}/node_modules`, graphics = { linux: "linux-x64", macos: "darwin-universal", windows: "win32-x64" }[system];
   rmSync(`${modules}/@gemma`, { recursive: true });
   const unused = /\.(d\.[cm]?ts|map|md|markdown)$|^(\.bin|\.cache|@types|@webgpu)$/;
   for (const path of readdirSync(modules, { recursive: true })) {
-    if (unused.test(basename(path))) rmSync(`${modules}/${path}`, { recursive: true, force: true });
+    if (unused.test(basename(path)) && !/^(licen[sc]e|copying|notice|copyright|unlicense)/i.test(basename(path))) rmSync(`${modules}/${path}`, { recursive: true, force: true });
   }
   for (const other of readdirSync(`${modules}/webgpu/dist`)) {
     if (other !== graphics) rmSync(`${modules}/webgpu/dist/${other}`, { recursive: true });

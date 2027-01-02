@@ -1,6 +1,6 @@
 import type { Transform, Address } from "@gemma/core";
 import { canvas, field, plate, readout, words } from "@gemma/ui";
-import { plural } from "@gemma/core/internal.ts";
+import { endings, plural } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { readModel, type ModelMesh } from "./model-file.ts";
 import { reader } from "./opened.ts";
@@ -27,7 +27,7 @@ export default class Model {
   static meta = {
     name: "Model",
     description: "The parts of a 3D file, such as a GLB or OBJ, with their places, materials and pictures",
-    tags: ["3d", "file", "mesh", "open", "geometry", "glb", "gltf", "obj", "stl", "ply", "file in", "geo", "blender", "import", "asset", "scan", "load"],
+    tags: ["3d", "file", "mesh", "open", "geometry", ...endings.Models, "collada", "vrml", "lightwave", "file in", "geo", "blender", "import", "asset", "scan", "load"],
     accent: "#8fd0ff",
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
       <path d="M3 1.8h8L15 5.8V16.2H3ZM11 1.8v4h4M9 7.6l3.2 1.8v3.4L9 14.6l-3.2-1.8V9.4ZM5.8 9.4 9 11.2l3.2-1.8M9 11.2v3.4"/>

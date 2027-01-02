@@ -1054,6 +1054,30 @@ async fn a_mesh_brings_a_color_for_each_corner_and_zero_alpha_hides_the_face() {
 }
 
 #[tokio::test]
+async fn changing_surface_literals_keeps_the_other_inputs_in_place() {
+    let Some(mut engine) = library("render").await else {
+        return;
+    };
+    let cube = Mesh::cube([100.; 3]).record([1.; 4]);
+    for red in [0.25, 0.75] {
+        let source = format!(
+            "input count: i32;
+             input blue: f32;
+             fn shade(s: Surface) -> vec3f {{
+               let red = {red:.7};
+               let green = -0.5;
+               return vec3f(red, green + f32(count), blue);
+             }}"
+        );
+        let shader = json!({"source": source, "numbers": [1, 0, 0, 0, 0.125, 0, 0, 0], "images": [], "lists": []});
+        let object = json!({"geometry": cube, "material": {"shader": shader}});
+        let graph = render(&above(80., [4, 4]), &object, &around(0.));
+        let shot = shoot(&mut engine, &graph);
+        assert_eq!(&shot.light[..4], &[red, 0.5, 0.125, 1.]);
+    }
+}
+
+#[tokio::test]
 async fn render_uses_default_lighting_and_names_the_faulty_object() {
     let Some(mut engine) = library("render").await else {
         return;

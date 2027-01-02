@@ -1,11 +1,32 @@
 import { signal, read, keep, type Address, type Seconds } from "@gemma/core";
 import { busy, plugged, exampleTime, filePicker, report, reported, response, warn } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
+import { spreadsheet } from "./workbook.ts";
 import { page, width } from "./page.ts";
 import { decode, holdsKey, isAddress, shortAddress } from "./texts.ts";
 
 interface Status { readonly at: number; readonly now: number; readonly trouble: string | null }
 interface Saved { readonly at: number; readonly text: string }
+
+async function sheet(bytes: Uint8Array, stop: AbortSignal) {
+  if (!Reflect.has(globalThis, Symbol.for("gemma.program"))) return spreadsheet(bytes);
+  stop.throwIfAborted();
+  const connect: (url: URL) => Worker = Reflect.get(globalThis, Symbol.for("gemma.connect"));
+  const reader = connect(new URL("./read-workbook.ts", import.meta.url));
+  const abort = () => reader.terminate();
+  stop.addEventListener("abort", abort, { once: true });
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      reader.onmessage = ({ data }) => data.error ? reject(data.error) : resolve(data.text);
+      reader.addEventListener("error", event => reject(event.message));
+      reader.addEventListener("close", () => reject("Reading the workbook stopped."));
+      reader.postMessage(bytes);
+    });
+  } finally {
+    stop.removeEventListener("abort", abort);
+    reader.terminate();
+  }
+}
 
 function clock(at: number, now: number) {
   const [day, today] = [new Date(at), new Date(now)], two = (n: number) => String(n).padStart(2, "0");
@@ -41,7 +62,7 @@ export default class Load {
   async execute({ file, every }: Row): Promise<Result | undefined> {
     const now = exampleTime() ?? Date.now();
     report({});
-    signal();
+    const stop = signal();
     if (!file) return;
     const web = isAddress(file), key = "Text from " + file;
     if (web) response(every);
@@ -52,7 +73,9 @@ export default class Load {
       const { charset, issue } = response();
       trouble = issue ?? null;
       if (!trouble) {
-        saved = { text: decode(bytes, charset), at: now };
+        const excel = bytes[0] === 80 && bytes[1] === 75 && bytes[2] === 3 && bytes[3] === 4;
+        saved = { text: excel ? await sheet(bytes, stop) : decode(bytes, charset), at: now };
+        if (excel) warn("Loaded the first sheet as tab-separated values, without styles or formulas.");
         if (web) keep(key, saved);
       }
     } catch (error) {

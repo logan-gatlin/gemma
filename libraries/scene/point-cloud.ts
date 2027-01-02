@@ -1,9 +1,9 @@
 import type { Address, Points, Vector3, Color } from "@gemma/core";
-import { optional, plural, points, watched } from "@gemma/core/internal.ts";
+import { internal, endings, optional, plural, points, watched } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { field, plate, readout } from "@gemma/ui";
-import { readCloud } from "./cloud-file.ts";
+import { readCloud } from "./open-cloud.ts";
 import { reader } from "./opened.ts";
 import { preview } from "./copies-screen.ts";
 import { hasSplats } from "./dots.ts";
@@ -16,14 +16,14 @@ const cloud = points({ position, color: optional(color), opacity: optional(opaci
 
 const scans = reader(async (path, signal, file) => {
   const stamp = watched(path);
-  const { total, count, half, ...columns } = await readCloud(stamp[0], file.trim(), signal);
+  const { total, count, half, files, ...columns } = await readCloud(stamp[0], file.trim(), signal);
   const held = Object.entries(columns).filter(([, column]) => column);
-  return { files: [stamp], places: fromRecord(cloud, { length: count, ...Object.fromEntries(held) }), total, half };
+  return { files: [stamp, ...(files ?? []).map(path => watched(path))], places: fromRecord(cloud, { length: count, ...Object.fromEntries(held) }), total, half };
 });
 
 type Row = {
-  /** A PLY, XYZ, PTS or LAS scan, or Gaussian splats in PLY or SPLAT format. */
-  file: Address<".xyz,.pts,.las,.ply,.splat">;
+  /** A scan or Gaussian splats. */
+  file: Address<".ply">;
 };
 
 type Result = {
@@ -32,10 +32,11 @@ type Result = {
 };
 
 export default class PointCloud {
+  static [internal] = { files: "Scans" };
   static meta = {
     name: "Point Cloud",
     description: "Open a 3D scan as colored points or Gaussian splats",
-    tags: ["scan", "scanner", "lidar", "laser", "photogrammetry", "gaussian splat", "Gaussian splatting", "splatting", "splat", "3dgs", "dots", "ply", "xyz", "pts", "las", "point file in", "3d", "file", "open", "import", "load", "room", "survey"],
+    tags: ["scan", "scanner", "lidar", "laser", "photogrammetry", "gaussian splat", "Gaussian splatting", "splatting", "splat", "3dgs", "dots", ...endings.Scans, "point file in", "3d", "file", "open", "import", "load", "room", "survey"],
     accent: "#8fd0ff",
     icon: `<svg viewBox="0 0 18 18" fill="currentColor">
       <circle cx="9" cy="1.9" r="1.3"/><circle cx="5.7" cy="3.7" r="1"/><circle cx="12.3" cy="3.7" r="1"/><circle cx="2.6" cy="5.4" r="1.3"/><circle cx="15.4" cy="5.4" r="1.3"/>
@@ -44,7 +45,7 @@ export default class PointCloud {
     </svg>`,
   };
   view = home;
-  file: Address<".xyz,.pts,.las,.ply,.splat"> = "";
+  file: Address<".ply"> = "";
 
   async execute({ file }: Row): Promise<Result | undefined> {
     const data = await scans.open(this, file);

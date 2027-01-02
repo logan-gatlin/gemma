@@ -5,7 +5,7 @@ import { foresee } from "@gemma/graphics/foresee.ts";
 import { draw, drawn as past, isThere, onTheirWay, type Inner } from "@gemma/graphics/pass.ts";
 import { packed } from "@gemma/graphics/program.ts";
 import { cornering } from "./corners.ts";
-import { program } from "./shades.ts";
+import { program, uniforms } from "./shades.ts";
 import { intensityOf, isAmbient, standard, type Light, type Shader } from "./shapes.ts";
 import { drawn, shadowsOf, sceneView } from "./shadows.ts";
 import { splats, splatting } from "./splats.ts";
@@ -90,10 +90,10 @@ export function paint(camera: View, size: Size & { readonly least?: number }, th
       ...(!part.clear && { solid: part.bare ? "gemmaPaintShadow" : stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
       ...((part.faint || part.soft && part.art) && Object.fromEntries(["Lay", "Peel", "Blend"].map(stage => [stage.toLowerCase(), `gemma${stage}${part.wires ? "Line" : ""}`]))),
     })), ...scene.clouds.length ? [splats(scene, sceneSize.views[0].values, codes.length)] : []],
-    codes: [...codes.map(code => shading(program(code))), ...scene.clouds.length ? [splatting] : []],
+    codes: [...codes.map(code => shading(uniforms(program(code)).shader)), ...scene.clouds.length ? [splatting] : []],
     own: shaders.map(shader => {
-      const { source, numbers, images, lists } = shader;
-      return { numbers: packed(program(source), numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) };
+      const { source, numbers, images, lists } = shader, made = program(source);
+      return { numbers: packed(made, numbers, uniforms(made).numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) };
     }),
   });
   const solids = scene.parts.filter(part => !part.clear);

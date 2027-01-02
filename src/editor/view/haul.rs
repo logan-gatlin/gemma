@@ -4,7 +4,7 @@ use crate::editor::{
     catalog::{Library, NodeKind},
     clipboard::Aim,
     controls::Target,
-    disk::{PATIENCE, SILENT, apart, each},
+    disk::{PATIENCE, SILENT, apart, each, guard},
     document::Refusal,
     projects::{self, USUAL},
     surface::Press,
@@ -19,9 +19,9 @@ use gemma::words;
 use gpui::{DragMoveEvent, ExternalPaths, FileDropEvent, Task};
 use serde_json::json;
 use std::{
-    fs::File,
     io::Read as _,
     path::{Path, PathBuf},
+    process::Stdio,
 };
 use url::Url;
 
@@ -51,7 +51,8 @@ struct Item {
     path: PathBuf,
     folder: bool,
     project: Option<projects::Target>,
-    dots: Option<bool>,
+    group: Option<&'static str>,
+    detected: Option<PathBuf>,
 }
 
 impl Found {
@@ -87,28 +88,25 @@ fn presses(kind: &NodeKind) -> Vec<Press> {
     found
 }
 
-fn takes_models(kind: &NodeKind) -> bool {
-    presses(kind).iter().any(|press| match press {
-        Press::File { filters, .. } => {
-            let mut endings = filters.iter().flat_map(|(_, endings)| endings);
-            endings.any(|ending| ending == "glb")
-        }
-        _ => false,
-    })
-}
-
-fn only_dots(path: &Path) -> Option<bool> {
-    path.extension().filter(|e| e.eq_ignore_ascii_case("ply"))?;
-    let mut head = vec![];
-    let file = File::open(path).ok()?;
-    file.take(1 << 16).read_to_end(&mut head).ok()?;
-    let head = String::from_utf8_lossy(&head);
-    let (head, _) = head.split_once("end_header")?;
-    let faces = |line: &str| {
-        let count = line.trim().strip_prefix("element face ");
-        count.is_some_and(|count| count.trim() != "0")
-    };
-    Some(!head.lines().any(faces))
+fn media(path: &Path) -> Option<&'static str> {
+    let mut child = gemma::helper("gemma-film")
+        .arg("identify")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?;
+    let _alive = guard(child).ok()?;
+    let mut kind = String::new();
+    out.read_to_string(&mut kind).ok()?;
+    match kind.trim() {
+        "film" => Some("Films"),
+        "sound" => Some("Sounds"),
+        "image" => Some("Images"),
+        _ => None,
+    }
 }
 
 fn wishes(presses: &[Press]) -> Option<String> {
@@ -146,18 +144,25 @@ impl Item {
             Kind::Lost | Kind::Silent => return None,
             _ => None,
         };
+        let content = if !folder && matches!(kind, Kind::File) {
+            crate::file_kinds::detect(path, media)
+        } else {
+            None
+        };
         Some(Self {
             path: path.to_owned(),
             folder,
             project: project.and_then(projects::Target::read),
-            dots: only_dots(path),
+            group: content.and_then(|(_, group)| group),
+            detected: content.map(|(ending, _)| path.with_extension(ending)),
         })
     }
 
     fn key(&self, kind: &NodeKind) -> Option<(usize, String)> {
         let presses = presses(kind);
         let keys = presses.iter().filter_map(|press| {
-            let place = press.wish_for(&self.path, self.folder)?;
+            let place =
+                press.wish_for(self.detected.as_deref().unwrap_or(&self.path), self.folder)?;
             Some((place, press.binding()?.to_owned()))
         });
         keys.min_by_key(|(place, _)| *place)
@@ -168,8 +173,25 @@ impl Item {
             .iter()
             .filter(|(_, kind)| kind.listed && kind.rejected.is_none());
         let takers = kinds.filter_map(|(id, kind)| {
+            if let Some(group @ ("Images" | "Films" | "Sounds")) = self.group {
+                for press in presses(kind) {
+                    if let Press::File { ref filters, .. } = press
+                        && filters.iter().any(|(name, _)| name == group)
+                    {
+                        return Some(((false, 0), (id, &**kind, press.binding()?.to_owned())));
+                    }
+                }
+            }
             let (place, key) = self.key(kind)?;
-            let amiss = self.dots.is_some_and(|dots| dots == takes_models(kind));
+            let amiss = match self.group {
+                Some(group @ ("Scans" | "Models")) => {
+                    let models = presses(kind).iter().any(|press| matches!(press,
+                        Press::File { filters, .. } if filters.iter().any(|(name, _)| name == "Models")
+                    ));
+                    models != (group == "Models")
+                }
+                _ => true,
+            };
             Some(((amiss, place), (id, &**kind, key)))
         });
         takers
@@ -404,6 +426,18 @@ impl Editor {
             ),
             Ok(None) => self.add_files(found, Some(at), window.viewport_size()),
         }
+    }
+
+    pub(super) fn open_media(&mut self, path: PathBuf, window: &Window, cx: &mut Context<Self>) {
+        let view = window.viewport_size();
+        cx.spawn(async move |this, cx| {
+            let found = Found::look(vec![path]).await;
+            let _ = this.update(cx, |this, cx| {
+                this.add_files(&found, None, view);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(in crate::editor) fn add_files(

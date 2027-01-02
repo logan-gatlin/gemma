@@ -97,7 +97,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       }).build(width, height));
       if (spot.defaulted) label = label ? label + " (Default)" : "Default";
       const keys = stripOf(output ? ">" + key : key, { options, labels, label, width });
-      return select({ ...keys, ...at && { path: at, whole: currentCard().value(key) }, inset: besides(keys, width) }, value, driven, driven ? undefined : faultIn(currentCard().refused, key)) as Made;
+      return select({ ...keys, rows: Reflect.get(own, Symbol.for("gemma.choiceRows")), ...at && { path: at, whole: currentCard().value(key) }, inset: besides(keys, width) }, value, driven, driven ? undefined : faultIn(currentCard().refused, key)) as Made;
     },
     text(spot, label, width, height, { hint = spot.kinds.find(({ hint }) => hint)?.hint, ...own }, dress) {
       if (spot.defaulted) hint = "Default";

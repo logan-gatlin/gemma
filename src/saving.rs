@@ -1,8 +1,11 @@
+mod ase;
+mod still;
 use crate::{
     editor::{self, blank, plain},
     keeping::{Taken, around, aside, carry, discard, location, put},
     naming::flaw,
 };
+pub use ase::Animation;
 use exr::{
     image::{Encoding, SpecificChannels, write::WritableImage as _},
     math::Vec2,
@@ -84,16 +87,24 @@ pub fn draft(picture: &Picture, path: &Path) -> io::Result<TempPath> {
 #[derive(Clone, Copy, Default, Deserialize)]
 pub struct Paper {
     sixteen: bool,
+    #[serde(default)]
+    float: bool,
+    quality: Option<u8>,
     ppi: Option<u16>,
     #[serde(skip)]
-    series: bool,
+    series: Option<FrameRate>,
 }
 
 impl Paper {
-    pub fn series(picture: &Picture) -> Self {
+    fn rate(self) -> Option<String> {
+        self.series
+            .map(|FrameRate(n, d)| format!("framesPerSecond={n}/{d}"))
+    }
+
+    pub fn series(picture: &Picture, rate: FrameRate) -> Self {
         Self {
             sixteen: Paint::of(picture) == Paint::Rgba16f,
-            series: true,
+            series: Some(rate),
             ..Self::default()
         }
     }
@@ -223,7 +234,12 @@ fn rows(
         } else {
             for &pixel in line.as_chunks::<4>().0 {
                 if jpg {
-                    row.extend(black(pixel));
+                    for c in black(pixel) {
+                        row.push(c);
+                        if sixteen {
+                            row.push(c);
+                        }
+                    }
                 } else {
                     let colors = &pixel[..if alpha { 4 } else { 3 }];
                     if sixteen {
@@ -241,6 +257,32 @@ fn rows(
     Ok(())
 }
 
+pub fn lost_alpha(picture: &Picture, ending: &str) -> Option<String> {
+    if !matches!(
+        ending,
+        "jpg"
+            | "jpeg"
+            | "jfif"
+            | "hdr"
+            | "rgbe"
+            | "pfm"
+            | "ppm"
+            | "pnm"
+            | "pgm"
+            | "pbm"
+            | "dpx"
+            | "gif"
+    ) || !still::transparent(picture)
+    {
+        return None;
+    }
+    Some(if ending == "gif" {
+        "GIF keeps only fully transparent or opaque pixels.".into()
+    } else {
+        format!("A .{ending} file has no transparency. Gemma used a black background.")
+    })
+}
+
 pub fn print(
     picture: &Picture,
     ending: &OsStr,
@@ -248,33 +290,39 @@ pub fn print(
     out: impl io::Write,
 ) -> io::Result<()> {
     let (width, height) = (picture.width, picture.height);
+    let ending = ending.to_string_lossy().to_lowercase();
     let made = calm(|| -> Result<(), Failure> {
         let mut paper = BufWriter::new(out);
-        if ending.eq_ignore_ascii_case("exr") {
+        if ending == "exr" {
             let mut bytes = Cursor::new(Vec::new());
-            deep(picture, &mut bytes)?;
+            deep(picture, &mut bytes, options.series)?;
             paper.write_all(bytes.get_ref())?;
-        } else if ending.eq_ignore_ascii_case("jpg") {
+        } else if matches!(ending.as_str(), "jpg" | "jpeg" | "jfif") {
             let mut pixels = Vec::with_capacity(width as usize * height as usize * 3);
             rows(picture, true, false, false, &mut pixels)?;
-            let mut encoder = JpegEncoder::new_with_quality(&mut paper, FINE);
+            let mut jpeg = Vec::new();
+            let sink: &mut dyn io::Write = if options.series.is_some() {
+                &mut jpeg
+            } else {
+                &mut paper
+            };
+            let mut encoder = JpegEncoder::new_with_quality(sink, options.quality.unwrap_or(FINE));
             encoder.set_icc_profile(SRGB.into())?;
             if let Some(ppi) = options.ppi {
                 encoder.set_pixel_density(PixelDensity::dpi(ppi));
             }
             encoder.write_image(&pixels, width, height, ExtendedColorType::Rgb8)?;
+            if let Some(rate) = options.rate() {
+                paper.write_all(&jpeg[..2])?;
+                paper.write_all(&[0xff, 0xfe])?;
+                paper.write_all(&u16::try_from(rate.len() + 2)?.to_be_bytes())?;
+                paper.write_all(rate.as_bytes())?;
+                paper.write_all(&jpeg[2..])?;
+            }
+        } else if ending != "png" {
+            still::write(picture, &ending, options, &mut paper)?;
         } else {
-            let pixels = &picture.pixels;
-            let alpha = options.series
-                || if pixels.len() == Paint::Rgba16f.weigh(width, height) {
-                    pixels
-                        .as_chunks::<8>()
-                        .0
-                        .iter()
-                        .any(|p| p[6..] != f16::ONE.to_le_bytes())
-                } else {
-                    pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255)
-                };
+            let alpha = options.series.is_some() || still::transparent(picture);
             let mut info = png::Info::with_size(width, height);
             info.icc_profile = Some(SRGB.into());
             info.pixel_dims = options.ppi.map(|ppi| {
@@ -295,7 +343,11 @@ pub fn print(
             } else {
                 png::BitDepth::Eight
             };
-            let mut writer = png::Encoder::with_info(&mut paper, info)?.write_header()?;
+            let mut encoder = png::Encoder::with_info(&mut paper, info)?;
+            if let Some(rate) = options.rate() {
+                encoder.add_text_chunk("Description".into(), rate)?;
+            }
+            let mut writer = encoder.write_header()?;
             let mut stream = writer.stream_writer_with_size(65536)?;
             rows(picture, false, options.sixteen, alpha, &mut stream)?;
             stream.finish()?;
@@ -307,15 +359,28 @@ pub fn print(
     made.map_err(|error| io::Error::other(error.to_string()))
 }
 
-fn deep(picture: &Picture, paper: &mut Cursor<Vec<u8>>) -> Result<(), Failure> {
+fn deep(
+    picture: &Picture,
+    paper: &mut Cursor<Vec<u8>>,
+    rate: Option<FrameRate>,
+) -> Result<(), Failure> {
     let size = (picture.width as usize, picture.height as usize);
-    let pixels = picture.pixels.as_chunks::<8>().0;
+    let deep = Paint::of(picture) == Paint::Rgba16f;
     let channels = SpecificChannels::rgba(|at: Vec2<usize>| {
-        let pixel = pixels[at.1 * size.0 + at.0].as_chunks::<2>().0;
+        let i = at.1 * size.0 + at.0;
+        if !deep {
+            let [r, g, b, a] = picture.pixels.as_chunks::<4>().0[i];
+            let alpha = f32::from(a) / 255.;
+            let [r, g, b] = [r, g, b].map(|c| f16::from_f32(light(c) * alpha));
+            return (r, g, b, f16::from_f32(alpha));
+        }
+        let pixel = picture.pixels.as_chunks::<8>().0[i].as_chunks::<2>().0;
         let [red, green, blue, alpha] = [0, 1, 2, 3].map(|i| f16::from_le_bytes(pixel[i]));
         (red, green, blue, alpha)
     });
-    let image = exr::image::Image::from_encoded_channels(size, Encoding::SMALL_LOSSLESS, channels);
+    let mut image =
+        exr::image::Image::from_encoded_channels(size, Encoding::SMALL_LOSSLESS, channels);
+    image.layer_data.attributes.frames_per_second = rate.map(|FrameRate(n, d)| (n as i32, d));
     Ok(image.write().to_buffered(paper)?)
 }
 
@@ -439,8 +504,22 @@ pub fn mend(
     partial: bool,
 ) -> io::Result<Recovery> {
     let ready = match ending {
-        "mp4" => return cut(made, partial),
-        "wav" => Wave::mend(made)?,
+        "mp4" | "m4v" | "mov" | "3gp" => return cut(made, partial),
+        name if Video::choose(name, "animated").is_some() => {
+            let bytes = made.metadata()?.len();
+            if bytes > 0 && partial && whole == 0 && !plays(made, false)? {
+                return Ok(Recovery::Unplayable);
+            }
+            bytes > 0
+        }
+        "wav" | "wave" => Wave::mend(made)?,
+        name if sound_codec(name, "").is_some() => {
+            let bytes = made.metadata()?.len();
+            if bytes > 0 && partial && !plays(made, true)? {
+                return Ok(Recovery::Unplayable);
+            }
+            bytes > 0
+        }
         "png" | "jpg" | "exr" => {
             let size = made.metadata()?.len();
             if size != whole && size > 0 {
@@ -586,15 +665,28 @@ fn field(film: &mut File, part: &Part, path: &[&[u8; 4]], offset: u64) -> io::Re
     Ok([0; 4])
 }
 
-fn plays(film: &mut File) -> io::Result<bool> {
-    film.rewind()?;
-    let decode =
-        "-v error -f mov -i fd: -map 0:v:0 -frames:v 1 -vf scale=2:2 -c:v png -f image2pipe pipe:1";
-    let picture = gemma::helper("ffmpeg")
+fn plays(file: &mut File, audio: bool) -> io::Result<bool> {
+    file.rewind()?;
+    let decode = if audio {
+        "-map 0:a:0 -frames:a 1 -c:a pcm_f32le -f wav"
+    } else {
+        "-map 0:v:0 -frames:v 1 -vf scale=2:2 -c:v png -f image2pipe"
+    };
+    let sample = gemma::helper("ffmpeg")
+        .args(["-v", "error", "-protocol_whitelist", "fd", "-i", "fd:"])
         .args(decode.split_whitespace())
-        .stdin(film.try_clone()?)
+        .arg("pipe:1")
+        .stdin(file.try_clone()?)
         .output()?;
-    Ok(picture.status.success() && !picture.stdout.is_empty())
+    let data = &sample.stdout;
+    Ok(sample.status.success()
+        && if audio {
+            data.windows(4)
+                .position(|part| part == b"data")
+                .is_some_and(|at| data.len() > at + 8)
+        } else {
+            !data.is_empty()
+        })
 }
 
 fn cut(film: &mut File, partial: bool) -> io::Result<Recovery> {
@@ -623,7 +715,7 @@ fn cut(film: &mut File, partial: bool) -> io::Result<Recovery> {
             end = part.to.max(index.to);
         }
     }
-    if end == 0 || partial && !plays(film)? {
+    if end == 0 || partial && !plays(film, false)? {
         return Ok(Recovery::Unplayable);
     }
     film.set_len(end)?;
@@ -825,7 +917,279 @@ pub struct FilmFormat {
     pub live: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct Video {
+    container: &'static str,
+    picture: &'static str,
+    sound: &'static str,
+    pub alpha: bool,
+}
+
+impl Video {
+    fn sparse(self, film: FilmFormat) -> bool {
+        film.live && self.timed() && !self.picture.starts_with("libaom")
+    }
+
+    fn timed(self) -> bool {
+        matches!(self.container, "mp4" | "mov" | "3gp")
+    }
+
+    pub fn choose(ending: &str, codec: &str) -> Option<Self> {
+        let aac = "aac -b:a 320k";
+        let pcm = "pcm_s24le";
+        let mpeg = "mpeg2video -q:v 2 -pix_fmt yuv420p";
+        let (container, picture, sound, alpha) = match ending {
+            "mp4" | "m4v" if codec == "av1" => (
+                "mp4",
+                "libaom-av1 -cpu-used 8 -crf 26 -b:v 0 -row-mt 1 -pix_fmt yuv420p",
+                aac,
+                false,
+            ),
+            "mp4" | "m4v" => ("mp4", "libx264", aac, false),
+            "3gp" => ("3gp", "libx264", aac, false),
+            "mov" if codec == "hap" => ("mov", "hap -format hap_alpha -chunks 4", pcm, true),
+            "mov" => (
+                "mov",
+                "prores_ks -profile:v 4 -pix_fmt yuva444p10le",
+                pcm,
+                true,
+            ),
+            "mkv" => ("matroska", "libx264", "flac -sample_fmt s32", false),
+            "webm" => (
+                "webm",
+                "libvpx-vp9 -pix_fmt yuva420p -b:v 0 -crf 24 -cpu-used 5 -row-mt 1 -tile-columns 2 -auto-alt-ref 0",
+                "libopus -b:a 192k",
+                true,
+            ),
+            "dv" => (
+                "dv",
+                "dvvideo",
+                "pcm_s16le -ar 48000 -ac 2 -af apad=pad_len=1920",
+                false,
+            ),
+            "avi" => ("avi", "mpeg4 -q:v 2 -pix_fmt yuv420p", "pcm_s24le", false),
+            "mpg" | "mpeg" | "vob" => ("vob", mpeg, "mp2 -b:a 384k", false),
+            "ts" => ("mpegts", "libx264", aac, false),
+            "m2ts" | "mts" => ("mpegts", "libx264", "ac3 -b:a 384k", false),
+            "mxf" => ("mxf", "mpeg2video -pix_fmt yuv422p -q:v 2", pcm, false),
+            "wmv" => (
+                "asf",
+                "wmv2 -q:v 2 -pix_fmt yuv420p",
+                "wmav2 -b:a 192k",
+                false,
+            ),
+            "flv" => ("flv", "libx264", aac, false),
+            "ogv" => (
+                "ogv",
+                "libtheora -q:v 8 -g 1 -pix_fmt yuv420p",
+                "libvorbis -q:a 6",
+                false,
+            ),
+            "apng" => ("apng", "apng -plays 0 -compression_level 4", "", true),
+            "gif" if codec == "animated" => ("gif", "gif -loop 0 -gifflags 0", "", true),
+            "webp" if codec == "animated" => (
+                "webp",
+                "libwebp_anim -quality 90 -loop 0 -compression_level 3",
+                "",
+                true,
+            ),
+            "avif" if codec == "animated" => (
+                "avif",
+                "libaom-av1 -cpu-used 8 -crf 24 -b:v 0 -row-mt 1 -loop 0",
+                "",
+                true,
+            ),
+            _ => return None,
+        };
+        Some(Self {
+            container,
+            picture,
+            sound,
+            alpha,
+        })
+    }
+
+    fn settings(self, film: FilmFormat, size: (u32, u32), look: &str) -> Result<String, Failure> {
+        let Self {
+            container,
+            picture,
+            sound,
+            ..
+        } = self;
+        let FilmFormat {
+            fps: FrameRate(num, den),
+            live,
+            audio,
+            ..
+        } = film;
+        if audio && sound.is_empty() {
+            return Err("This animation cannot hold sound. Save the sound separately.".into());
+        }
+        if picture.starts_with("hap") && (size.0 % 4 != 0 || size.1 % 4 != 0) {
+            return Err("HAP needs a width and height divisible by four.".into());
+        }
+        let (num, den) = match (container, size) {
+            ("dv", (720, 576)) => (25, 1),
+            ("dv", (720, 480)) => (30000, 1001),
+            ("dv", _) => return Err("DV needs a picture of 720 × 576 or 720 × 480 pixels.".into()),
+            _ => (num, den),
+        };
+        let mut settings = format!(
+            "-c:v {picture} -enc_time_base:v {den}:{num} -max_muxing_queue_size 4096 -flush_packets 1"
+        );
+        if container == "flv" {
+            settings += " -bf 0";
+        }
+        if container == "mp4" && picture.starts_with("libaom") && size.0 >= 128 {
+            settings += " -tiles 2x1";
+        }
+        if picture == "libx264" {
+            settings += &format!(" {} -crf 14", effort(size, live));
+        }
+        if audio {
+            settings += &format!(" -c:a {sound}");
+        } else {
+            settings += " -an";
+        }
+        if self.sparse(film) {
+            settings += " -fps_mode vfr";
+        } else {
+            settings += &format!(" -fps_mode cfr -r {num}/{den}");
+        }
+        if self.timed() {
+            if !live {
+                let (mut a, mut b) = (RATE, num);
+                while b != 0 {
+                    (a, b) = (b, a % b);
+                }
+                let scale = RATE / a * num;
+                settings += &format!(" -movie_timescale {RATE} -video_track_timescale {scale}");
+            }
+            settings += " -movflags +hybrid_fragmented+delay_moov -frag_duration 1000000";
+        }
+        if matches!(container, "avi" | "asf" | "ogv" | "dv") {
+            settings +=
+                " -colorspace smpte170m -color_primaries bt709 -color_trc bt709 -color_range tv";
+        } else if !self.alpha || container == "webm" || picture.starts_with("prores") {
+            settings +=
+                " -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv";
+        }
+        if container == "mpegts" && sound.starts_with("ac3") {
+            settings += " -mpegts_m2ts_mode 1";
+        }
+        match container {
+            "gif" => {
+                settings += " -vf split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1:dither=sierra2_4a"
+            }
+            "avif" => settings += AVIF_PLANES,
+            "avi" | "asf" | "ogv" | "dv" => {
+                let format = if container == "dv" && size.1 == 480 {
+                    "yuv411p"
+                } else {
+                    "yuv420p"
+                };
+                settings += " -vf ";
+                if container == "dv" {
+                    settings += &format!("fps={num}/{den}:eof_action=pass,");
+                }
+                settings +=
+                    &format!("scale=in_color_matrix=bt709:out_color_matrix=bt601,format={format}")
+            }
+            "webm" => settings += " -vf scale=out_color_matrix=bt709:out_range=tv,format=yuva420p",
+            "mov" if picture.starts_with("prores") => {
+                settings += " -vf scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le"
+            }
+            _ => settings += &format!(" -vf {look}"),
+        }
+        Ok(format!("{settings} -f {container}"))
+    }
+}
+
+const AVIF_PLANES: &str = " -map 0:v:0 -map 0:v:0 -filter:v:0 scale=out_color_matrix=bt709:out_range=tv,format=yuv444p -colorspace:v:0 bt709 -color_primaries:v:0 bt709 -color_trc:v:0 iec61966-2-1 -filter:v:1 alphaextract,setparams=colorspace=bt709:range=full -colorspace:v:1 bt709 -crf:v:1 0";
+
+pub fn avif(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    quality: u8,
+    out: &mut impl io::Write,
+) -> Result<(), Failure> {
+    let mut file = tempfile::tempfile()?;
+    let crf = 63 - u32::from(quality.min(100)) * 63 / 100;
+    let planes = if rgba.as_chunks::<4>().0.iter().any(|p| p[3] < 255) {
+        AVIF_PLANES
+    } else {
+        " -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv444p -colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1"
+    };
+    let settings = format!(
+        "-v error -y -f rawvideo -pix_fmt rgba -s {width}x{height} -i - -c:v libaom-av1 -still-picture 1 -cpu-used 6 -crf {crf}{planes} -f avif fd:"
+    );
+    let mut maker = Maker::start(
+        gemma::helper("ffmpeg")
+            .args(settings.split_whitespace())
+            .stdout(file.try_clone()?),
+        &Interrupt::default(),
+    )?;
+    maker.feed(rgba)?;
+    maker.finish()?;
+    file.rewind()?;
+    io::copy(&mut file, out)?;
+    Ok(())
+}
+
+fn clear_frames(file: &mut File) -> io::Result<()> {
+    file.rewind()?;
+    let mut gif = io::BufReader::new(file);
+    let byte = |gif: &mut io::BufReader<&mut File>| -> io::Result<u8> {
+        let mut part = [0];
+        gif.read_exact(&mut part)?;
+        Ok(part[0])
+    };
+    let palette = |flags: u8| {
+        if flags & 128 == 0 {
+            0
+        } else {
+            6 << (flags & 7)
+        }
+    };
+    gif.seek_relative(10)?;
+    let global = palette(byte(&mut gif)?);
+    gif.seek_relative(2 + global)?;
+    loop {
+        match byte(&mut gif)? {
+            0x3b => return Ok(()),
+            0x21 => {
+                if byte(&mut gif)? == 0xf9 {
+                    let mut control = [0; 6];
+                    gif.read_exact(&mut control)?;
+                    if control[1] & 1 == 0 {
+                        control[4] = 255;
+                    }
+                    control[1] = 9;
+                    gif.seek(SeekFrom::Current(-6))?;
+                    gif.get_mut().write_all(&control)?;
+                    continue;
+                }
+            }
+            0x2c => {
+                gif.seek_relative(8)?;
+                let local = palette(byte(&mut gif)?);
+                gif.seek_relative(local + 1)?;
+            }
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        }
+        loop {
+            let n = byte(&mut gif)?;
+            if n == 0 {
+                break;
+            }
+            gif.seek_relative(i64::from(n))?;
+        }
+    }
+}
+
 pub struct Recorder {
+    pub video: Video,
     film: FilmFormat,
     stop: Interrupt,
     camera: Option<(Maker, (u32, u32))>,
@@ -853,6 +1217,16 @@ impl Recorder {
             .transpose()
             .map_err(plain)?;
         Ok(Self {
+            video: if film.alpha {
+                Video {
+                    container: "mov",
+                    picture: "png -pix_fmt rgba -compression_level 4",
+                    sound: "aac -b:a 320k",
+                    alpha: true,
+                }
+            } else {
+                Video::choose("mp4", "").unwrap()
+            },
             film,
             stop: stop.clone(),
             camera: None,
@@ -870,16 +1244,10 @@ impl Recorder {
     }
 
     fn roll(&mut self, taken: (u32, u32)) -> Result<Maker, Failure> {
-        let FilmFormat {
-            fps,
-            audio,
-            live,
-            alpha,
-            ..
-        } = self.film;
+        let FilmFormat { audio, alpha, .. } = self.film;
         let (width, height) = self.film.size.unwrap_or(taken);
         check(width, height)?;
-        if !alpha && (width % 2 != 0 || height % 2 != 0) {
+        if self.video.container != "dv" && !alpha && (width % 2 != 0 || height % 2 != 0) {
             return Err("A film needs an even width and height.".into());
         }
         let paint = if alpha { Paint::Rgba8 } else { Paint::Nv12 };
@@ -896,48 +1264,19 @@ impl Recorder {
         if (width, height) != taken {
             look += &format!(",scale={width}:{height}");
         }
-        let effort = effort((width, height), live);
-        let sound = if audio { "-c:a aac -b:a 320k" } else { "-an" };
-        let FrameRate(num, den) = fps;
-        let timing = if live {
-            "-fps_mode vfr".to_owned()
-        } else {
-            let (mut a, mut b) = (RATE, num);
-            while b != 0 {
-                (a, b) = (b, a % b);
-            }
-            let scale = RATE / a * num;
-            format!(
-                "-fps_mode cfr -r {num}/{den} -movie_timescale {RATE} -video_track_timescale {scale}"
-            )
-        };
-        let (video, container) = if alpha {
-            (
-                "-c:v png -pix_fmt rgba -compression_level 4".to_owned(),
-                "mov",
-            )
-        } else {
-            (
-                format!(
-                    "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -c:v libx264 {effort} -crf 14"
-                ),
-                "mp4",
-            )
-        };
-        let codec = format!(
-            "{video} {timing} -enc_time_base:v {den}:{num} \
-            {sound} -max_muxing_queue_size 4096 -flush_packets 1 \
-            -movflags +hybrid_fragmented+delay_moov -frag_duration 1000000 -f {container}",
-        );
+        let codec = self.video.settings(self.film, (width, height), &look)?;
         let mut maker = Maker::start(
             gemma::helper("ffmpeg")
                 .args(["-v", "error", "-y", "-f", "matroska", "-i", "-"])
-                .args(["-vf", &look])
                 .args(codec.split_whitespace())
                 .arg("fd:")
                 .stdout(self.reel.try_clone()?),
             &self.stop,
         )?;
+        if self.film.live && self.video.picture != "libx264" {
+            let pipe = maker.child.stdin.take().unwrap();
+            maker.spool = Some(Spool::new(around(&self.place), pipe));
+        }
         watch(Some(self.reel.try_clone()?));
         maker.feed(&leader(taken, audio, alpha))?;
         let Some(mut early) = self.early.take() else {
@@ -991,7 +1330,11 @@ impl Recorder {
             self.camera = Some((self.roll(own)?, own));
             if self.ticks > 0 {
                 self.last = blank();
-                let count = if self.film.live { 1 } else { self.ticks };
+                let count = if self.video.sparse(self.film) {
+                    1
+                } else {
+                    self.ticks
+                };
                 for at in 0..count {
                     self.show(at)?;
                 }
@@ -1009,7 +1352,7 @@ impl Recorder {
 
     pub fn hold(&mut self) -> Result<(), Failure> {
         if self.fresh
-            || !self.film.live
+            || !self.video.sparse(self.film)
             || self.ticks >= self.fed + self.film.fps.0 / self.film.fps.1 / STILL
         {
             self.show(self.ticks)?;
@@ -1071,7 +1414,12 @@ impl Recorder {
                 pictures.min(sound)
             }
         };
-        bind(&mut self.reel, lasts, self.silent, self.film.live)?;
+        if self.video.container == "gif" {
+            clear_frames(&mut self.reel)?;
+        }
+        if self.video.timed() {
+            bind(&mut self.reel, lasts, self.silent, self.film.live)?;
+        }
         self.whole = true;
         Ok(())
     }
@@ -1156,25 +1504,42 @@ fn limited(value: f32) -> f32 {
     }
 }
 
-pub struct Wave(BufWriter<Wary<File>>);
+pub struct Wave {
+    paper: BufWriter<Wary<File>>,
+    bytes: u16,
+    channels: u16,
+}
 
 impl Wave {
-    pub fn new(file: File, rate: u32) -> io::Result<Self> {
+    pub fn new(file: File, rate: u32, channels: u16, codec: &str) -> io::Result<Self> {
         let mut paper = BufWriter::new(Wary(file));
-        paper.write_all(&Self::head(rate, 0))?;
-        Ok(Self(paper))
+        let bytes = match codec {
+            "16" => 2,
+            "float" => 4,
+            _ => 3,
+        };
+        paper.write_all(&Self::head(rate, channels, bytes, 0))?;
+        Ok(Self {
+            paper,
+            bytes,
+            channels,
+        })
     }
 
-    fn head(rate: u32, size: u64) -> [u8; HEAD] {
+    fn head(rate: u32, channels: u16, bytes: u16, size: u64) -> [u8; HEAD] {
         let long = |size: u64| u32::try_from(size).unwrap_or(u32::MAX).to_le_bytes();
+        let format = if bytes == 4 { 3 } else { 1 };
         let mut head = [0; HEAD];
         for (at, part) in [
             (0, &b"RIFF"[..]),
             (4, &long(size + 36)),
-            (8, b"WAVEfmt \x10\0\0\0\x01\0\x02\0"),
+            (8, b"WAVEfmt \x10\0\0\0"),
+            (20, &[format, 0, channels as u8, 0]),
             (RATE_AT, &rate.to_le_bytes()),
-            (28, &(6 * rate).to_le_bytes()),
-            (32, b"\x06\0\x18\0data"),
+            (28, &(u32::from(bytes * channels) * rate).to_le_bytes()),
+            (32, &(bytes * channels).to_le_bytes()),
+            (34, &(bytes * 8).to_le_bytes()),
+            (36, b"data"),
             (40, &long(size)),
         ] {
             head[at..at + part.len()].copy_from_slice(part);
@@ -1183,30 +1548,202 @@ impl Wave {
     }
 
     fn mend(sound: &mut File) -> io::Result<bool> {
-        let size = sound.metadata()?.len().saturating_sub(HEAD as u64) / 6 * 6;
-        if size > 0 {
-            let rate = u32::from_le_bytes(read(sound, RATE_AT as u64)?);
-            sound.set_len(HEAD as u64 + size)?;
-            sound.rewind()?;
-            sound.write_all(&Self::head(rate, size))?;
+        let size = sound.metadata()?.len().saturating_sub(HEAD as u64);
+        if size == 0 {
+            return Ok(false);
         }
+        let rate = u32::from_le_bytes(read(sound, RATE_AT as u64)?);
+        let channels = u16::from(read(sound, 20)?[2]);
+        let layout = read(sound, 32)?;
+        let bytes = u16::from(layout[2]) / 8;
+        let stride = u64::from(layout[0]);
+        if !matches!(channels, 1 | 2)
+            || !matches!(bytes, 2..=4)
+            || stride != u64::from(channels * bytes)
+            || rate > 1_000_000
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let size = size / stride * stride;
+        sound.set_len(HEAD as u64 + size)?;
+        sound.rewind()?;
+        sound.write_all(&Self::head(rate, channels, bytes, size))?;
         Ok(size > 0)
     }
 
     pub fn write(&mut self, sound: &[Sample]) -> io::Result<()> {
-        for value in sound.as_flattened() {
-            let level = (f64::from(limited(*value)) * 8_388_607.).round() as i32;
-            self.0.write_all(&level.to_le_bytes()[..3])?;
+        for &value in sound
+            .iter()
+            .flat_map(|frame| &frame[..usize::from(self.channels)])
+        {
+            let value = if value.is_finite() { value } else { 0. };
+            let bytes = match self.bytes {
+                4 => value.to_le_bytes(),
+                n => {
+                    let peak = (1 << (n * 8 - 1)) - 1;
+                    ((f64::from(limited(value)) * f64::from(peak)).round() as i32).to_le_bytes()
+                }
+            };
+            self.paper.write_all(&bytes[..usize::from(self.bytes)])?;
         }
         Ok(())
     }
+}
 
-    pub fn finish(&mut self) -> io::Result<()> {
-        self.0.flush()
+pub fn sound_codec(ending: &str, codec: &str) -> Option<&'static str> {
+    Some(match ending {
+        "wav" | "wave" => "",
+        "flac" => "flac -sample_fmt s32 -f flac",
+        "mp3" => "libmp3lame -q:a 1 -f mp3",
+        "m4a" if codec == "alac" => "alac -f ipod",
+        "m4a" => "aac -b:a 256k -f ipod",
+        "aac" => "aac -b:a 256k -f adts",
+        "ogg" | "oga" if codec != "opus" => "libvorbis -q:a 6 -f ogg",
+        "opus" | "ogg" | "oga" => "libopus -b:a 160k -f opus",
+        "aif" | "aiff" => "pcm_s24be -f aiff",
+        "caf" => "pcm_f32le -f caf",
+        "mka" => "flac -sample_fmt s32 -f matroska",
+        "wma" => "wmav2 -b:a 192k -f asf",
+        "ac3" => "ac3 -b:a 384k -f ac3",
+        "wv" => "wavpack -f wv",
+        "tta" => "tta -sample_fmt s32 -f tta",
+        "w64" => "pcm_f32le -f w64",
+        "au" => "pcm_s24be -f au",
+        _ => return None,
+    })
+}
+
+pub enum SoundWriter {
+    Wave(Wave),
+    Encoder(Maker, usize),
+}
+
+impl SoundWriter {
+    pub fn new(
+        file: File,
+        rate: u32,
+        mono: bool,
+        codec: &str,
+        options: &str,
+    ) -> Result<Self, Failure> {
+        if !(1..=1_000_000).contains(&rate) {
+            return Err("This sample rate is outside the range for a recording.".into());
+        }
+        let channels = if mono { 1 } else { 2 };
+        if options.is_empty() {
+            return Ok(Self::Wave(Wave::new(file, rate, channels, codec)?));
+        }
+        let target = match options.split_whitespace().next() {
+            Some("libmp3lame" | "wmav2" | "ac3") => rate.min(48_000),
+            Some("libopus") => 48_000,
+            _ => rate,
+        };
+        let settings = format!(
+            "-v error -y -f f32le -ar {rate} -ac {channels} -i - -ar {target} -c:a {options} fd:"
+        );
+        let maker = Maker::start(
+            gemma::helper("ffmpeg")
+                .args(settings.split_whitespace())
+                .stdout(file),
+            &Interrupt::default(),
+        )?;
+        Ok(Self::Encoder(maker, usize::from(channels)))
+    }
+
+    pub fn write(&mut self, sound: &[Sample]) -> Result<(), Failure> {
+        match self {
+            Self::Wave(wave) => Ok(wave.write(sound)?),
+            Self::Encoder(maker, channels) => {
+                let bytes = sound
+                    .iter()
+                    .flat_map(|frame| &frame[..*channels])
+                    .flat_map(|&v| {
+                        if v.is_finite() {
+                            v.to_le_bytes()
+                        } else {
+                            [0; 4]
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                maker.feed(&bytes)
+            }
+        }
+    }
+
+    pub fn finish(self) -> Result<(), Failure> {
+        match self {
+            Self::Wave(mut wave) => Ok(wave.paper.flush()?),
+            Self::Encoder(maker, _) => maker.finish(),
+        }
+    }
+}
+
+struct Spool {
+    folder: PathBuf,
+    roll: Option<std::sync::Arc<File>>,
+    next: u64,
+    send: std::sync::mpsc::SyncSender<(std::sync::Arc<File>, u64, usize)>,
+    writer: thread::JoinHandle<io::Result<()>>,
+}
+
+impl Spool {
+    fn new(folder: &Path, mut pipe: std::process::ChildStdin) -> Self {
+        let (send, receive) =
+            std::sync::mpsc::sync_channel::<(std::sync::Arc<File>, u64, usize)>(32768);
+        let writer = thread::spawn(move || {
+            let mut scratch = vec![0; 1 << 20];
+            let mut last = std::time::Instant::now();
+            for (roll, mut at, mut left) in receive {
+                while left > 0 {
+                    let n = left.min(scratch.len());
+                    system::read_at(&roll, &mut scratch[..n], at)?;
+                    Wary(&mut pipe).write_all(&scratch[..n])?;
+                    if last.elapsed() >= Duration::from_secs(1) {
+                        crate::saver::progressed();
+                        last = std::time::Instant::now();
+                    }
+                    at += n as u64;
+                    left -= n;
+                }
+            }
+            Ok(())
+        });
+        Self {
+            folder: folder.into(),
+            send,
+            writer,
+            roll: None,
+            next: 0,
+        }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if self.next >= 256 << 20 {
+            self.roll = None;
+        }
+        if self.roll.is_none() {
+            self.roll = Some(tempfile::tempfile_in(&self.folder)?.into());
+            self.next = 0;
+        }
+        let file = self.roll.as_ref().unwrap();
+        system::write_at(file, bytes, self.next)?;
+        self.send
+            .send((file.clone(), self.next, bytes.len()))
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        self.next += bytes.len() as u64;
+        Ok(())
+    }
+
+    fn finish(self) -> io::Result<()> {
+        drop(self.send);
+        self.writer
+            .join()
+            .map_err(|_| io::Error::other("The film writer stopped."))?
     }
 }
 
 pub struct Maker {
+    spool: Option<Spool>,
     stop: Interrupt,
     child: Child,
     said: File,
@@ -1225,16 +1762,31 @@ impl Maker {
             stop: stop.clone(),
             child,
             said,
+            spool: None,
         })
     }
 
     pub fn feed(&mut self, bytes: &[u8]) -> Result<(), Failure> {
+        if let Some(spool) = &mut self.spool {
+            return match spool.feed(bytes) {
+                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Err(self.trouble()),
+                result => Ok(result?),
+            };
+        }
         let pipe = self.child.stdin.as_mut();
         let fed = pipe.is_some_and(|pipe| Wary(pipe).write_all(bytes).is_ok());
         if fed { Ok(()) } else { Err(self.trouble()) }
     }
 
     pub fn finish(mut self) -> Result<(), Failure> {
+        if let Some(spool) = self.spool.take()
+            && let Err(e) = spool.finish()
+        {
+            if e.kind() == io::ErrorKind::BrokenPipe {
+                return Err(self.trouble());
+            }
+            return Err(e.into());
+        }
         drop(self.child.stdin.take());
         self.ends()
     }
@@ -1260,11 +1812,40 @@ impl Maker {
         if said.contains("No space left on device") {
             return full();
         }
-        let last = said.trim().lines().last().unwrap_or_default();
-        let last = last.rsplit_once("] ").map_or(last, |(_, last)| last);
-        format!("FFmpeg could not write the file. {last}")
-            .trim()
-            .into()
+        let reason = said.to_ascii_lowercase();
+        let mentions = |words: &[&str]| words.iter().any(|word| reason.contains(word));
+        if mentions(&[
+            "unknown encoder",
+            "encoder not found",
+            "unrecognized option",
+            "unknown output format",
+        ]) {
+            return "This FFmpeg installation lacks the requested encoder or option. Update FFmpeg or choose another format.".into();
+        }
+        if mentions(&["sample rate", "samplerate", "sample_rate"]) {
+            return "This encoder cannot use the sound’s sample rate. Save as WAV to keep the original rate.".into();
+        }
+        if mentions(&["frame rate", "framerate", "timebase", "time base"]) {
+            return "This format cannot use the project’s frame rate. Try 25 or 30 frames per second.".into();
+        }
+        if mentions(&[
+            "width",
+            "height",
+            "dimensions",
+            "resolution",
+            "image size",
+            "tiles",
+        ]) {
+            return "This encoder cannot use the picture size. Try an even width and height such as 1280 × 720.".into();
+        }
+        if mentions(&["permission denied", "read-only file system"]) {
+            return "The encoder cannot write here. Choose a folder where you can save files."
+                .into();
+        }
+        if mentions(&["cannot allocate memory", "out of memory"]) {
+            return "The encoder ran out of memory. Close other programs and try again.".into();
+        }
+        "The encoder could not write this file. Try another format or codec.".into()
     }
 }
 
@@ -1414,6 +1995,284 @@ mod tests {
                     [128; 2]
                 }
             );
+        }
+    }
+
+    #[test]
+    fn editing_and_web_films_keep_the_pictures_and_the_track() {
+        check_films(&["mp4 av1", "mov", "mov hap", "webm", "mkv", "3gp"]);
+    }
+
+    #[test]
+    fn older_films_keep_the_pictures_and_the_track() {
+        check_films(&["avi", "mpg", "wmv", "flv", "ogv"]);
+    }
+
+    #[test]
+    fn broadcast_films_keep_the_pictures_and_the_track() {
+        check_films(&["mxf", "ts", "m2ts"]);
+    }
+
+    #[test]
+    fn dv_keeps_the_pictures_and_the_track() {
+        check_films(&["dv"]);
+    }
+
+    #[test]
+    fn avif_keeps_the_opacity_of_a_still() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("still.avif");
+        let mut bytes = Vec::new();
+        let pixels: Vec<_> = (0..=255u8).flat_map(|alpha| [32, 80, 160, alpha]).collect();
+        avif(16, 16, &pixels, 90, &mut bytes).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        let mask = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&path)
+            .args(["-map", "0:v:1", "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            mask.stdout,
+            (0..=255u8).collect::<Vec<_>>(),
+            "{}",
+            String::from_utf8_lossy(&mask.stderr)
+        );
+    }
+
+    #[test]
+    fn a_loop_clears_the_previous_color_even_when_a_palette_repeats() {
+        let folder = tempfile::tempdir().unwrap();
+        let film = FilmFormat {
+            fps: 25.into(),
+            size: None,
+            alpha: true,
+            audio: false,
+            live: false,
+        };
+        let reel = blank(folder.path()).unwrap().keep().unwrap();
+        let mut recorder = Recorder::new(film, &Interrupt::default(), reel).unwrap();
+        recorder.video = Video::choose("gif", "animated").unwrap();
+        for i in 0..6 {
+            let mut pixel = [0, 0, 0, 255];
+            pixel[i % 3] = 255;
+            let mut pixels = pixel.repeat(256);
+            if i % 2 == 1 {
+                pixels[512..].fill(0);
+            }
+            recorder
+                .expose(Some(Picture {
+                    width: 16,
+                    height: 16,
+                    pixels,
+                }))
+                .unwrap();
+        }
+        recorder.finish(None).unwrap();
+        let frames = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&recorder.place)
+            .args([
+                "-fps_mode",
+                "passthrough",
+                "-pix_fmt",
+                "rgba",
+                "-f",
+                "rawvideo",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(frames.stdout.len(), 6 * 1024);
+        for (i, pixels) in frames.stdout.as_chunks::<1024>().0.iter().enumerate() {
+            assert_eq!(pixels[i % 3], 255);
+            assert_eq!(pixels[515], if i % 2 == 1 { 0 } else { 255 });
+        }
+        recorder.discard();
+    }
+
+    #[test]
+    fn held_pictures_change_on_their_tick_and_end_with_the_sound() {
+        let folder = tempfile::tempdir().unwrap();
+        for ending in ["mkv", "webm", "ogv"] {
+            let video = Video::choose(ending, "").unwrap();
+            let film = FilmFormat {
+                fps: 60.into(),
+                size: None,
+                alpha: video.alpha,
+                audio: true,
+                live: true,
+            };
+            let reel = blank(folder.path()).unwrap().keep().unwrap();
+            let mut recorder = Recorder::new(film, &Interrupt::default(), reel).unwrap();
+            recorder.video = video;
+            for tick in 0..120 {
+                if tick % 30 == 0 {
+                    let v = if tick % 60 == 0 { 30 } else { 220 };
+                    let picture = Picture {
+                        width: 64,
+                        height: 64,
+                        pixels: [v, v, v, 255].repeat(4096),
+                    };
+                    recorder
+                        .change(Some(if video.alpha {
+                            picture
+                        } else {
+                            filmed(picture)
+                        }))
+                        .unwrap();
+                }
+                recorder.hold().unwrap();
+                recorder.record(&[[0.2; 2]; 800]).unwrap();
+            }
+            recorder.finish(None).unwrap();
+            let frames = Command::new("ffmpeg")
+                .args(["-v", "error", "-i"])
+                .arg(&recorder.place)
+                .args([
+                    "-vf",
+                    "scale=1:1",
+                    "-r",
+                    "60",
+                    "-pix_fmt",
+                    "gray",
+                    "-f",
+                    "rawvideo",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            assert_eq!(frames.stdout.len(), 120, "{ending}");
+            for (n, v) in frames.stdout.iter().enumerate() {
+                assert_eq!(*v > 128, n % 60 >= 30, "{ending} frame {n}");
+            }
+            recorder.discard();
+        }
+    }
+
+    #[test]
+    fn loops_keep_all_the_pictures() {
+        check_films(&["gif animated", "apng", "webp animated", "avif animated"]);
+    }
+
+    fn check_films(choices: &[&str]) {
+        let folder = tempfile::tempdir().unwrap();
+        for &choice in choices {
+            let (ending, codec) = choice.split_once(' ').unwrap_or((choice, ""));
+            let video = Video::choose(ending, codec).unwrap();
+            let (width, height) = if ending == "mxf" {
+                (1280, 720)
+            } else if ending == "dv" {
+                (720, 576)
+            } else if codec == "av1" {
+                (64, 64)
+            } else {
+                (128, 96)
+            };
+            let film = FilmFormat {
+                fps: 25.into(),
+                size: None,
+                alpha: video.alpha,
+                audio: !video.sound.is_empty(),
+                live: false,
+            };
+            let reel = blank(folder.path()).unwrap().keep().unwrap();
+            let mut recorder = Recorder::new(film, &Interrupt::default(), reel).unwrap();
+            recorder.video = video;
+            for n in 0..5 {
+                let pixel = [
+                    32 + 40 * n,
+                    80,
+                    160,
+                    if video.alpha && ending != "gif" {
+                        128
+                    } else {
+                        255
+                    },
+                ];
+                let picture = Picture {
+                    width,
+                    height,
+                    pixels: pixel.repeat((width * height) as usize),
+                };
+                recorder
+                    .expose(Some(if video.alpha {
+                        picture
+                    } else {
+                        filmed(picture)
+                    }))
+                    .unwrap_or_else(|e| panic!("{choice}: {e}"));
+                if film.audio {
+                    recorder.record(&[[0.2; 2]; 1920]).unwrap();
+                }
+            }
+            recorder
+                .finish(None)
+                .unwrap_or_else(|e| panic!("{choice}: {e}"));
+            let probe = Command::new("ffprobe")
+                .args([
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=codec_type,width,height",
+                    "-of",
+                    "csv=p=0",
+                ])
+                .arg(&recorder.place)
+                .output()
+                .unwrap();
+            let streams = String::from_utf8_lossy(&probe.stdout);
+            assert!(
+                streams.contains(&format!("video,{width},{height}")),
+                "{choice} {probe:?}"
+            );
+            assert_eq!(streams.contains("audio"), film.audio, "{choice} {streams}");
+            let mut decode = Command::new("ffmpeg");
+            decode.args(["-v", "error"]);
+            if ending == "webm" {
+                decode.args(["-c:v", "libvpx-vp9"]);
+            }
+            let pixels = decode
+                .arg("-i")
+                .arg(&recorder.place)
+                .args([
+                    "-map",
+                    if ending == "avif" && streams.matches("video,").count() >= 4 {
+                        "0:v:2"
+                    } else {
+                        "0:v:0"
+                    },
+                    "-vf",
+                    "crop=4:4",
+                    "-fps_mode",
+                    "passthrough",
+                    "-pix_fmt",
+                    "rgba",
+                    "-f",
+                    "rawvideo",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            assert_eq!(
+                pixels.stdout.len(),
+                5 * 64,
+                "{choice}: {}",
+                String::from_utf8_lossy(&pixels.stderr)
+            );
+            for (n, frame) in pixels.stdout.as_chunks::<64>().0.iter().enumerate() {
+                assert!(
+                    frame[0].abs_diff(32 + 40 * n as u8) < 25
+                        && frame[1].abs_diff(80) < 18
+                        && frame[2].abs_diff(160) < 18,
+                    "{choice} {n} {:?}",
+                    &frame[..4]
+                );
+                if video.alpha && !matches!(ending, "gif" | "avif") {
+                    assert!(frame[3].abs_diff(128) < 6, "{choice} {:?}", &frame[..4]);
+                }
+            }
+            recorder.discard();
         }
     }
 

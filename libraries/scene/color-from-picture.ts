@@ -7,7 +7,7 @@ import { breadth, columnIn, enough, floats, told } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
 import { each, run, settings, threeOf } from "./on-card.ts";
 import { foreseePaint, paint } from "./painting.ts";
-import { isHoled, isTable, placesOf, type Place, type Spots, type Listed, type Places } from "./places.ts";
+import { surveyOf, isHoled, isTable, placesOf, type Place, type Spots, type Listed, type Places } from "./places.ts";
 import { sized } from "./portrait.ts";
 import { lights, standard } from "./shapes.ts";
 import { cameras, viewOf } from "./view.ts";
@@ -108,7 +108,7 @@ function recolored(image: Picture, places: Places) {
   const holed = made && isHoled(columnIn(places, "position")!), kept = (column?: Column) => !column ? [] : holed ? Float64Array.from(column.read()) : column;
   return {
     read: made?.found ?? null,
-    table: fromRecord(points({ ...kinds as Table<Kind>, color: color(), opacity: number() }), { length, ...columns, color: kept(made?.color), opacity: kept(made?.opacity) }) as unknown as Colored,
+    table: fromRecord(points({ ...kinds as Table<Kind>, color: color(), opacity: number() }), { length, ...surveyOf(table), ...columns, color: kept(made?.color), opacity: kept(made?.opacity) }) as unknown as Colored,
   };
 }
 function look(colors: Column, count: number, asked: readonly Name[]): Look {

@@ -1,4 +1,5 @@
 import { measure, readings, type Pass } from "../libraries/core/r128.ts";
+import type { Sound } from "../libraries/core/index.ts";
 import type { SoundFile } from "../libraries/core/internal.ts";
 import type { Fail, Helper, RanAt, Reels, Sharing } from "./types.ts";
 
@@ -13,6 +14,7 @@ interface Reader {
 }
 interface Surroundings extends Reels {
   readonly program: string; readonly channel: Helper["channel"]; readonly sharing: Sharing; readonly source?: Source;
+  snapshot<T>(value: T, path: string, lasts: boolean): T;
   name(path: string): string; stamp(file: string): string; exact(): boolean; ticking(): boolean;
 }
 
@@ -92,9 +94,9 @@ export default (api: Surroundings) => {
     reader.error = "The sound file has closed";
   }
 
-  function learn(reader: Reader, { error, warning, rate, frames, seconds, chunk, guard, shape, samples }: Answer) {
+  function learn(reader: Reader, { error, warning, rate, mono, frames, seconds, chunk, guard, shape, samples }: Answer) {
     if (error) reader.error = error;
-    else if (rate && frames !== undefined && seconds !== undefined && chunk && guard) reader.facts = { stamp: ++serial, rate, frames, seconds, chunk, guard, shape: [] };
+    else if (rate && frames !== undefined && seconds !== undefined && chunk && guard) reader.facts = { stamp: ++serial, rate, mono, frames, seconds, chunk, guard, shape: [] };
     else if (shape && reader.facts) reader.facts = { ...reader.facts, shape };
     else if (shape === undefined && !samples) reader.error = "The sound file reader returned an incomplete answer";
     if (warning && reader.facts && reader.facts.warning !== warning) reader.facts = { ...reader.facts, warning };
@@ -148,6 +150,9 @@ export default (api: Surroundings) => {
     throw { passing: "late", message: "Reading a sound file" };
   }
 
+  type Read = (first: number, count: number) => Float32Array | null;
+  const originals = new WeakMap<object, { rate: number; mono: boolean; read: Read }>();
+
   function open(path: string, probe = false) {
     const spot = place() ?? fail("soundFile", "only execute can read a sound file"), key = JSON.stringify(spot);
     const name = api.name(path), file = resolve(name), version = stamp(file);
@@ -180,7 +185,7 @@ export default (api: Surroundings) => {
       position.wants.add(index);
       position.named = played();
     }
-    return { ...facts, get trouble() { return position.trouble; }, ahead: want, window(index: number, checkOnly = false) {
+    function window(index: number, checkOnly = false) {
       const ready = () => reader.windows.has(index) || position.trouble;
       function wish() {
         want(index);
@@ -194,7 +199,15 @@ export default (api: Surroundings) => {
       kept.delete(window);
       kept.add(window);
       return window.samples;
-    } };
+    }
+    return {
+      ...facts, get trouble() { return position.trouble; }, ahead: want, window,
+      original(sound: Sound, read: Read) {
+        const block = api.snapshot(sound, "sound", true);
+        originals.set(block, { rate: facts.rate, mono: !!facts.mono, read });
+        return block;
+      },
+    };
   }
 
   function news() {
@@ -267,7 +280,7 @@ export default (api: Surroundings) => {
   }
 
   return {
-    open, news, flush, loudness,
+    open, news, flush, loudness, original: (sound: object) => originals.get(sound),
     loading: () => !!waiting,
     reading() { const pending = waiting!; waiting = undefined; return pending; },
     opening: () => readers.values().reduce((sum, { port, error, facts }) => sum + Number(!!port.shape && !error && !facts?.shape.length), 0),

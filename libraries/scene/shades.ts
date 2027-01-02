@@ -1,4 +1,5 @@
-import { framed, language } from "@gemma/graphics/program.ts";
+import { memo } from "@gemma/core/internal.ts";
+import { framed, language, type Program } from "@gemma/graphics/program.ts";
 
 export const { program, diagnose, running, rows, sourceOptions } = language({
   begin: "size = gemmaView.size;", taken: ["shade"], hint: "Expected fn shade(s: Surface) -> vec3f", most: { textures: 11, lists: 3 },
@@ -17,4 +18,17 @@ struct Surface {
     ["s.toEye", "The way to the camera"], ["s.facing", "The normal as seen, X and Y"], ["s.position", "Its place in the scene"],
     ["s.uv", "Its place on a texture, 0 to 1"], ["look(image, s.uv)", "The color of a texture there"], ["s.at", "This pixel, from the top left"],
     ["size", "Width and height in pixels"], ["fromMiddle(s.at)", "Its place from the middle, up is plus"], ["s.depth", "How far away it is"], ["s.face, s.objectID", "Which face, which object"]],
+});
+
+export const uniforms = memo((made: Program) => {
+  const fields: string[] = [], numbers: number[] = [];
+  const body = made.bare.replace(/(?<=[;{}])(\s*let\s+[a-zA-Z_]\w*\s*=\s*)(-?\d{1,8}\.\d{1,8})f?(?=\s*;)/g, (_, start: string, value: string) => {
+    const name = "gemmaFloat" + fields.length;
+    fields.push(name + ": f32");
+    numbers.push(Number(value), 0, 0, 0);
+    return start + "gemmaSettings." + name;
+  });
+  if (!fields.length || made.fault || fields.length + made.fields.length > 500) return { shader: made, numbers: [] };
+  const shader = { ...made, fields: fields.concat(made.fields), code: made.code.replace(made.body, () => body) };
+  return { shader, numbers };
 });

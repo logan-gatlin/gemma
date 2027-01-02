@@ -49,14 +49,19 @@ test("new handles and timestamps cannot postpone a frozen picture's exact pixels
     now.mockReturnValue(i * 1000 / 60);
     const pixels = new Uint8Array([3, 5, i === 180 ? 4 : 6, 255]);
     wire.give("image", pixels, new Set(["far"]), false, "group", i);
-    const [block] = wire.take().blocks;
-    expect(block[0] === 71).toBe(i < 6 || i === 180);
-    expect(wire.opened(block)).toMatchObject({ at: i, value: pixels });
+    const { blocks } = wire.take();
+    if (i <= 6 || i === 180) {
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0][0] === 71).toBe(i < 6 || i === 180);
+      expect(wire.opened(blocks[0])).toMatchObject({ at: i, value: pixels });
+    } else expect(blocks).toHaveLength(0);
     if (i === 90) {
       wire.give("image", pixels.slice(), new Set(["far"]), false, "group", i);
       expect(wire.take().blocks).toHaveLength(0);
       wire.retry(["image"]);
-      expect(wire.take().blocks).toHaveLength(1);
+      const retry = wire.take().blocks;
+      expect(retry).toHaveLength(1);
+      expect(wire.opened(retry[0])).toMatchObject({ at: i, value: pixels });
     }
   }
 });

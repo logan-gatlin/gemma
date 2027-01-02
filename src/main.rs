@@ -1,5 +1,6 @@
 mod editor;
 mod export;
+mod file_kinds;
 #[cfg(test)]
 #[path = "../tests/fixture.rs"]
 mod fixture;
@@ -22,6 +23,7 @@ mod profile;
 mod release;
 mod saver;
 mod saving;
+mod scans;
 mod settings;
 mod shot;
 #[cfg(test)]
@@ -133,6 +135,9 @@ fn main() {
     }
     if first.as_deref() == Some("inspect-folder") {
         exit(i32::from(editor::inspect().is_err()));
+    }
+    if first.as_deref() == Some("scan-file") {
+        exit(scans::command(words));
     }
     if first.as_deref() == Some("vector-file") {
         exit(vector::command());

@@ -896,6 +896,8 @@ pub fn decode(bytes: &'static [u8]) -> Result<Arc<[Sample]>, String> {
 }
 
 pub struct Recording {
+    #[cfg(not(target_family = "wasm"))]
+    pub mono: bool,
     pub rate: u32,
     pub frames: u64,
     pub seconds: f64,
@@ -949,7 +951,13 @@ impl Recording {
             }
             reader.drop_before(0);
         }
+        let mono = reader
+            .format
+            .default_track(TrackType::Audio)
+            .and_then(|track| track.codec_params.as_ref()?.audio()?.channels.as_ref())
+            .is_some_and(|layout| layout.count() == 1);
         let mut recording = Self {
+            mono,
             rate,
             frames: length,
             seconds: picture.unwrap_or(frames as f64 / f64::from(rate)),

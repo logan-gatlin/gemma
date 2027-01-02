@@ -1414,13 +1414,14 @@ async fn a_model_keeps_the_pictures_that_make_it_dull_shiny_and_bumpy() {
         ],
     });
     save("one.gltf", gltf.to_string().as_bytes());
+    std::fs::create_dir(folder.path().join("models")).unwrap();
     save(
-        "one.obj",
+        "models/one.obj",
         b"mtllib one.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nusemtl Bumpy\nf 1/1 2/2 3/3\n",
     );
     save(
-        "one.mtl",
-        b"newmtl Bumpy\nmap_Pr bumps.png\nPr 0.5\nPm 0.25\nnorm -bm 1 bumps.png\n",
+        "models/one.mtl",
+        b"newmtl Bumpy\nmap_Kd ../mixed.png\nmap_Pr ../bumps.png\nPr 0.5\nPm 0.25\nnorm -bm 1 ../bumps.png\n",
     );
     let looks = "const seen = value => typeof value === 'number' ? Math.round(100 * value) : value && Array.from(value.data);
 export default class {
@@ -1453,7 +1454,10 @@ export default class {
         ])
     );
     let plain = json!([128, 128, 255, 255, 168, 128, 225, 255]);
-    assert_eq!(read("one.obj"), json!([[false, plain, 25, plain, true]]));
+    assert_eq!(
+        read("models/one.obj"),
+        json!([[true, plain, 25, plain, true]])
+    );
 }
 
 #[tokio::test]

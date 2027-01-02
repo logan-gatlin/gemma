@@ -804,6 +804,48 @@ mod tests {
     }
 
     #[test]
+    fn a_browser_group_names_the_file_types_it_cannot_read() {
+        use gemma::{Engine, Graph, Interrupt, Project};
+        for (kind, name, why) in [
+            ("@gemma/graphics#image", "one.qoi", "this kind of picture"),
+            ("@gemma/data#load", "one.xlsx", "Excel"),
+        ] {
+            let root = tempfile::tempdir_in(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"),
+            )
+            .unwrap();
+            let file = root.path().join(name);
+            if name.ends_with(".qoi") {
+                image::RgbImage::new(4, 4).save(file).unwrap();
+            } else {
+                std::fs::write(file, b"PK\x03\x04").unwrap();
+            }
+            let project = Arc::new(Project::open(root.path()).unwrap());
+            let mut engine = Engine::under(&Interrupt::default(), root.path()).unwrap();
+            project.register(&mut engine, kind).unwrap();
+            let graph: Graph = serde_json::from_value(serde_json::json!({"nodes":{"stage":{
+                "independent":true, "nodes":{"reader":{"kind":kind,"values":{"file":name}}}
+            }}}))
+            .unwrap();
+            let graph = engine.settled(graph);
+            let live = engine.live(&graph).unwrap();
+            let page = Draft::capture("stage", &graph, &live, &project, |kind| {
+                project.nodes[kind].clone()
+            })
+            .unwrap()
+            .build()
+            .unwrap();
+            assert!(
+                page.faults
+                    .get("reader")
+                    .is_some_and(|msg| msg.contains(why)),
+                "{:?}",
+                page.faults
+            );
+        }
+    }
+
+    #[test]
     fn browser_cables_preserve_picture_bytes_and_values_in_both_directions() {
         let check = r#"
             import assert from "node:assert/strict";

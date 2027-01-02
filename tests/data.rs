@@ -79,7 +79,10 @@ fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
             "Line 3: the quote \" that opens here is never closed.",
         ),
         ("<a>\n<b></a>", "Line 2: </a> closes the <b> of line 2."),
-        ("Hello", "This text is neither JSON nor CSV nor XML"),
+        (
+            "Hello",
+            "Choose a text format or split this text into lines.",
+        ),
     ] {
         let error = parse(text).unwrap_err();
         assert!(error.contains(sentence), "{text}: {error}");

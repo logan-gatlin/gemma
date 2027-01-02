@@ -21,7 +21,7 @@ use crate::{
         web::{Leash, Web},
     },
     export::Format,
-    habits,
+    file_kinds, habits,
     naming::flaw,
 };
 pub(crate) use folder::inspect;
@@ -63,11 +63,6 @@ const LOOK: Duration = Duration::from_millis(500);
 const SELDOM: Duration = Duration::from_secs(8);
 const LARGEST: u64 = 128 << 20;
 pub(super) const SHOWN: u32 = 4096;
-const PICTURES: [&str; 11] = [
-    "png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "exr", "hdr", "svg", "json",
-];
-const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
-
 fn series_stem(stem: &str) -> Option<&str> {
     let (base, number) = stem.rsplit_once(' ')?;
     (number == "%04d" || number.len() >= 4 && number.bytes().all(|b| b.is_ascii_digit()))
@@ -80,6 +75,7 @@ fn film_label(format: Format) -> &'static str {
         Format::Mov => "MOV with alpha",
         Format::Png => "PNG sequence",
         Format::Exr => "EXR sequence",
+        Format::Picture(name) => name,
     }
 }
 
@@ -127,7 +123,10 @@ impl Wish {
     pub(in crate::editor::view) fn new(errand: Errand) -> Self {
         let endings = match errand {
             Errand::Film => Format::ALL.map(|format| format.ending().to_owned()).into(),
-            Errand::Picture | Errand::Page => vec![errand.ending().into()],
+            Errand::Picture => file_kinds::writers("Images")
+                .flat_map(|kind| kind.endings().map(str::to_owned))
+                .collect(),
+            Errand::Page => vec![errand.ending().into()],
             Errand::Package => vec!["tgz".into()],
             _ => vec![],
         };
@@ -158,6 +157,7 @@ pub(in crate::editor) struct Browser {
     pub(super) exposure: Option<gemma::Exposure>,
     format: Format,
     choice: FilmChoice,
+    picture_options: bool,
     pub(super) film_options: Glide,
     vast: bool,
     text: String,
@@ -207,14 +207,20 @@ impl EventEmitter<BrowserEvent> for Browser {}
 fn pictured(entry: &folder::Entry) -> bool {
     match entry.kind {
         Kind::Project { .. } => true,
-        Kind::File => PICTURES.iter().chain(&FILMS).any(|e| *e == entry.ending()),
+        Kind::File => {
+            entry.ending() == "json"
+                || ["Images", "Films", "Drawings"]
+                    .iter()
+                    .any(|group| file_kinds::accepts(group, entry.ending()))
+        }
         Kind::Folder | Kind::Lost | Kind::Silent | Kind::Odd => false,
     }
 }
 
-fn film(path: &Path, room: (u32, u32)) -> Option<Picture> {
+fn thumbnail(mode: &str, path: &Path, room: (u32, u32)) -> Option<Picture> {
     let made = gemma::helper("gemma-film")
-        .arg("still")
+        .arg(mode)
+        .env("RAYON_NUM_THREADS", "2")
         .arg(path)
         .args([2 * room.0, 2 * room.1].map(|side| side.to_string()))
         .stdin(Stdio::null())
@@ -263,8 +269,15 @@ fn load(
             pictures::project(&real, faces, room, 0.)
         }
         "svg" => drawn(path, room),
-        ending if FILMS.contains(&ending) => film(path, room).map(Likeness::Picture),
-        _ => picture(bounded(path, LARGEST)?),
+        ending if file_kinds::kind("Images", ending).is_some_and(|kind| kind.builtin) => {
+            bounded(path, LARGEST)
+                .and_then(picture)
+                .or_else(|| thumbnail("image", path, room).map(Likeness::Picture))
+        }
+        ending if file_kinds::accepts("Images", ending) => {
+            thumbnail("image", path, room).map(Likeness::Picture)
+        }
+        _ => thumbnail("still", path, room).map(Likeness::Picture),
     }
 }
 
@@ -280,6 +293,7 @@ impl Browser {
             exposure: None,
             format: Format::Mp4,
             choice: FilmChoice::Rate,
+            picture_options: false,
             film_options: Glide::rest(0.),
             vast: false,
             text: String::new(),
@@ -587,7 +601,7 @@ impl Browser {
         let query = if self.saves() { "" } else { text };
         self.sieve.seek(query, false);
         let ending = match self.wish.errand {
-            Errand::Target | Errand::Film => {
+            Errand::Target | Errand::Film | Errand::Picture => {
                 let own = Path::new(text).extension().and_then(|own| own.to_str());
                 own.map_or_else(String::new, |own| format!(".{own}"))
             }
@@ -1876,6 +1890,55 @@ impl Browser {
             .children(options)
     }
 
+    fn picture_type(&self, cx: &Context<Self>) -> Option<Div> {
+        if self.wish.errand != Errand::Picture {
+            return None;
+        }
+        let format = file_kinds::picture(Path::new(&self.name)).map_or("png", |kind| kind.first());
+        let key = button(format.to_uppercase(), PALE, cx, |this, _, cx| {
+            this.picture_options = !this.picture_options;
+            cx.notify();
+        })
+        .h(px(FIELD));
+        if !self.picture_options {
+            return Some(key);
+        }
+        let choices = file_kinds::writers("Images").map(|kind| {
+            let ending = kind.first();
+            let face = if ending == format { YELLOW } else { PALE };
+            button(ending.to_uppercase(), face, cx, move |this, window, cx| {
+                let path = Path::new(&this.name);
+                let stem = if this.name.is_empty() {
+                    "Untitled"
+                } else if file_kinds::picture(path).is_some() {
+                    path.file_stem()
+                        .and_then(OsStr::to_str)
+                        .unwrap_or(&this.name)
+                } else {
+                    &this.name
+                };
+                this.picture_options = false;
+                this.write(&format!("{stem}.{ending}"), window, cx);
+                cx.notify();
+            })
+            .w(px(100.))
+            .h(px(FIELD))
+        });
+        let panel = wide_slip(424.)
+            .p(px(FILM_PAD))
+            .child(row().flex_wrap().children(choices))
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.picture_options = false;
+                cx.notify();
+            }));
+        let menu = gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Local)
+            .snap_to_window_with_margin(px(8.))
+            .offset(pos(0., FIELD + 4.))
+            .child(panel);
+        Some(div().relative().child(key).child(gpui::deferred(menu)))
+    }
+
     fn head(&self, plan: &Room, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
         let live = stage.browsing;
         let wide = f32::from(stage.view.width) - plan.left - plan.margin;
@@ -1920,6 +1983,7 @@ impl Browser {
             .h(px(FIELD))
             .gap(px(SPACE))
             .child(field.flex_1().min_w_0().max_w(px(SEARCH)))
+            .children(self.picture_type(cx))
             .children(match state {
                 Some(state) => Some(gpui::deferred(state).into_any_element()),
                 None => done.map(IntoElement::into_any_element),

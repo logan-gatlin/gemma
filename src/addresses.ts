@@ -159,11 +159,17 @@ export default (api: Surroundings) => {
     for (const id of renew(entry, held)) if (id !== own) touched.add(id);
   }
 
+  const fileLimit = 128;
+  function checkSize(size: number) {
+    if (size > fileLimit * 1024 * 1024) throw `Load reads files up to ${fileLimit} MB`;
+  }
+
   function reload(entry: Entry) {
     const { key, kind, stamp, disk: old } = entry, now = disk.stamp(key);
     if (stamp && now === old) return;
     let held: Held;
     try {
+      if (kind === "file") checkSize(statSync(key).size);
       held = shaped(kind, kind === "folder" ? readdirSync(key, { withFileTypes: true }) : readFileSync(key));
     } catch (error) { held = refused(entry, error); }
     Object.assign(entry, { disk: schemes.readStamp(kind, held, now), from: wall() });
@@ -187,6 +193,7 @@ export default (api: Surroundings) => {
       const from = wall(), before = await disk.look(key);
       let held: Held;
       try {
+        if (kind === "file") checkSize((await promises.stat(key)).size);
         held = shaped(kind, kind === "folder" ? await promises.readdir(key, { withFileTypes: true }) : await promises.readFile(key) as Raw);
       } catch (error) { held = refused(entry, error); }
       const after = await disk.look(key), read = schemes.readStamp(kind, held, before), elapsed = wall() - start;

@@ -7,7 +7,7 @@ interface Choice { readonly option: Literal; readonly print: string; readonly wr
 interface Group { readonly label?: string; readonly keys: readonly Choice[] }
 interface Select extends Pane {
   readonly binding: string; readonly groups: readonly Group[]; readonly path?: string; readonly whole?: unknown;
-  readonly tall?: number; readonly sets?: (option: Literal) => Sets;
+  readonly rows?: number; readonly tall?: number; readonly sets?: (option: Literal) => Sets;
 }
 function surface(width: number, height: number, box: Element): Surface {
   return { width, height, root: box.build(width, height) };

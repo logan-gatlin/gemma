@@ -1,7 +1,7 @@
 import type { Kind, Table } from "@gemma/core";
-import { any, boolean, color, number, shades, string } from "@gemma/core/internal.ts";
+import { any, boolean, color, fileKinds, number, shades, string } from "@gemma/core/internal.ts";
 
-export const forms = ["JSON", "CSV", "XML"] as const;
+export const forms = ["JSON", "CSV", "XML", "YAML", "TOML", "Lines"] as const;
 export type Form = typeof forms[number];
 export type Titles = "Auto" | "First row" | "None";
 type Row = readonly string[];
@@ -36,8 +36,18 @@ function shown(text: string) {
   return words.startsWith('"') ? words : `“${words}”`;
 }
 
-export function formOf(text: string): Form | undefined {
-  const first = text.trimStart()[0];
+const documents = new Map(fileKinds.flatMap(({ names, parser }) => {
+  const form = forms.find(name => name === parser);
+  return form ? names.map(name => [name, form] as const) : [];
+}));
+
+export function formOf(text: string, file?: string): Form | undefined {
+  const ending = file?.split(/[?#]/, 1)[0].match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
+  const known = ending && documents.get(ending);
+  if (known) return known;
+  const start = text.trimStart(), first = start[0];
+  if (/^---(?:\r?\n|$)/.test(start)) return "YAML";
+  if (/^(?:\[[^\]\n]+\]\s*\n\s*)?"(?:[^"\\\n]|\\.)*"\s*=/.test(start)) return "TOML";
   if (first === "{" || first === "[") return "JSON";
   if (first === "<") return "XML";
   try {
@@ -45,6 +55,8 @@ export function formOf(text: string): Form | undefined {
     return "JSON";
   } catch {}
   if (/[\r\n,;\t|]/.test(text.trim())) return "CSV";
+  if (/^[\w.-]+[ \t]*=/.test(start)) return "TOML";
+  if (/^(?:-[ \t]|[^\r\n]+?:[ \t])/.test(start)) return "YAML";
 }
 
 export function placeOf(message: string | null) {
@@ -254,7 +266,7 @@ function csv(text: string, names: Titles) {
 }
 
 type Side = readonly [name: string, value: string];
-interface Tag { readonly name: string; readonly at: number; kids: Tag[]; words: string; readonly sides: readonly Side[] }
+export interface Tag { readonly name: string; readonly at: number; kids: Tag[]; words: string; readonly sides: readonly Side[] }
 interface Group<T> { readonly owners: number[]; readonly items: T[]; many: boolean }
 
 const none: never[] = [];
@@ -275,7 +287,7 @@ function sidesOf(words: string) {
   return sides;
 }
 
-function tree(text: string) {
+export function tree(text: string, take?: { readonly tag: string; readonly parent: string; read(node: Tag): void }) {
   const top: Tag = { name: "", at: 0, kids: [], words: "", sides: none }, open = [top];
   const no = (at: number, words: string) => { throw fault(text, at, words); };
   const tag = /<\/?([^\s/<>="'&!?]+)((?:\s+[^\s=/<>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/y;
@@ -328,11 +340,13 @@ function tree(text: string) {
       inner = open[open.length - 1];
     } else {
       if (inner === top && top.kids.length) no(at, `<${name}> comes after the end.`);
+      if (open.length > 200) no(at, "these tags are nested too deeply.");
       const node: Tag = { name, at, kids: none, words: "", sides };
       if (inner.kids === none) inner.kids = [];
       inner.kids.push(node);
       if (!empty) open.push(inner = node);
     }
+    if (take && (empty || closing) && name === take.tag && inner.name === take.parent) take.read(inner.kids.pop()!);
     at = end + 1;
   }
   if (inner !== top) no(inner.at, `<${inner.name}> is never closed.`);
@@ -376,23 +390,30 @@ function valuesOf(nodes: readonly Tag[]): unknown[] {
   return records;
 }
 
-export function read(text: string, form: Form | "Auto", names: Titles) {
+export function read(text: string, form: Form | "Auto", names: Titles, file?: string) {
   text = text.replace(/^\ufeff/, "");
-  const known = form === "Auto" ? formOf(text) : form;
+  const known = form === "Auto" ? formOf(text, file) : form;
   if (known === "JSON") return json(text);
-  if (known === "XML") return valuesOf([tree(text)])[0];
+  if (known === "XML") {
+    const root = tree(text);
+    return text.includes(xmlNamespace) ? fromXml(root) : valuesOf([root])[0];
+  }
+  if (known === "Lines") return text.replace(/(?:\r\n?|\n)$/, "").split(breaks());
+  if (known === "YAML" || known === "TOML") {
+    if (text.length > 16_000_000) throw "This document is too long to parse.";
+    return known === "TOML" ? Bun.TOML.parse(text) : Bun.YAML.parse(text);
+  }
   if (known === "CSV") return csv(text, names);
-  throw "This text is neither JSON nor CSV nor XML";
+  throw "Choose a text format or split this text into lines.";
 }
 
 const wordsOf = (value: unknown) => value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-const cellOf = (value: unknown) => {
+export const cellOf = (value: unknown) => {
   const words = wordsOf(value);
-  return /[",\n\r]|^\s|\s$/.test(words) ? `"${words.replaceAll('"', '""')}"` : words;
+  return /[",\n\r\t]|^\s|\s$/.test(words) ? `"${words.replaceAll('"', '""')}"` : words;
 };
 
-function table(data: unknown) {
-  if (typeof data === "string") return data;
+export function table(data: unknown) {
   const items: readonly unknown[] = Array.isArray(data) ? data : [data], names = [...new Set(items.filter(isRecord).flatMap(item => Object.keys(item)))];
   const rows = items.map(item => {
     if (!names.length) return Array.isArray(item) ? item : [item];
@@ -400,9 +421,63 @@ function table(data: unknown) {
     if (!isRecord(item)) throw "The list mixes records with other values. Save it as .json to keep both.";
     return names.map(name => Object.hasOwn(item, name) ? item[name] : null);
   });
-  return (names.length ? [names, ...rows] : rows).map(row => (row.map(cellOf).join(",") || '""') + "\n").join("");
+  return names.length ? [names, ...rows] : rows;
 }
 
-export function written(ending: string, data: unknown) {
-  return ending === "csv" ? table(data) : JSON.stringify(data, null, 2) + "\n";
+const xmlNamespace = 'xmlns="http://www.w3.org/2005/xpath-functions"';
+export function escaped(text: string) {
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(text)) throw "This text contains characters that XML cannot hold.";
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("\r", "&#13;");
+}
+
+function fromXml({ name, kids, words }: Tag): unknown {
+  switch (name) {
+    case "map": return Object.fromEntries(kids.map(child => [child.sides.find(([name]) => name === "key")?.[1] ?? "", fromXml(child)]));
+    case "array": return kids.map(fromXml);
+    case "boolean": return words === "true";
+    case "number": return Number(words);
+    case "string": return words;
+    case "null": return null;
+    default: throw "This XML element has no matching data type.";
+  }
+}
+
+function asXml(value: unknown, attribute = " " + xmlNamespace): string {
+  const node = (name: string, children: string) => `<${name}${attribute}>${children}</${name}>`;
+  if (value === null) return node("null", "");
+  if (Array.isArray(value)) return node("array", value.map(child => asXml(child, "")).join(""));
+  if (isRecord(value)) return node("map", Object.entries(value).map(([key, child]) => asXml(child, ` key="${escaped(key)}"`)).join(""));
+  if (typeof value === "string" || typeof value === "boolean" || typeof value === "number" && Number.isFinite(value)) return node(typeof value, escaped(String(value)));
+  throw "This value cannot be saved as XML.";
+}
+
+function toml(value: unknown): string {
+  if (isRecord(value)) return "{ " + pairs(value).join(", ") + " }";
+  if (Array.isArray(value)) return "[" + value.map(toml).join(", ") + "]";
+  if (typeof value === "string" || typeof value === "boolean" || typeof value === "number" && Number.isFinite(value)) return JSON.stringify(value);
+  throw "TOML cannot hold missing values. Use JSON to keep them.";
+}
+
+function pairs(data: Record<string, unknown>): string[] {
+  return Object.entries(data).map(([name, value]) => JSON.stringify(name) + " = " + toml(value));
+}
+
+export function written(ending: string, data: unknown): string {
+  switch (ending) {
+    case "csv": case "tsv": {
+      if (typeof data === "string") return data;
+      return table(data).map(row => (row.map(cellOf).join(ending === "csv" ? "," : "\t") || '""') + "\n").join("");
+    }
+    case "txt": case "md": case "log": case "htm": case "html": case "srt": case "vtt": case "rss": case "atom": case "gpx": case "kml": case "ics":
+      if (typeof data === "string") return data;
+      if (Array.isArray(data) && data.every(line => typeof line === "string")) return data.map(line => line + "\n").join("");
+      throw "Connect text or a list of lines. Save other values as JSON.";
+    case "xml": return '<?xml version="1.0" encoding="UTF-8"?>\n' + asXml(data) + "\n";
+    case "yaml": case "yml": return "---\n" + Bun.YAML.stringify(data, null, 2) + "\n";
+    case "toml":
+      if (!isRecord(data)) throw "TOML needs a record of named values.";
+      return pairs(data).join("\n") + "\n";
+    case "json": case "geojson": return JSON.stringify(data, null, 2) + "\n";
+    default: throw `Gemma cannot save data as .${ending}.`;
+  }
 }

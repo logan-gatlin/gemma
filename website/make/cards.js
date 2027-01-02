@@ -8,7 +8,7 @@ const needs = new Map(), toolkit = readdirSync(at("ui")).sort().map(file => text
 
 function needed(path) {
   if (needs.has(path)) return needs.get(path);
-  const found = scanner.scanImports(text(path)).filter(({ path: to }) => /^\.|^@gemma\//.test(to)).map(({ path: to }) => Bun.resolveSync(to, dirname(path)));
+  const found = path.endsWith(".json") ? [] : scanner.scanImports(text(path)).filter(({ path: to }) => /^\.|^@gemma\//.test(to)).map(({ path: to }) => Bun.resolveSync(to, dirname(path)));
   needs.set(path, found);
   return found;
 }

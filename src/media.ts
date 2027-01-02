@@ -90,6 +90,10 @@ export default (api: Shared & Values & Kinds) => {
   }
 
   const valid = new WeakSet<object>();
+  function decoded(pixels: Pixels) {
+    own(pixels);
+    valid.add(pixels);
+  }
   function finite<T extends Pixels>(own: T, path: string) {
     if (own instanceof Uint8Array || valid.has(own)) return own;
     for (let i = 0; i < own.length; i++) if (!Number.isFinite(own[i])) fail(path, "expected numbers without NaN and Infinity");
@@ -524,7 +528,7 @@ export default (api: Shared & Values & Kinds) => {
   const pictures: Pictures = make.pictures({ probe, forFace, lists, buffers, about, sheet, watch, wall: clocks.wall, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
-    forFace, Undrawn, isLate, isUnmade, withFields, briefly, copy, printFormat, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,
+    decoded, forFace, Undrawn, isLate, isUnmade, withFields, briefly, copy, printFormat, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,
     written, spelled, spell, posted, unposted, settleAll, settle, pack, opening, unpack, sizeOf, pictures, mold, models,
   };
 };

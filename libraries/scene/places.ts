@@ -1,14 +1,17 @@
+import type { Survey } from "./scan.ts";
 import type { Color, Fields, Kind, Numbers, Points, Table, Transform, ValueOf, Vector3, Vector4 } from "@gemma/core";
-import { array, clamp, color, keysOf, memo, number, optional, points, spaces, struct, union, vector, type Rows } from "@gemma/core/internal.ts";
+import { array, clamp, color, keysOf, memo, number, optional, points, spaces, struct, union, vector } from "@gemma/core/internal.ts";
 import { lookOf, mapped, type Drawing, type Layer, type Paint } from "@gemma/graphics/drawing.ts";
 import { about, fromRecord, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { positionOf } from "@gemma/motion/elements.ts";
 import { numbersOf } from "./moved.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import { upright } from "./on-card.ts";
+import { anglesOf } from "./orientation.ts";
+export { anglesOf, axesOf } from "./orientation.ts";
 import { boundedColor, type Stop } from "@gemma/graphics/stops.ts";
 
+export const surveyOf = (places: object): { survey?: Survey } => Object.hasOwn(places, "survey") ? { survey: Reflect.get(places, "survey") } : {};
 export type Name = keyof typeof whole;
 export type Place = Fields<typeof place>;
 export type Listed = Points<{ readonly [name in string]?: unknown }>;
@@ -20,7 +23,7 @@ export type Frames = readonly (Transform | null)[] | Framed;
 export type Settled = ValueOf<typeof settled>;
 export interface Change { readonly position: Vector3; readonly rotation: Vector3; readonly scale: Vector3; readonly color: Vector4; readonly opacity: number }
 type Shares = ArrayLike<number>;
-const { abs, atan2, floor, hypot, max, PI } = Math;
+const { abs, floor, max } = Math;
 
 const point = union(number(), vector(2), vector(3));
 export const maybe = <T>(kind: Kind<T>): Kind<T | undefined> => optional(kind);
@@ -88,7 +91,7 @@ export const isHoled = (data: Held): data is Float64Array => !isColumn(data) && 
 const isGap = (position: Float64Array, i: number) => Number.isNaN(position[3 * i]);
 export function changed<T extends Listed>(places: T, columns: Table<object>) {
   const { points: kinds, columns: own, length } = about(places as Listed);
-  return fromRecord(points(kinds as Table<Kind>), { length, ...own, ...columns }) as unknown as T;
+  return fromRecord(points(kinds as Table<Kind>), { length, ...surveyOf(places), ...own, ...columns }) as unknown as T;
 }
 function emptied(places: Settled) {
   const position = columnOf(places, "position");
@@ -147,7 +150,7 @@ export const present = memo((frames: Frames): Frames => {
 
 export function rowsAt(table: Listed, rows: Numbers): Listed {
   const given = Object.entries(about(table).points).flatMap(([name, type]) => type && (type.type === "number" || type.items?.type === "number") ? [[name, type] as const] : []);
-  return fromRecord(points(Object.fromEntries(given)), { length: rows.length, ...Object.fromEntries(given.map(([name, type]) => {
+  return fromRecord(points(Object.fromEntries(given)), { length: rows.length, ...surveyOf(table), ...Object.fromEntries(given.map(([name, type]) => {
     const data = numbersOf(table, name), width = widthOf(type), made = new Float64Array(width * rows.length).fill(NaN);
     rows.forEach((row, i) => { for (let k = 0; row >= 0 && k < width; k++) made[width * i + k] = data[width * row + k]; });
     return [name, made];
@@ -195,19 +198,6 @@ export const part = ({ position, rotation, scale, color: [r, g, b, a], opacity }
 });
 
 const still = ([a, b, c]: Vector3) => !a && !b && !c;
-export function anglesOf(way: ArrayLike<number>, to: Rows, at: number) {
-  const level = hypot(way[5], way[8]), free = level > upright;
-  to[at] = (free ? atan2(way[5], way[8]) : atan2(-way[7], way[4])) * 180 / PI;
-  to[at + 1] = atan2(-way[2], level) * 180 / PI;
-  to[at + 2] = free ? atan2(way[1], way[0]) * 180 / PI : 0;
-}
-export function axesOf(turn: ArrayLike<number>, at: number, way: Rows) {
-  const x = turn[at], y = turn[at + 1], z = turn[at + 2], w = turn[at + 3];
-  way[0] = 1 - 2 * (y * y + z * z), way[1] = 2 * (x * y + w * z), way[2] = 2 * (x * z - w * y);
-  way[3] = 2 * (x * y - w * z), way[4] = 1 - 2 * (x * x + z * z), way[5] = 2 * (y * z + w * x);
-  way[6] = 2 * (x * z + w * y), way[7] = 2 * (y * z - w * x), way[8] = 1 - 2 * (x * x + y * y);
-}
-
 const way = new Float64Array(9), more = new Float64Array(9), both = new Float64Array(9);
 function turn(own: Float64Array, at: number) {
   spaces.axes(own[at], own[at + 1], own[at + 2], way);

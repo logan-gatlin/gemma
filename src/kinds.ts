@@ -1,5 +1,5 @@
 import { branches, native, ordinary, tuplePart, unfold } from "./native.ts";
-import { any, union, fileFilters } from "../libraries/core/internal.ts";
+import { any, union, fileFilters, fileKinds, type FileGroup } from "../libraries/core/internal.ts";
 import type { Kind, Shape, Table } from "../libraries/core/index.ts";
 import type { Declaration, NodeSignature, ValueType } from "./signatures.ts";
 import type { Config, Def, Facts, Fail, FileSlot, Group, NodeInstance, Entry, Refused, Registering, Role, Shared, Slot, Step, Values } from "./types.ts";
@@ -8,7 +8,7 @@ interface NodeClass {
   new (): object;
   readonly meta?: { readonly name?: string; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string; readonly accent?: string };
 }
-interface Inner { portWords?(config: Config): { inputs: Table<string>; outputs: Table<string> }; readonly rows?: Def["rows"]; readonly beside?: Table<string>; defaultValue?(name: string, node: object): unknown; readonly compileWGSL?: Def["compileWGSL"]; readonly plays?: Def["plays"]; readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"] }
+interface Inner { readonly files?: FileGroup | "Saved"; portWords?(config: Config): { inputs: Table<string>; outputs: Table<string> }; readonly rows?: Def["rows"]; readonly beside?: Table<string>; defaultValue?(name: string, node: object): unknown; readonly compileWGSL?: Def["compileWGSL"]; readonly plays?: Def["plays"]; readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"] }
 
 export default (api: Shared & Values & { onAir(name: string): Kind | undefined }) => {
   "use strict";
@@ -304,7 +304,18 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
 
   function register(kind: string, Node: NodeClass, request: Registering) {
     if (typeof Node !== "function" || !Node.prototype || !/^class\b/.test(Function.prototype.toString.call(Node))) fail("default export", "expected a class. Use export default class");
-    const signature = request[4] ?? fail(kind, "missing node signature");
+    let signature = request[4] ?? fail(kind, "missing node signature");
+    const { files }: Inner = Reflect.get(Node, inner) ?? {};
+    if (files) {
+      const endings = fileKinds.filter(k => files === "Saved" ? k.save : k.group === files).flatMap(k => k.names);
+      const address = [...new Set(endings)].map(name => "." + name).join(",");
+      const update = (decls: NodeSignature["fields"]) => {
+        const { file } = decls;
+        if (file?.kind.type !== "address") return decls;
+        return { ...decls, file: { ...file, kind: { ...file.kind, address } } };
+      };
+      signature = { ...signature, fields: update(signature.fields), inputs: update(signature.inputs) };
+    }
     const args = mapRecord(signature.args, "args", decl => compiled(decl.kind, signature));
     const meta = Node.meta ?? {};
     if (typeof meta !== "object") fail("meta", "expected an object");
@@ -355,7 +366,8 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
       config: savable(config),
       choices: choicesOf(Object.keys(config).map(key => [key, defaults[key].kind])),
       description,
-      tags: tags.map((tag) => tag.trim()),
+      tags: [...new Set([...tags.map(tag => tag.trim()), ...Object.values(defaults).flatMap(({ kind }) =>
+        kind.address ? fileFilters(kind.address).flatMap(([, names]) => names) : [])])],
       icon: icon.trim(),
       accent: parseInt(accent.slice(1), 16),
     });

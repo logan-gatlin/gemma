@@ -3,8 +3,8 @@ use crate::{
     keeping::{Taken, around, carry, discard, location, recordings},
     release,
     saving::{
-        Failure, FilmFormat, Paint, Paper, Recorder, Recovery, Wave, destination, filmed, folder,
-        mend, print,
+        Animation, Failure, FilmFormat, Paint, Paper, Recorder, Recovery, SoundWriter, Video,
+        destination, filmed, folder, mend, print, sound_codec,
     },
 };
 use gemma::{
@@ -33,7 +33,8 @@ const REST: Duration = Duration::from_secs(1);
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Order {
-    Open(PathBuf, bool, Option<FrameRate>),
+    Open(PathBuf, bool, Option<FrameRate>, Option<String>),
+    Rate(u32, bool),
     Publish(bool),
     Rescue(PathBuf, PathBuf),
     Picture(Option<Place>, f64),
@@ -67,6 +68,7 @@ enum News {
     Wrote(bool),
     Free(u32),
     Stage(PathBuf),
+    Remark(String),
     Ready(bool),
     Saved(PathBuf, Option<String>, usize),
     Error(String),
@@ -76,6 +78,10 @@ fn tell(news: &News) {
     if let Ok(line) = serde_json::to_string(news) {
         let _ = writeln!(io::stdout(), "{line}");
     }
+}
+
+pub fn progressed() {
+    tell(&News::Wrote(true));
 }
 
 fn stands(file: &Path) -> bool {
@@ -134,6 +140,7 @@ struct State {
     last: bool,
     publish: Option<bool>,
     warning: Option<String>,
+    sequence: Vec<tempfile::TempPath>,
 }
 
 struct Recording {
@@ -153,6 +160,7 @@ impl Recording {
             last: true,
             publish: None,
             warning: None,
+            sequence: Vec::new(),
         };
         Self {
             stage,
@@ -403,7 +411,12 @@ impl Recording {
         match result {
             Ok(Recovery::Ready) => {}
             Ok(Recovery::Unplayable) => {
-                return stays(&format!("{said} There is no complete picture to play."));
+                let what = if sound_codec(&ending, "").is_some() {
+                    "sound"
+                } else {
+                    "picture"
+                };
+                return stays(&format!("{said} There is no complete {what} to play."));
             }
             Ok(Recovery::Empty) => {
                 discard(&file, &self.made());
@@ -438,8 +451,8 @@ impl Recording {
         }
         let words = (part || !said.is_empty()).then(|| {
             let what = match ending.as_str() {
-                "mp4" => "film",
-                "wav" => "sound",
+                name if Video::choose(name, "animated").is_some() => "film",
+                name if sound_codec(name, "").is_some() => "sound",
                 _ => "recording",
             };
             let part = if part { " up to there" } else { "" };
@@ -550,7 +563,7 @@ pub fn writing<T>(file: &File, write: impl FnOnce() -> T) -> T {
                     && info.len() > size
                 {
                     size = info.len();
-                    tell(&News::Wrote(true));
+                    progressed();
                 }
             }
         });
@@ -573,7 +586,14 @@ pub fn command() -> i32 {
         return 1;
     };
     let kept = work(|| match &first {
-        Order::Open(file, audio, fps) => save(placed(file, &home), &home, &ring, *audio, *fps),
+        Order::Open(file, audio, fps, codec) => save(
+            placed(file, &home),
+            &home,
+            &ring,
+            *audio,
+            *fps,
+            codec.as_deref().unwrap_or_default(),
+        ),
         Order::Rescue(stage, file) => rescue(stage, Some(&placed(file, &home))),
         _ => Ok(None),
     });
@@ -645,8 +665,12 @@ fn save(
     ring: &File,
     audio: bool,
     fps: Option<FrameRate>,
+    codec: &str,
 ) -> Result<Option<Kept>, String> {
     let folder = recordings().unwrap_or_default();
+    if codec == "sequence" && !around(&goal).is_dir() {
+        fs::create_dir(around(&goal)).map_err(|e| sentence(&e, around(&goal)))?;
+    }
     let recording = Recording::fresh(goal).map_err(|error| sentence(&error, &folder))?;
     let recording = Arc::new(recording);
     let pieces = attend(&recording);
@@ -659,7 +683,7 @@ fn save(
         }
     });
     let done = writing(&made, || {
-        record(&recording, &made, coming, ring, audio, fps)
+        record(&recording, &made, coming, ring, audio, fps, codec)
     });
     let error = done
         .err()
@@ -676,7 +700,53 @@ fn save(
         });
         complete &= publish == Some(true);
     }
+    if codec == "sequence" {
+        discard(&made, &recording.made());
+        recording.forget();
+        if let Some(message) = error {
+            return Err(message);
+        }
+        if !complete {
+            return Ok(None);
+        }
+        let mut state = recording.state.lock().unwrap();
+        let pattern = state.note.goal.clone();
+        if state.sequence.is_empty() {
+            return Ok(None);
+        }
+        for (n, draft) in state.sequence.drain(..).enumerate() {
+            let file = numbered(&pattern, n)?;
+            gemma_shared::put(draft, &file, &Taken::Refuse).map_err(|e| {
+                format!(
+                    "Saved {n} frames. Cannot save {} ({})",
+                    location(&file),
+                    e.error
+                )
+            })?;
+            if n % 30 == 0 {
+                progressed();
+            }
+        }
+        return Ok(Some((pattern, state.warning.take(), state.moves)));
+    }
     recording.deliver(made, error.or_else(|| (!complete).then(String::new)), true)
+}
+
+fn numbered(pattern: &Path, n: usize) -> Result<PathBuf, String> {
+    let name = pattern.file_name().unwrap_or_default().to_string_lossy();
+    let invalid = "Include %04d in the name for a sequence of pictures.";
+    let (prefix, rest) = name.rsplit_once('%').ok_or(invalid)?;
+    let (digits, suffix) = rest.split_once('d').ok_or(invalid)?;
+    let width = if digits.is_empty() {
+        0
+    } else {
+        digits
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n <= 12)
+            .ok_or(invalid)?
+    };
+    Ok(pattern.with_file_name(format!("{prefix}{n:0width$}{suffix}")))
 }
 
 fn placed(file: &Path, home: &Path) -> PathBuf {
@@ -745,6 +815,7 @@ fn record(
     ring: &File,
     audio: bool,
     fps: Option<FrameRate>,
+    codec: &str,
 ) -> Result<(), Failure> {
     let ending = ending(&recording.goal());
     let mut pieces = pieces.map(|piece| match piece {
@@ -769,9 +840,55 @@ fn record(
         })
     };
     match &*ending {
-        "mp4" => {
-            let mut film = recording
-                .steady(|_, path| Shoot::new((made.try_clone()?, path.into()), audio, fps))?;
+        name if codec == "sequence"
+            && crate::file_kinds::kind("Images", name).is_some_and(|kind| kind.sequence) =>
+        {
+            let pace = fps.unwrap_or_default();
+            frames(pieces, look, |picture, from, to| {
+                let count = |time| pace.before(Duration::from_secs_f64(time));
+                for n in count(from)..count(to) {
+                    let file = numbered(&recording.goal(), usize::try_from(n)?)?;
+                    if file.try_exists()? {
+                        return Err(format!(
+                            "{} already exists. Choose a new sequence name.",
+                            location(&file)
+                        )
+                        .into());
+                    }
+                    let mut draft = blank(around(&file))?;
+                    print(
+                        picture,
+                        ending.as_ref(),
+                        Paper::series(picture, pace),
+                        Wary(&mut draft),
+                    )?;
+                    recording
+                        .state
+                        .lock()
+                        .unwrap()
+                        .sequence
+                        .push(draft.into_temp_path());
+                    progressed();
+                }
+                Ok(())
+            })
+        }
+        "ase" | "aseprite" if codec == "animated" => {
+            let mut animation = Animation::default();
+            frames(pieces, look, |picture, from, to| {
+                let ms = |s: f64| (s * 1000.).round() as u64;
+                if ms(to) == ms(from) {
+                    return Ok(());
+                }
+                let length = animation.append(made, picture, ms(to) - ms(from))?;
+                recording.change(|state| state.note.whole = length)?;
+                Ok(())
+            })
+        }
+        name if let Some(video) = Video::choose(name, codec) => {
+            let mut film = recording.steady(|_, path| {
+                Shoot::new((made.try_clone()?, path.into()), audio, fps, video)
+            })?;
             let mut end = None;
             let shot = pieces.try_for_each(|piece| {
                 film.recorder.place = recording.made();
@@ -780,7 +897,7 @@ fn record(
                         let shot = |place: Place| {
                             let taken = look(&place)?;
                             Ok::<_, io::Error>(match place.format {
-                                Paint::Rgba8 => filmed(taken),
+                                Paint::Rgba8 if !video.alpha => filmed(taken),
                                 _ => taken,
                             })
                         };
@@ -801,27 +918,50 @@ fn record(
             }
             done
         }
-        "wav" => {
-            let mut wave = Wave::new(made.try_clone()?, RATE)?;
+        name if let Some(options) = sound_codec(name, codec) => {
+            let (mut rate, mut mono) = (RATE, false);
+            let mut writer = None;
             for piece in pieces {
-                if let Piece::Sound(sound) = piece? {
-                    wave.write(&sound)?;
+                match piece? {
+                    Piece::Order(Order::Rate(hz, single)) => (rate, mono) = (hz, single),
+                    Piece::Sound(sound) => {
+                        if writer.is_none() {
+                            writer = Some(SoundWriter::new(
+                                made.try_clone()?,
+                                rate,
+                                mono,
+                                codec,
+                                options,
+                            )?);
+                        }
+                        if let Some(writer) = &mut writer {
+                            writer.write(&sound)?;
+                        }
+                    }
+                    _ => {}
                 }
             }
-            Ok(wave.finish()?)
+            if let Some(writer) = writer {
+                writer.finish()?;
+            }
+            Ok(())
         }
         _ => {
             let mut page = Wary(made);
             for piece in pieces {
                 let (whole, end) = match piece? {
                     Piece::Order(Order::Picture(Some(taken), _)) => {
+                        let image = look(&taken)?;
                         print(
-                            &look(&taken)?,
+                            &image,
                             ending.as_ref(),
                             taken.paper.unwrap_or_default(),
                             &mut page,
                         )?;
                         page.flush()?;
+                        if let Some(message) = crate::saving::lost_alpha(&image, &ending) {
+                            tell(&News::Remark(message));
+                        }
                         (made.metadata()?.len(), vec![])
                     }
                     Piece::Text(words, end) => {
@@ -844,6 +984,43 @@ fn record(
     }
 }
 
+fn frames(
+    pieces: impl Iterator<Item = io::Result<Piece>>,
+    look: impl Fn(&Place) -> io::Result<Picture>,
+    mut write: impl FnMut(&Picture, f64, f64) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let mut last: Option<Picture> = None;
+    let mut from = 0.;
+    for piece in pieces {
+        let (next, to) = match piece? {
+            Piece::Order(Order::Picture(place, time)) => (place, time),
+            Piece::Order(Order::Finish(time, _)) => (None, time),
+            _ => continue,
+        };
+        if let Some(picture) = &last
+            && to > from
+        {
+            write(picture, from, to)?;
+        }
+        if let Some(place) = next {
+            let picture = look(&place)?;
+            if last.is_none() && to > 0. {
+                let blank = Picture {
+                    width: picture.width,
+                    height: picture.height,
+                    pixels: vec![0; picture.pixels.len()],
+                };
+                write(&blank, 0., to)?;
+            }
+            last = Some(picture);
+        } else if let Some(picture) = &mut last {
+            picture.pixels.fill(0);
+        }
+        from = to;
+    }
+    Ok(())
+}
+
 struct Shoot {
     recorder: Recorder,
     made: u32,
@@ -852,16 +1029,22 @@ struct Shoot {
 }
 
 impl Shoot {
-    fn new(made: (File, PathBuf), audio: bool, fps: Option<FrameRate>) -> io::Result<Self> {
+    fn new(
+        made: (File, PathBuf),
+        audio: bool,
+        fps: Option<FrameRate>,
+        video: Video,
+    ) -> io::Result<Self> {
         let film = FilmFormat {
             fps: fps.unwrap_or_default(),
             size: None,
-            alpha: false,
+            alpha: video.alpha,
             audio,
             live: fps.is_none(),
         };
         let stop = Interrupt::default();
-        let recorder = Recorder::new(film, &stop, made)?;
+        let mut recorder = Recorder::new(film, &stop, made)?;
+        recorder.video = video;
         Ok(Self {
             recorder,
             made: 0,
@@ -939,12 +1122,63 @@ mod tests {
     }
 
     #[test]
+    fn numbered_pictures_keep_gaps_and_holds() {
+        let folder = tempfile::tempdir().unwrap();
+        let (begun, made) = begun(folder.path(), "frame%04d.png");
+        let mut ring = tempfile::tempfile().unwrap();
+        ring.write_all(&[255, 0, 0, 255]).unwrap();
+        let red = Place {
+            slot: 0,
+            at: 0,
+            width: 1,
+            height: 1,
+            format: Paint::Rgba8,
+            paper: None,
+        };
+        let pieces = [
+            Order::Picture(None, 0.),
+            Order::Picture(Some(red), 0.04),
+            Order::Picture(None, 0.12),
+            Order::Finish(0.16, true),
+        ]
+        .map(Piece::Order);
+        record(
+            &begun,
+            &made,
+            pieces.into_iter(),
+            &ring,
+            false,
+            Some(25.into()),
+            "sequence",
+        )
+        .unwrap();
+        assert!(
+            numbered(&begun.goal(), 12)
+                .unwrap()
+                .ends_with("frame0012.png")
+        );
+        let state = begun.state.lock().unwrap();
+        let alphas: Vec<_> = state
+            .sequence
+            .iter()
+            .map(|path| {
+                let bytes = fs::read(path).unwrap();
+                image::load_from_memory(&bytes)
+                    .unwrap()
+                    .to_rgba8()
+                    .get_pixel(0, 0)[3]
+            })
+            .collect();
+        assert_eq!(alphas, [0, 255, 255, 0]);
+    }
+
+    #[test]
     fn a_tape_that_breaks_off_inside_a_value_ends_with_the_one_before() {
         let folder = tempfile::tempdir().unwrap();
         let (begun, made) = begun(folder.path(), "tape.json");
         let ring = tempfile::tempfile().unwrap();
         let pieces = ["[1]", ",2]"].map(|piece| Piece::Text(piece.into(), 1));
-        record(&begun, &made, pieces.into_iter(), &ring, false, None).unwrap();
+        record(&begun, &made, pieces.into_iter(), &ring, false, None, "").unwrap();
         let mut made = File::options().append(true).open(begun.made()).unwrap();
         made.write_all(b",[3, 3, 3").unwrap();
         again(begun).unwrap().unwrap();
@@ -1007,7 +1241,7 @@ mod tests {
         let take = folder.path().join("take.wav");
         fs::write(&take, "another").unwrap();
         let (begun, made) = begun(folder.path(), "take.wav");
-        let mut wave = Wave::new(made, 8000).unwrap();
+        let mut wave = crate::saving::Wave::new(made, 8000, 2, "24").unwrap();
         wave.write(&[[0.5; 2]; 80]).unwrap();
         drop(wave);
         let (_, told, _) = again(begun).unwrap().unwrap();

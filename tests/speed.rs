@@ -18,7 +18,7 @@ const NAP: u64 = 30;
 const FOREVER: u64 = 60_000;
 #[cfg(target_os = "linux")]
 const START: u64 = 60;
-const CRATES: usize = 900;
+const CRATES: usize = 932;
 const TWICE: usize = 76;
 const BIG: [&str; 10] = [
     "ffmpeg-sys-next",

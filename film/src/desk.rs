@@ -1,4 +1,7 @@
-use crate::reader::{END, Picture, Reader};
+use crate::{
+    ase::Sprite,
+    reader::{END, Facts, Part, Reader},
+};
 use gemma_shared::{Watched, calm, system, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -44,8 +47,14 @@ fn say(news: &Value) {
     let _ = writeln!(io::stdout(), "{news}");
 }
 
+enum Reel {
+    Film(Box<Reader>),
+    Sprite(Sprite),
+}
+
 struct Desk {
-    reader: Reader,
+    reader: Reel,
+    facts: Facts,
     ring: File,
     held: Vec<Option<(f64, f64)>>,
     wish: Option<(f64, bool)>,
@@ -58,11 +67,37 @@ struct Desk {
 
 impl Desk {
     fn open(path: &Path, ring: File) -> Result<Self, String> {
-        film_length::readable(path)?;
-        let (reader, first) = Reader::open(path)?;
-        let slots = (ROOM / reader.size.max(1)).clamp(FEWEST, MOST);
+        if !crate::reader::sequence(path) {
+            film_length::readable(path)?;
+        }
+        let (reader, facts, size, first) = if let Some(opened) = Sprite::open(path) {
+            let sprite = opened?;
+            let facts = Facts {
+                unrated: false,
+                width: sprite.width as i32,
+                height: sprite.height as i32,
+                aspect: 1.,
+                turn: 0,
+                seconds: sprite.seconds(),
+                rate: sprite.rate(),
+                alpha: true,
+                full: true,
+                matrix: "gbr".into(),
+                primaries: "bt709".into(),
+                curve: "iec61966-2-1".into(),
+                siting: [0., 0.5],
+            };
+            let size = Part::rgba(&facts).1;
+            (Reel::Sprite(sprite), facts, size, None)
+        } else {
+            let (reader, first) = Reader::open(path)?;
+            let (facts, size) = (reader.facts.clone(), reader.size);
+            (Reel::Film(Box::new(reader)), facts, size, first)
+        };
+        let slots = (ROOM / size.max(1)).clamp(FEWEST, MOST);
         let mut desk = Self {
             reader,
+            facts,
             ring,
             held: vec![None; slots],
             wish: None,
@@ -72,28 +107,44 @@ impl Desk {
             shown: Instant::now(),
             missing: false,
         };
-        let at = desk.reader.begins;
-        let shown = first.map(|first| desk.show(&first, (at, at))).transpose()?;
-        say(&json!({
-            "facts": desk.reader.facts,
-            "size": desk.reader.size,
-            "slots": slots,
-        }));
-        shown.iter().for_each(say);
-        desk.reader.call_card();
+        say(&json!({ "facts": desk.facts, "size": size, "slots": slots }));
+        match &mut desk.reader {
+            Reel::Film(reader) => {
+                if let Some(first) = first {
+                    let at = reader.begins;
+                    let parts = reader.write(&first, &mut desk.bytes)?;
+                    desk.show(parts, (at, at))?;
+                }
+                if let Reel::Film(reader) = &mut desk.reader {
+                    reader.call_card();
+                }
+            }
+            Reel::Sprite(_) => desk.sprite(0.)?,
+        }
         Ok(desk)
     }
 
-    fn show(&mut self, picture: &Picture, span: (f64, f64)) -> Result<Value, String> {
+    fn sprite(&mut self, time: f64) -> Result<(), String> {
+        let Reel::Sprite(sprite) = &self.reader else {
+            unreachable!()
+        };
+        let (n, from, to) = sprite.at(time);
+        let (parts, size) = Part::rgba(&self.facts);
+        self.bytes = sprite.draw(n)?;
+        self.bytes.resize(size, 0);
+        self.show(parts, (from, to))
+    }
+
+    fn show(&mut self, parts: Vec<Part>, span: (f64, f64)) -> Result<(), String> {
         let slot = self.held.iter().position(Option::is_none).unwrap();
-        let parts = self.reader.write(picture, &mut self.bytes)?;
         let place = (slot * self.bytes.len()) as u64;
         system::write_at(&self.ring, &self.bytes, place)
             .map_err(|e| format!("No room for the pictures of this film: {e}"))?;
         self.held[slot] = Some(span);
         self.shown = Instant::now();
         self.missing &= self.wish.is_some_and(|(at, _)| self.covering(at).is_none());
-        Ok(json!({ "slot": slot, "from": span.0, "to": span.1, "parts": parts }))
+        say(&json!({ "slot": slot, "from": span.0, "to": span.1, "parts": parts }));
+        Ok(())
     }
 
     fn take(&mut self, wish: Wish) {
@@ -149,7 +200,7 @@ impl Desk {
             return Some((at, at));
         }
         if self.run.is_none_or(|(from, to)| at < from || at > to) {
-            let facts = &self.reader.facts;
+            let facts = &self.facts;
             let length = (slots / 2) as f64 / facts.rate;
             self.run = Some(((at.min(facts.seconds) - length).max(0.).min(at), at));
         }
@@ -163,10 +214,14 @@ impl Desk {
         while let Some((_, ends)) = self.covering(from) {
             from = ends;
         }
-        if !self.reader.leads_to(from) {
-            self.reader.seek(from)?;
+        let Reel::Film(reader) = &mut self.reader else {
+            self.sprite(from)?;
+            return Ok(true);
+        };
+        if !reader.leads_to(from) {
+            reader.seek(from)?;
         }
-        let Some((starts, ends, picture)) = self.reader.next() else {
+        let Some((starts, ends, picture)) = reader.next() else {
             return Ok(true);
         };
         let wanted = ends > from && starts <= to && !self.held.contains(&Some((starts, ends)));
@@ -176,10 +231,14 @@ impl Desk {
         if !wanted && !glimpse {
             return Ok(true);
         }
-        match self.show(&picture, (starts, ends)) {
-            Err(_) if self.reader.leave_card() => {}
-            shown => say(&shown?),
-        }
+        let result = match &mut self.reader {
+            Reel::Film(reader) => match reader.write(&picture, &mut self.bytes) {
+                Err(_) if reader.leave_card() => return Ok(true),
+                result => result?,
+            },
+            _ => unreachable!(),
+        };
+        self.show(result, (starts, ends))?;
         Ok(true)
     }
 }

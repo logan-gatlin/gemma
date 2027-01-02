@@ -600,6 +600,7 @@ export default (api: Shared) => {
     return copy;
   }
 
+  const frames = new WeakMap<object, { copy: Results; pixels: ArrayBufferView }>();
   function fieldsOf(value: object, seen?: Map<object, object>) {
     const copy = (Array.isArray(value) ? value.slice() : dictionary(value)) as Record<string, unknown>;
     seen?.set(value, copy);
@@ -608,12 +609,19 @@ export default (api: Shared) => {
       const item = copy[key];
       if (item && typeof item === "object" && !owned.has(item)) {
         if (!seen) seen = new Map([[value, copy]]);
-        if (key === "data" && item instanceof Uint8Array && item.length >= (8 << 20) &&
+        if (key === "data" && (item instanceof Uint8Array || item instanceof Float16Array) && item.byteLength >= (8 << 20) &&
           typeof copy.width === "number" && typeof copy.height === "number" &&
           item.length === 4 * copy.width * copy.height && !seen.has(item)) {
-          const pixels = new Uint8Array(new SharedArrayBuffer(item.length));
-          pixels.set(item);
+          const plain = Object.keys(copy).length === 3, last = plain && frames.get(item);
+          if (last && last.copy.width === copy.width && last.copy.height === copy.height && Buffer.compare(lists.bytes(last.pixels), lists.bytes(item)) === 0) {
+            seen.set(item, last.pixels);
+            seen.set(value, last.copy);
+            return last.copy;
+          }
+          const pixels = item instanceof Uint8Array ? new Uint8Array(new SharedArrayBuffer(item.length)) : copyBytes(item);
+          if (pixels instanceof Uint8Array) pixels.set(item);
           seen.set(item, own(pixels));
+          if (plain) frames.set(item, { copy, pixels });
         }
         copy[key] = readOnce(item, seen);
       }

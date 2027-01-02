@@ -62,7 +62,7 @@ fn a_sound_file_gives_both_edges_of_each_window_and_forgets_the_previous_file() 
     let info = ask(json!({"open":path}));
     assert_eq!(
         info,
-        json!({"rate":48000, "frames":frames, "seconds":f64::from(frames)/48000., "chunk":16_384, "guard":64})
+        json!({"mono":false, "rate":48000, "frames":frames, "seconds":f64::from(frames)/48000., "chunk":16_384, "guard":64})
     );
     let window = |index| json!({"window":index});
     for i in [-1_i64, 18, 1 << 40] {
@@ -91,7 +91,9 @@ fn a_sound_file_gives_both_edges_of_each_window_and_forgets_the_previous_file() 
     wave(&path, 512, |_| [0.25]);
     assert!(ask(window(0))["error"].is_string());
     assert!(ask(shape.clone())["error"].is_string());
-    assert_eq!(ask(json!({"open":path}))["frames"], 512);
+    let single = ask(json!({"open":path}));
+    assert_eq!(single["frames"], 512);
+    assert_eq!(single["mono"], true);
     assert_eq!(ask(window(0))["size"], 132_096);
     assert_eq!(
         gemma_shared::read(ring.as_file(), 64 * 8, 8).unwrap(),

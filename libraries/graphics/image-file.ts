@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
 import type { Size, Table } from "@gemma/core";
-import { fileFault } from "@gemma/core/internal.ts";
+import { fileFault, imageFile } from "@gemma/core/internal.ts";
 import { toSrgb } from "./color-profile.ts";
 import { isDeep } from "./deep-png.ts";
 import type { Answer, Kind, Reader } from "./light-worker.ts";
@@ -111,10 +111,15 @@ export async function readBytes(path: string, signal?: AbortSignal, name = path)
   }
 }
 
-export async function readImage(path: string, signal?: AbortSignal, name = path): Promise<Size & { readonly data: Uint8Array | Float16Array; readonly brightest?: number; readonly clipped?: boolean }> {
-  const bytes = await readBytes(path, signal, name);
+export async function readImage(path: string, signal?: AbortSignal, name = path): Promise<Size & { readonly data: Uint8Array | Float16Array; readonly brightest?: number; readonly clipped?: boolean; readonly cameraJpeg?: boolean }> {
   try {
-    const kind = kindOf(bytes);
+    const file = await openFile(path, signal);
+    if (file.size > 1 << 30) throw "Gemma reads pictures up to one gigabyte.";
+    const head = await file.slice(0, 64);
+    const kind = kindOf(head);
+    const simple = /^(?:\xff\xd8|\x89PNG|BM|GIF8|RIFF....WEBP)/s.test(String.fromCharCode(...head.subarray(0, 12)));
+    if (!kind && !simple) return await imageFile(path, signal);
+    const bytes = await file.slice();
     return await (kind ? readLight(kind, bytes) : decodeImage(bytes));
   } catch (reason) {
     throw fileFault(reason, name);

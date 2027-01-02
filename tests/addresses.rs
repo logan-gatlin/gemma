@@ -110,6 +110,23 @@ const LATER: (&str, &str) = (
 );
 
 #[test]
+fn load_names_an_oversized_file_and_the_limit() {
+    let place = Place::new();
+    fs::File::create(place.path("enormous.csv"))
+        .unwrap()
+        .set_len(1 << 30)
+        .unwrap();
+    let mut engine = place.engine(&[]);
+    engine.fixture("load", library_node("load")).unwrap();
+    let graph = plan(json!({"load":{"kind":"load","values":{"file":"enormous.csv"}}}));
+    let mut live = Live(engine.live(&graph).unwrap(), 0);
+    live.gives(
+        "load",
+        &json!("Load reads files up to 128 MB: enormous.csv"),
+    );
+}
+
+#[test]
 fn a_node_follows_the_file_and_the_folder_that_it_reads() {
     let place = Place::new();
     fs::create_dir(place.path("box")).unwrap();

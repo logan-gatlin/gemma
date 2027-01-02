@@ -32,11 +32,11 @@ function besides({ label, groups, width }: Select, room: number) {
   return inset && inset + abreast(groups, inRow) <= (width ?? room) ? inset : 0;
 }
 
-function seated(groups: readonly Group[], left: number, top: number, width: number, high?: number, tall?: number) {
+function seated(groups: readonly Group[], left: number, top: number, width: number, rowsWanted = 1, tall?: number) {
   const bed = (width - (groups.length - 1) * spacing.normal) / groups.length, room = bed - 2 * keyPadding;
-  const single = abreast(groups, inRow) <= width, most = Math.max(...groups.map(({ keys }) => keys.length));
-  const least = Math.ceil(most / Math.max(1, Math.floor(room / Math.max(...groups.flatMap(wordsOf)))));
-  const rows = single ? 1 : most % least && most % (least + 1) === 0 && most / (least + 1) >= 2 ? least + 1 : least, pitch = high ?? (tall ? (tall - 2 * keyPadding) / rows : single ? 30 : 27);
+  const single = rowsWanted === 1 && abreast(groups, inRow) <= width, most = Math.max(...groups.map(({ keys }) => keys.length));
+  const least = Math.max(rowsWanted, Math.ceil(most / Math.max(1, Math.floor(room / Math.max(...groups.flatMap(wordsOf))))));
+  const rows = single ? 1 : most % least && most % (least + 1) === 0 && most / (least + 1) >= 2 ? least + 1 : least, pitch = tall ? (tall - 2 * keyPadding) / rows : single ? 30 : 27;
   const beds = groups.map((group, g) => {
     const words = wordsOf(group), columns = single ? words.length : Math.ceil(most / rows), cell = room / columns;
     const spare = single && cell - Math.max(...words) < 6 && cell - words.reduce((sum, word) => sum + word, 0) / columns;
@@ -55,7 +55,7 @@ function seated(groups: readonly Group[], left: number, top: number, width: numb
 function keyboard(w: Select, value: unknown, driven: boolean) {
   const { ink, legend, amber, mint, low, dim } = instruments, { linear } = gp, { binding, label, width = fieldSize.width, inset = 0 } = w;
   const groups = w.groups.length > 1 || inset ? w.groups : [{ ...w.groups[0], label }], top = groups.some(({ label }) => label) ? 21 : 0;
-  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, undefined, w.tall), height = top + tall, share = (n: number): Length => `${100 * n / width}%`;
+  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, w.rows, w.tall), height = top + tall, share = (n: number): Length => `${100 * n / width}%`;
   const put = (element: Element, x: number, y: number, w: number, h: number) => element.absolute().left(share(x)).top(y).width(share(w)).height(h);
   const board = gp.div().sizeFull().relative().child(gp.canvas(({ draw }) => {
     let rules = "";

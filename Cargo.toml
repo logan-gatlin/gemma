@@ -5,7 +5,7 @@ exclude = ["forks"]
 
 [package]
 name = "gemma"
-version = "0.0.34"
+version = "0.0.35"
 edition = "2024"
 license = "MIT"
 autotests = false
@@ -16,9 +16,11 @@ shipped = []
 [dependencies]
 base64 = "0.23"
 dirs = "7"
+e57 = "0.11.15"
 ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
 exr = "1.74"
 futures = "0.3"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 gemma-shared = { path = "shared" }
 gemma-sound = { path = "sound" }
 gemma-start = { path = "start" }
@@ -31,7 +33,8 @@ gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 gpui-component = { version = "1.1.0", features = ["tree-sitter"] }
 http = "1"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
-image = { version = "0.25", default-features = false, features = ["bmp", "exr", "gif", "hdr", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "exr", "gif", "hdr", "jpeg", "png", "webp", "ico", "qoi", "pnm", "tga", "tiff"] }
+las = { version = "0.11.3", features = ["laz"] }
 libc = "0.2"
 indexmap = { version = "2", features = ["serde"] }
 lyon_geom = "1"
@@ -64,6 +67,9 @@ svgtypes = "0.16"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 toml = "0.8"
+tiff = "0.11"
+zune-jpegxl = "0.5"
+zune-core = "0.5"
 thiserror = "2"
 tree-sitter = "0.27.3"
 tree-sitter-javascript = "0.25"
@@ -72,6 +78,7 @@ tree-sitter-wgsl-bevy = "0.1.4"
 unicase = "2"
 unicode-segmentation = "1"
 url = "2"
+uuid = { version = "1", features = ["v4"] }
 wgpu = "31"
 zstd = { version = "0.14", default-features = false }
 winit = { version = "0.31.0-beta.5", default-features = false, features = ["wayland", "wayland-dlopen", "x11"] }

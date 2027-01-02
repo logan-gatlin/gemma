@@ -9,8 +9,9 @@ use super::{
 };
 use crate::{
     export::{Export, Format, News, Pictures, Trouble, WAITS, name, saved},
+    file_kinds,
     keeping::{self, Taken},
-    saving::draft,
+    saving::{draft, lost_alpha},
 };
 use futures::{StreamExt as _, channel::mpsc};
 use gemma::{Connection, Endpoint, Exposure, Feeds, Graph, Interfaces, Node, NodeGroup, Picture};
@@ -261,6 +262,13 @@ impl Editor {
             put.leash.held()?;
             let (_, said) = keeping::put(draft, &put.path, &Taken::agreed(put.stamp(&put.path)))
                 .map_err(|error| put.failed(error.error))?;
+            let ending = put
+                .path
+                .extension()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
+            let said = said.or_else(|| lost_alpha(photo, &ending));
             let picture = Made {
                 loudness: None,
                 root: shot.root.clone(),
@@ -356,10 +364,14 @@ impl Editor {
             file
         };
         let file = super::workspace::local(file)?;
-        let ending = file.extension()?;
-        let title = if image && ending.eq_ignore_ascii_case("mp4") {
+        let ending = file.extension()?.to_str()?;
+        let can = |group| file_kinds::kind(group, ending).is_some_and(|kind| kind.save.is_some());
+        let frames = file_kinds::picture(&file).is_some_and(|kind| kind.sequence)
+            && file.file_name()?.to_string_lossy().contains("%04d");
+        let animated = save.saved("animation").and_then(|v| v.as_str()) == Some("Animation");
+        let title = if image && (frames || can("Films") && (!can("Images") || animated)) {
             "Save film"
-        } else if sound && ending.eq_ignore_ascii_case("wav") {
+        } else if sound && can("Sounds") {
             SOUND
         } else {
             return None;

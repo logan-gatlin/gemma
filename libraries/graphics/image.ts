@@ -28,11 +28,13 @@ export default class Image {
   file: Address<"image/*"> = "";
 
   private peak?: number;
+  private jpeg = false;
 
   async execute({ file }: Row): Promise<Result | undefined> {
     if (!file.trim()) return;
-    const { brightest = 1, clipped, ...source } = await readImage(watchFile(fileName(file)), signal(), file.trim());
+    const { brightest = 1, clipped, cameraJpeg, ...source } = await readImage(watchFile(fileName(file)), signal(), file.trim());
     if (clipped) warn("This picture has light beyond 65,504. Gemma clipped it to fit.");
+    this.jpeg = !!cameraJpeg;
     this.peak = brightest > 1 ? brightest : undefined;
     return { image: fromRecord(texture(), source) };
   }
@@ -41,6 +43,6 @@ export default class Image {
     const image = result?.image;
     const brightest = image && this.peak;
     const above = brightest && !busy() ? `Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white` : undefined;
-    return plate(videoPanel(image, above).ports({ output: "image" }), field("file"));
+    return plate(videoPanel(image, busy() ? "Loading…" : image && this.jpeg ? "Camera JPEG · no RAW" : above).ports({ output: "image" }), field("file"));
   }
 }

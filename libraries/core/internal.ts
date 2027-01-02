@@ -1,4 +1,5 @@
 export { measure, readings, type Pass } from "./r128.ts";
+import files from "./files.json" with { type: "json" };
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Box, Handler, Press, Pull, Sets, Shade } from "./face.ts";
@@ -13,13 +14,12 @@ export function sentence(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export const endings = {
-  Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
-  Films: ["mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "m2ts", "ts", "mpg", "mpeg", "mxf", "wmv", "flv", "ogv", "gif"],
-  Sounds: ["wav", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "aiff", "aif", "caf", "mka", "webm", "mkv", "mp4", "mov"],
-  Models: ["glb", "gltf", "obj", "stl", "ply"],
-  Texts: ["txt", "csv", "tsv", "json", "geojson", "xml", "rss", "atom", "svg", "html", "htm", "md", "log", "srt", "vtt", "ics", "gpx", "kml", "yaml", "yml"],
-};
+export type FileGroup = keyof typeof files;
+export interface FileKind { readonly group: FileGroup; readonly names: readonly string[]; readonly parser?: string; readonly save?: string; readonly silent?: boolean; readonly sequence?: boolean }
+export const fileKinds: readonly FileKind[] = (Object.keys(files) as FileGroup[]).flatMap(group =>
+  files[group].map(row => ({ ...row, group, names: row.names.split(" ") })));
+export const endings = Object.fromEntries(Object.keys(files).map(group =>
+  [group, fileKinds.filter(kind => kind.group === group).flatMap(kind => kind.names)])) as Record<FileGroup, string[]>;
 
 export const escapeName = (name: string) => name.replaceAll("%", "%25").replaceAll("?", "%3F");
 export const unescapeName = (name: string) => name.replace(/%3F/gi, "?").replaceAll("%25", "%");
@@ -139,21 +139,28 @@ export function memo<Key extends object, T>(build: (key: Key) => T) {
   };
 }
 
-export interface SoundFile { readonly stamp: number; readonly warning?: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly chunk: number; readonly guard: number; readonly shape: readonly number[] }
+export interface SoundFile { readonly mono?: boolean; readonly stamp: number; readonly warning?: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly chunk: number; readonly guard: number; readonly shape: readonly number[] }
 export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null; ready(seconds: number): boolean }
 
-export interface Paper { readonly sixteen: boolean; readonly ppi: number | null }
+export interface Paper { readonly sixteen: boolean; readonly float?: boolean; readonly quality?: number; readonly ppi: number | null }
+
+export interface WriteJob { readonly writer: URL; readonly value: unknown }
+export interface Written { readonly bytes: Uint8Array | string; readonly warning?: string }
+export type FileWriter<T> = (ending: string, value: T, path: string) => Written | Promise<Written>;
 
 export interface Saver {
   readonly selected: boolean;
+  readonly audioFormat?: string;
   readonly file: string | null;
   readonly playing: boolean;
   readonly seconds: number | null;
   readonly busy: boolean;
   readonly name: string | null;
   readonly saved: string | null;
+  readonly remark: string | null;
   trigger(pressed: boolean, input: boolean | null | undefined, file: string, check: () => string | null): "start" | "stop" | null;
-  start(path: string, argument?: string, audio?: boolean): void;
+  start(path: string, argument?: string, audio?: boolean, codec?: string): void;
+  whole(worker: URL, job: WriteJob): void;
   picture(picture: Picture | null, paper?: Paper): void;
   sound(sound: Sound | null): void;
   text(words: string, end?: string, seal?: (seconds: number) => string): void;
@@ -176,6 +183,9 @@ export interface RecordSample { readonly start: number; readonly fields: RecordF
 
 
 interface Tools {
+  scanFile(): string;
+  scanWorker(url: URL): Worker;
+  scanColumn(data: Float64Array, count: number): void;
   patiently<T>(work: () => T): T;
   reconnected(name: string): boolean;
   request(address: string, prepare?: () => ServiceCall): ServiceReply;
@@ -209,12 +219,14 @@ interface Tools {
   cabled(output: string): boolean;
   plugged(input: string): boolean;
   typeOf<T = Kind | Table<Kind | undefined> & { readonly type?: never }>(input: string): T | undefined;
+  sourceFile(input: string): string | undefined;
   sourceTitle(input: string): string | undefined;
   speaker(device: string, block: Sound): void;
   soundKey(input: string): string;
   soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean; last?: boolean };
-  soundFile(path: string, probe?: boolean): (SoundFile & { readonly trouble?: string; ahead(index: number): void; window(index: number, probe?: boolean): Float32Array | null }) | null;
+  soundFile(path: string, probe?: boolean): (SoundFile & { readonly trouble?: string; original?(sound: Sound, read: (first: number, count: number) => Float32Array | null): Sound; ahead(index: number): void; window(index: number, probe?: boolean): Float32Array | null }) | null;
   openFilm(path: string): Film | null;
+  imageFile(path: string, signal?: AbortSignal): Promise<Size & { readonly data: Uint8Array | Float16Array; readonly brightest?: number; readonly clipped?: boolean; readonly cameraJpeg?: boolean }>;
   vectorFile(bytes: Uint8Array, signal: AbortSignal): Promise<unknown>;
   connection(address: string): number;
   elapsed(): number;
@@ -244,6 +256,7 @@ interface Tools {
   watchFile(path: string): readonly [file: string, stamp: string];
 }
 const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Tools[K];
+export const scanFile = tool("scanFile"), scanWorker = tool("scanWorker"), scanColumn = tool("scanColumn");
 export const mediaIn = tool("mediaIn");
 export const patiently = tool("patiently");
 const reconnected = tool("reconnected");
@@ -267,12 +280,14 @@ export const cabled = tool("cabled");
 export const plugged = tool("plugged");
 export const typeOf = tool("typeOf");
 export const rowKeys = (group: string) => Object.keys(typeOf(group) ?? {});
+export const sourceFile = tool("sourceFile");
 export const sourceTitle = tool("sourceTitle");
 export const speaker = tool("speaker");
 export const soundKey = tool("soundKey");
 export const soundSpan = tool("soundSpan");
 export const soundFile = tool("soundFile");
 export const openFilm = tool("openFilm");
+export const imageFile = tool("imageFile");
 export const vectorFile = tool("vectorFile");
 export const connection = tool("connection");
 export const elapsed = tool("elapsed");
@@ -603,6 +618,10 @@ export function equalValues(a: unknown, b: unknown): boolean {
 }
 
 const toolkit = () => Reflect.get(globalThis, Symbol.for("gemma.ui"));
+
+export function choiceRows(rows: number): Writing {
+  return { [Symbol.for("gemma.choiceRows")]: rows };
+}
 
 export function withoutChoice(value: Literal): Writing {
   return { [Symbol.for("gemma.omit")]: value };

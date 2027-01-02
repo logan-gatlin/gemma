@@ -20,7 +20,7 @@
     "missing": { "values": { "file": "tests/sounds/gone.wav" }, "error": "There is no such file" },
     "strange": {
       "values": { "file": "tests/images/cutout.png" },
-      "error": "This file is not a sound"
+      "error": "This file has no sound that Gemma can read"
     }
   },
   "sound-input": {

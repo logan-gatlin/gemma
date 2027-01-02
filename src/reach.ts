@@ -2,7 +2,13 @@ import type { Kind, Picker } from "./schemes.ts";
 
 export type Scheme = { readonly kind?: Kind; readonly read: Picker | null; readonly write: Picker | null; readonly speed?: number; readonly most?: number; readonly socket?: boolean; readonly own?: boolean } & ({ readonly page: true } | { readonly noun: string });
 
+export const dataRefusal = "A web page can't read Excel, TOML or YAML. Use JSON or CSV";
+export const imageRefusal = "A web page can't open this kind of picture. Use PNG, JPEG, WebP, GIF, BMP, HDR or EXR";
+export const scanRefusal = "A web page can't open LAZ, E57, SPZ, KSPLAT or SOG scans yet";
 export const denied = {
+  dataFile: dataRefusal,
+  scanFile: scanRefusal,
+  imageFile: imageRefusal,
   openFilm: "A web page can't play films yet",
   vectorFile: "A web page can't read vector files yet",
 };

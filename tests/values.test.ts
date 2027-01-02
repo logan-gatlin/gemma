@@ -9,7 +9,7 @@ import type { Shared, Weaver } from "../src/types.ts";
 
 const weaver: Weaver = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F };
 const columns = lists(weaver);
-const { limited, cableLimits, convert } = values({ lists: columns, weaver, make: { rows }, Refused: class extends TypeError {} } as Shared);
+const { limited, cableLimits, convert, answerOf } = values({ lists: columns, weaver, make: { rows }, Refused: class extends TypeError {} } as Shared);
 
 test("a conversion only touches the matching union member", () => {
   const pair = { type: "tuple", parts: [core.boolean(), core.string()] } as unknown as Kind;
@@ -51,4 +51,15 @@ test("packing, copying and sending a column keep undefined apart from null", () 
       expect(columns.open(columns.thin(copy, [2, 1, 0]))).toEqual([null, undefined, item]);
     }
   }
+});
+
+test("a picture from a reused array keeps its own pixels and dimensions", () => {
+  const data = new Float16Array(4 * 1024 * 1024);
+  const picture = (width: number) => (answerOf({ image: { width, height: 1024 * 1024 / width, data } }) as { image: { width: number; data: Float16Array } }).image;
+  const first = picture(1024);
+  expect(picture(1024)).toBe(first);
+  data[data.length - 1] = 1;
+  expect(picture(1024).data.at(-1)).toBe(1);
+  expect(first.data.at(-1)).toBe(0);
+  expect(picture(2048).width).toBe(2048);
 });

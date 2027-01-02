@@ -1,6 +1,6 @@
 const modelled = (() => {
   const { abs, ceil, cos, floor, hypot, max, min, sin } = Math, most = 60000, turn = 0.6, tilt = 0.45, light = [-0.42, 0.66, 0.62];
-  const known = new WeakMap<Mesh, { readonly size: string; readonly made: Element }>();
+  const known = new WeakMap<Mesh, Map<string, Element>>();
 
   function turned(places: Float32Array) {
     const count = floor(places.length / 3), out = new Float32Array(3 * count), [c, s, d, t] = [cos(turn), sin(turn), cos(tilt), sin(tilt)], box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -35,11 +35,14 @@ const modelled = (() => {
   }
 
   return (mesh: Mesh, width: number, height: number) => {
-    const size = width + " " + height, old = known.get(mesh);
-    if (old?.size === size) return old.made;
+    let views = known.get(mesh);
+    if (!views) known.set(mesh, views = new Map());
+    const size = width + " " + height, old = views.get(size);
+    if (old) return old;
     const [columns, rows] = [width, height].map(n => max(1, Math.round(2 * n)));
     const made = new Element({ image: { width: max(1, Math.round(width)), height: max(1, Math.round(height)), columns, rows, pixels: media().print(painted(mesh, columns, rows)) } });
-    known.set(mesh, { size, made });
+    if (views.size === 4) views.delete(views.keys().next().value!);
+    views.set(size, made);
     return made;
   };
 })();

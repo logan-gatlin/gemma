@@ -174,7 +174,7 @@
     },
     "words": {
       "inputs": { "text": "text.text" },
-      "error": "This text is neither JSON nor CSV nor XML",
+      "error": "Choose a text format or split this text into lines.",
       "nodes": { "text": { "kind": "@gemma/basics#text", "values": { "text": "Hello" } } }
     },
     "empty": {
@@ -496,6 +496,20 @@
     "none": { "values": { "fields": [] } }
   },
   "save": {
+    "empty": {},
+    "combined": {
+      "inputs": { "image": "photo.image", "sound": "tone.sound" },
+      "values": { "file": "take.mp4" },
+      "nodes": {
+        "photo": { "kind": "@gemma/graphics#image", "values": { "file": "libraries/graphics/demos/photo.webp" } },
+        "tone": { "kind": "@gemma/sound#tone" }
+      }
+    },
+    "model": {
+      "inputs": { "model": "box.mesh" },
+      "values": { "file": "box.glb" },
+      "nodes": { "box": { "kind": "@gemma/scene#mesh", "values": { "divisions": 1 } } }
+    },
     "print": {
       "inputs": { "image": "photo.image" },
       "values": { "file": "paper.png", "depth": "16 bit", "ppi": 300 },

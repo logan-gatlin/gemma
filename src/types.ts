@@ -86,7 +86,7 @@ export interface Office {
   has(program: string): boolean; news<News extends readonly unknown[]>(): Iterable<News>;
   post(order: string, ...words: readonly unknown[]): void; pause(patience: number): unknown;
 }
-export type Programs = Readonly<Record<"live" | "film" | "save", string>>;
+export type Programs = Readonly<Record<"live" | "film" | "save", string>> & { readonly readPicture?: typeof import("./still.ts").readPicture };
 export interface Reels {
   readonly fail: Fail; readonly freezeTree: Lists["freezeTree"]; readonly graphics: Graphics; readonly makeReaders: Helper["makeReaders"];
   resolve(path: string): string; useDevice(): void; note(act: () => void): void; need(act: () => void): void; wall(): number; place(): Spot | null | undefined;

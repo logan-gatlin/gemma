@@ -33,11 +33,12 @@ interface Primitive {
   readonly extensions?: { readonly KHR_draco_mesh_compression?: { readonly bufferView: number; readonly attributes: Attributes } };
 }
 interface Node {
+  readonly extensions?: { readonly EXT_mesh_gpu_instancing?: { readonly attributes: Attributes } };
   readonly name?: string; readonly mesh?: number; readonly skin?: number; readonly children?: readonly number[]; readonly weights?: Numbers;
   readonly translation?: Numbers; readonly rotation?: Numbers; readonly scale?: Numbers; readonly matrix?: Numbers;
 }
 interface Skin { readonly joints: readonly number[]; readonly inverseBindMatrices?: number }
-interface Texture { readonly source?: number; readonly extensions?: { readonly EXT_texture_webp?: { readonly source: number }; readonly KHR_texture_basisu?: { readonly source: number } } }
+interface Texture { readonly source?: number; readonly extensions?: { readonly EXT_texture_webp?: { readonly source: number }; readonly EXT_texture_avif?: { readonly source: number }; readonly MSFT_texture_dds?: { readonly source: number }; readonly KHR_texture_basisu?: { readonly source: number } } }
 interface Moves {
   readonly name?: string; readonly samplers: readonly { readonly input: number; readonly output: number; readonly interpolation?: string }[];
   readonly channels: readonly { readonly sampler: number; readonly target: { readonly node: number; readonly path: string } }[];
@@ -134,8 +135,18 @@ function corners(mode: number, index: Data | null, count: number) {
   return out;
 }
 
-export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixels }: Help): Promise<Solid[]> {
-  const { json, rest } = openGltf(bytes), { nodes = [], meshes = [], accessors = [], bufferViews = [], materials: looksInFile = [], skins = [], textures = [], images = [], animations = [] } = json;
+export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixels }: Help, screenColors = false): Promise<Solid[]> {
+  const display = (n: number) => screenColors ? clamp(n) : light.display(clamp(n));
+  const { json, rest, missing } = openGltf(bytes), { nodes: original = [], meshes = [], accessors = [], bufferViews = [], materials: looksInFile = [], skins = [], textures = [], images = [], animations = [] } = json;
+  if (original.length > 100_000) throw "This model has too many parts";
+  const nodes = [...original];
+  if (missing) lacks.add(`Showing the model without ${missing}`);
+  if (json.extensionsUsed?.some(name => name === "VRM" || name.startsWith("VRMC_"))) lacks.add("Avatar expressions and spring physics are left out");
+  let budget = 512 * 1024 * 1024;
+  function reserve(size: number) {
+    if (!Number.isSafeInteger(size) || size < 0) throw damaged;
+    if ((budget -= size) < 0) throw "The unpacked model is too large";
+  }
   const { MeshoptDecoder, module } = await unpacker(json);
   const buffers = await Promise.all((json.buffers ?? []).map(({ uri, extensions }, i) =>
     uri ? fetch(uri) : packs.some(name => extensions?.[name]) ? null : i ? Promise.reject(damaged) : rest));
@@ -151,6 +162,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
     const view = bufferViews[i], pack = packs.map(name => view?.extensions?.[name]).find(found => !!found);
     if (!view) throw damaged;
     if (!pack) return views[i] = slice(view);
+    reserve(pack.count * pack.byteStride);
     const out = new Uint8Array(pack.count * pack.byteStride);
     MeshoptDecoder?.decodeGltfBuffer(out, pack.count, pack.byteStride, slice(pack), pack.mode, pack.filter);
     return views[i] = out;
@@ -170,10 +182,13 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
     if (columns[i]) return columns[i];
     const { type, count, componentType, normalized = false, bufferView, byteOffset = 0, sparse } = accessors[i] ?? {}, width = widths[type];
     if (!width || !readers[componentType]) throw damaged;
+    reserve(count * width * 4);
     const data = bufferView === undefined ? new Float32Array(count * width)
       : numbers(count, width, componentType, normalized, viewAt(bufferView), byteOffset, bufferViews[bufferView].byteStride);
     if (sparse) {
       const { count: few, indices, values } = sparse;
+      if (!Number.isSafeInteger(few) || few < 0 || few > count) throw damaged;
+      reserve(4 * few * (width + 1));
       const places = numbers(few, 1, indices.componentType, false, viewAt(indices.bufferView), indices.byteOffset ?? 0);
       const changed = numbers(few, width, componentType, normalized, viewAt(values.bufferView), values.byteOffset ?? 0);
       places.forEach((place, k) => data.set(changed.subarray(k * width, (k + 1) * width), place * width));
@@ -186,12 +201,14 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
     if (pack && module) return undraco(module, viewAt(pack.bufferView), pack.attributes, names);
     const found = Object.fromEntries(names.filter(name => name in attributes).map(name => [name, column(attributes[name])]));
     const index = indices === undefined ? null : column(indices).data;
-    return { index: corners(mode, index, index?.length ?? found.POSITION.data.length / 3), columns: found };
+    const count = index?.length ?? found.POSITION.data.length / 3;
+    if (mode !== 4) reserve(12 * count);
+    return { index: corners(mode, index, count), columns: found };
   }
 
   const imageOf = (info?: Info) => {
     const texture = info && textures[info.index] as Texture | undefined;
-    return texture?.extensions?.EXT_texture_webp?.source ?? texture?.source ?? texture?.extensions?.KHR_texture_basisu?.source;
+    return texture?.extensions?.EXT_texture_webp?.source ?? texture?.source ?? texture?.extensions?.EXT_texture_avif?.source ?? texture?.extensions?.MSFT_texture_dds?.source ?? texture?.extensions?.KHR_texture_basisu?.source;
   };
   const files: Promise<Uint8Array>[] = [];
   function fileOf(i: number) {
@@ -212,7 +229,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
       plain || mixed === undefined ? null : pixels([mixed, roughness, metal, fits].join(), () => fileOf(mixed), pixels => [share(pixels, 1, roughness, fits), share(pixels, 2, metal, fits)] as const),
       plain || !leans || purple === undefined ? null : pixels([purple, strength].join(), () => fileOf(purple), pixels => leaning(pixels, strength)),
     ]);
-    const tint: Vector4 = [...three(k => light.display(clamp([r, g, b][k]))), solid ? 1 : a];
+    const tint: Vector4 = [...three(k => display([r, g, b][k])), solid ? 1 : a];
     return {
       art, material: materials.from({
         tint, alpha: alphaMode === "BLEND" ? "Blend" : "Cutout", ...(image && { image }), ...(art && { repeat: [1, 1] }),
@@ -228,6 +245,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
   const shape = ({ columns, index }: Read, art?: Info, point?: Listing) => {
     const { POSITION, NORMAL, COLOR_0 } = columns, { offset: [ox, oy], scale: [sx, sy], rotation, set } = placeOf(art ?? { index: 0 });
     if (!POSITION) return null;
+    reserve(48 * (index?.length ?? POSITION.data.length / 3));
     const [c, s] = [Math.cos(rotation), Math.sin(rotation)], uv = columns["TEXCOORD_" + set] ?? (art && { data: new Float32Array(POSITION.data.length / 3 * 2), width: 2 });
     const turned = Float32Array.from(uv?.data ?? []);
     if (uv) for (let i = 0; i < turned.length; i += 2) {
@@ -237,10 +255,30 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
     }
     return triangles(index ? index.length : POSITION.data.length / 3, {
       position: { ...POSITION, index }, normal: NORMAL && { ...NORMAL, index }, uv: uv && { data: turned, width: 2, index },
-      color: COLOR_0 && { data: COLOR_0.data.map((n, i) => i % COLOR_0.width === 3 ? n : light.display(clamp(n))), width: COLOR_0.width, index }, point,
+      color: COLOR_0 && { data: COLOR_0.data.map((n, i) => i % COLOR_0.width === 3 ? n : display(n)), width: COLOR_0.width, index }, point,
     });
   };
 
+  for (const [i, node] of original.entries()) {
+    const instances = node.extensions?.EXT_mesh_gpu_instancing;
+    if (!instances || node.mesh === undefined) continue;
+    const lists = Object.entries(instances.attributes).map(([key, id]) => ({ key, ...column(id) }));
+    const count = lists[0]?.data.length / lists[0]?.width;
+    if (!(count > 0) || !lists.every(({ data, width }) => data.length === width * count)) throw damaged;
+    if (nodes.length + count > 100_000) throw "This model has too many copies";
+    const field = (key: string, width: number) => {
+      const source = lists.find(list => list.key === key);
+      if (source && source.width !== width) throw damaged;
+      return (at: number) => source && Array.from(source.data.subarray(at * width, at * width + width));
+    };
+    const translation = field("TRANSLATION", 3), rotation = field("ROTATION", 4), scale = field("SCALE", 3);
+    const children = [...node.children ?? []];
+    nodes[i] = { ...node, mesh: undefined, children };
+    for (let j = 0; j < count; j++) children.push(nodes.push({
+      mesh: node.mesh, name: node.name, translation: translation(j), rotation: rotation(j), scale: scale(j),
+    }) - 1);
+  }
+  const child = new Set(nodes.flatMap(node => node.children ?? []));
   const order: (readonly [node: number, parent: number])[] = [], seen = new Set<number>();
   (function walk(list, parent) {
     for (const i of list) {
@@ -249,13 +287,14 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
       order.push([i, parent]);
       walk(nodes[i].children ?? [], i);
     }
-  })(json.scenes?.[json.scene ?? 0]?.nodes ?? nodes.map((_, i) => i).filter(i => !nodes.some(({ children }) => children?.includes(i))), -1);
+  })(json.scenes?.[json.scene ?? 0]?.nodes ?? nodes.map((_, i) => i).filter(i => !child.has(i)), -1);
   const spot = new Map(order.map(([i], at) => [i, at])), spotOf = (i: number) => spot.get(i) ?? -1;
 
   const clips: { readonly name: string; readonly seconds: number }[] = [], pool: Data[] = [];
   const tracks: { readonly animation: number; readonly node: number; readonly path: number; readonly mode: number; readonly count: number; readonly width: number; readonly times: number; readonly values: number }[] = [];
   let filled = 0;
   function keep(data: Data) {
+    reserve(data.byteLength);
     pool.push(data);
     return (filled += data.length) - data.length;
   }
@@ -266,6 +305,10 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
       if (!spot.has(target.node) || path < 0) continue;
       const times = column(input).data, values = column(output).data, count = times.length, width = widest[path] || values.length / count / (mode === 2 ? 3 : 1);
       if (mode < 0 || !count || !Number.isInteger(width) || values.length < count * width * (mode === 2 ? 3 : 1)) throw damaged;
+      if (!times.every(Number.isFinite) || !values.every(Number.isFinite)) {
+        lacks.add("Some animation keys are damaged and have been left out");
+        continue;
+      }
       tracks.push({ animation: clips.length, node: spotOf(target.node), path, mode, count, width, times: keep(times), values: keep(path ? values : metres(values)) });
       seconds = max(seconds, times[times.length - 1]);
     }
@@ -278,6 +321,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
   const all = new Float32Array(filled);
   pool.reduce((at, data) => (all.set(data, at), at + data.length), 0);
   const file = { nodes: listed("nodes", order.map(([i, parent]) => nodeRow(spotOf(parent), standing(nodes[i])))), tracks: listed("tracks", tracks), numbers: table("numbers", all.length, { value: all }) };
+  if (clips.length * nodes.length > 150_000) throw "There is too much animation in this model";
   const stance = pose(file, -1, 0), poses = clips.map(({ seconds }, i) => posesOf(file, i, seconds));
   const moving = new Set<number>(), swelling = new Set(tracks.filter(({ path }) => path === 3).map(({ node }) => node));
   const pushed = new Set(tracks.filter(({ path }) => path < 3).map(({ node }) => node));
@@ -298,7 +342,9 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
         const joints = columns["JOINTS_" + n], weights = columns["WEIGHTS_" + n];
         return joints && weights ? [[joints.data, weights.data] as const] : [];
       });
-      const { length } = skins[skin].joints, wide = 4 * max(1, sets.length), joint = new Float64Array(wide * count), weight = new Float64Array(wide * count);
+      const { length } = skins[skin].joints, wide = 4 * max(1, sets.length);
+      reserve(16 * wide * count);
+      const joint = new Float64Array(wide * count), weight = new Float64Array(wide * count);
       for (let i = 0; i < count; i++) {
         const held = sets.flatMap(([joints, weights]) => [0, 1, 2, 3].map((k): Vector2 => [joints[4 * at(i) + k], weights[4 * at(i) + k]])).filter(([joint, weight]) => weight > 0 && joint < length);
         const total = held.reduce((sum, [, weight]) => sum + weight, 0);
@@ -309,6 +355,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
       body.bones = bonesOf(skin);
     }
     if (targets) {
+      reserve(24 * count * targets.length);
       const moves = Object.fromEntries(["position", "normal"].map(name => [name, new Float32Array(3 * count * targets.length)]));
       targets.forEach((target, i) => ["position", "normal"].forEach(name => {
         const from = target[name.toUpperCase()];
@@ -332,6 +379,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
     const { mesh, skin, name, weights } = nodes[i], { primitives = [], name: own, weights: common } = (mesh === undefined ? undefined : meshes[mesh]) ?? {};
     const solids = primitives.filter(({ mode = 4 }) => mode > 3), bones = skin === undefined ? undefined : skins[skin], node = spotOf(i), swells = swelling.has(node);
     for (const [k, primitive] of solids.entries()) {
+      if (parts.length >= 100_000) throw "This model has too many parts";
       const { art, material } = await (looks[primitive.material ?? -1] ??= lookOf(primitive.material)), { targets } = primitive;
       const stands = targets?.map((_, i) => (weights ?? common)?.[i] ?? 0), shifts = targets && (swells || stands?.some(share => !!share)), bends = bones || shifts;
       const key = [mesh, primitives.indexOf(primitive)].join(), made: ReturnType<typeof bodyOf> | { readonly geometry: Mesh | null; readonly body?: undefined } = bends ? bodyOf(read(primitive), shifts && targets, bones ? skin : undefined, art) : { geometry: shapes.get(key) ?? shape(read(primitive), art) };
@@ -346,5 +394,6 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
       });
     }
   }
+  if (missing && !parts.length) throw `This file needs ${missing}, which Gemma does not read`;
   return parts;
 }

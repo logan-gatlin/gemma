@@ -44,10 +44,10 @@ interface Cursor extends Head {
   leaving: (Head & { left: number }) | null;
 }
 
-function render(file: Reader, loop: boolean, { position, speed }: Head, count: number, probe = false) {
+function render(file: Reader, loop: boolean, { position, speed }: Head, count: number, probe = false, output = standard) {
   const samples = stereo(probe ? 0 : count), { frames, rate, chunk, guard } = file;
   if (!frames || !speed || !count) return samples;
-  const ratio = speed * rate / standard, exact = Math.abs(ratio) === 1 && Number.isInteger(position * rate / standard);
+  const ratio = speed * rate / output, exact = Math.abs(ratio) === 1 && Number.isInteger(position * rate / output);
   const filter = exact ? null : kernel(ratio), taps = filter?.reach ?? 0;
   let data: Float32Array | null | undefined, edge: Float32Array | undefined, offset = Infinity;
   function index(frame: number) {
@@ -59,7 +59,7 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
     return frame - offset + guard;
   }
   for (let i = 0; i < count; i++) {
-    let at = (position + i * speed) * rate / standard;
+    let at = output === rate ? position + i * speed : (position + i * speed) * rate / output;
     if (loop) at = wrapped(at, frames);
     if (at < 0 || at >= frames) continue;
     const local = index(at);
@@ -208,7 +208,11 @@ export default class Sound {
     const ready = count && cursor?.speed !== 0 ? inside : buffered();
     for (let i = 0; i < 2 * Math.min(count, left); i++) samples[i] *= (fade - left + (i >> 1)) / fade;
     player.left = Math.max(0, left - count);
-    return { duration, ready, sound: { samples, rate: standard } };
+    let sound: SoundValue = { samples, rate: standard };
+    if (time === undefined && !left) {
+      sound = file.original?.(sound, (first, count) => render(file, loop, { position: first, speed: 1 }, count, false, rate)) ?? sound;
+    }
+    return { duration, ready, sound };
   }
 
   display({ file, time, loop }: Partial<Row>, result?: Result) {

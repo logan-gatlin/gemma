@@ -25,6 +25,17 @@ pub fn still(path: &Path, [width, height]: [i32; 2], _: f64) -> Result<(), Strin
         std::thread::sleep(PATIENCE);
         exit(1)
     });
+    if let Some(image) = crate::ase::first(path) {
+        let (w, h, pixels) = image?;
+        let scale = (f64::from(width) / f64::from(w))
+            .min(f64::from(height) / f64::from(h))
+            .min(1.);
+        let [x, y] = [w, h].map(|side| (f64::from(side) * scale).round().max(1.) as u32);
+        for side in [x, y, 0] {
+            say(&side.to_le_bytes())?;
+        }
+        return say(&sample(&pixels, w, h, x, y));
+    }
     let (mut reader, first) = Reader::open(path)?;
     let picture = first.or_else(|| Some(reader.next()?.2));
     let picture = picture.ok_or("This film has no pictures.")?;
@@ -45,7 +56,39 @@ pub fn still(path: &Path, [width, height]: [i32; 2], _: f64) -> Result<(), Strin
     say(&bytes)
 }
 
+fn sample(pixels: &[u8], w: u32, h: u32, width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity((width * height * 4) as usize);
+    let source = pixels.as_chunks::<4>().0;
+    for y in 0..height {
+        for x in 0..width {
+            let [r, g, b, a] = source[((y * h / height) * w + x * w / width) as usize];
+            bytes.extend([b, g, r, a]);
+        }
+    }
+    bytes
+}
+
 pub fn roll(path: &Path, room: [i32; 2], from: f64) -> Result<(), String> {
+    if let Some(sprite) = crate::ase::Sprite::open(path) {
+        let sprite = sprite?;
+        if !room.iter().all(|s| (1..=8192).contains(s)) {
+            return Err("Invalid preview size.".into());
+        }
+        let pace = 1. / sprite.rate();
+        say(&pace.to_le_bytes())?;
+        let mut at = from % sprite.seconds();
+        loop {
+            let image = sprite.draw(sprite.at(at).0)?;
+            say(&sample(
+                &image,
+                sprite.width as u32,
+                sprite.height as u32,
+                room[0] as u32,
+                room[1] as u32,
+            ))?;
+            at = (at + pace) % sprite.seconds();
+        }
+    }
     let (mut reader, _) = Reader::open(path)?;
     reader.call_card();
     let seconds = reader.facts.seconds;

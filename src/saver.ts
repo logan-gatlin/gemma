@@ -1,6 +1,6 @@
-import { fileAddress, fileName, rises } from "../libraries/core/internal.ts";
+import { fileKinds, fileAddress, fileName, rises } from "../libraries/core/internal.ts";
 import { convert, cut, standard, type Conversion } from "../libraries/core/blocks.ts";
-import type { Picture, Sound, Table } from "../libraries/core/index.ts";
+import type { Picture, Sound } from "../libraries/core/index.ts";
 import type { Paper, Saver } from "../libraries/core/internal.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Channel } from "./helper.ts";
@@ -11,24 +11,26 @@ interface Shot { readonly paper?: Paper; readonly handle: Picture | null; readon
 interface Flight extends Shot { readonly slot?: Slot; readonly ticket?: ReturnType<Media["copy"]> }
 interface Block { readonly first: number; readonly count: number; readonly value: Sound | null }
 interface Track {
-  readonly saver: Keeper; through: number; until: number; pending?: Block;
+  rate?: number; readonly opus: boolean; readonly limit: number; readonly saver: Keeper; through: number; until: number; pending?: Block;
   converting?: { readonly state: Conversion; readonly skip: number };
 }
 interface Take {
-  path: string; readonly turn: number; readonly argument?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; told: number;
+  path: string; readonly film: boolean; readonly turn: number; readonly argument?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; told: number;
   readonly file: string; at: number; readonly audio?: Track; seal?: (seconds: number) => string;
+  writer?: Worker; remark?: string;
   given?: Picture | null; channel: Channel | null; sent?: Channel; finished?: boolean; ready?: boolean; broken?: boolean; trouble?: unknown; stage?: string; lost?: string; copied?: boolean;
 }
-interface Film { at: string; readonly turn: number }
+interface Film { at: string; readonly turn: number; readonly remark?: string }
 interface Keeper {
   readonly id: string; readonly takes: Set<Take>; turn: number; film: Film | null; name: string | null; trouble: string | null; asked: number; gone: boolean;
-  warning?: string; last: { readonly pressed?: boolean; readonly high?: boolean }; refused?: { readonly input: boolean; readonly file: string; readonly reason: string };
+  audioFormat?: string; warning?: string; last: { readonly pressed?: boolean; readonly high?: boolean }; refused?: { readonly input: boolean; readonly file: string; readonly reason: string };
 }
-interface News { readonly wrote?: boolean; readonly free?: number; readonly stage?: string; readonly ready?: boolean; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
+interface News { readonly remark?: string; readonly wrote?: boolean; readonly free?: number; readonly stage?: string; readonly ready?: boolean; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
 interface Surroundings extends Reels, Pick<Shared, "closing" | "watch"> {
   changed(id: string): void;
   readonly sharing: Sharing;
   readonly program: string; readonly channel: Helper["channel"]; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"]; readonly printFormat: Media["printFormat"];
+  original(sound: Sound): { rate: number; mono: boolean; read(first: number, count: number): Float32Array | null } | undefined;
   isSound(value: unknown): value is Sound;
   span(rate: number): { first: number; count: number; live: boolean };
   readonly warned: (readonly [string | undefined, string])[];
@@ -38,7 +40,8 @@ export default (api: Surroundings) => {
   "use strict";
   const { wall, closing, watch, note, passes, place, resolve, program, channel, copy, isSound, span, trace } = api, fail: Fail = api.fail;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
-  const MOST = 3, OFTEN = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
+  const MOST = 3, OFTEN = 250;
+  const films = new Map(fileKinds.filter(kind => kind.group === "Films").flatMap(kind => kind.names.map(name => [name, kind] as const)));
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, argument: string, path: string])[] = [], touched = new Set<string>();
   let performing = false, quiet = false, shooting = false, fixed: number | undefined, fps: FrameRate | undefined, selected: string | undefined;
 
@@ -48,8 +51,8 @@ export default (api: Surroundings) => {
   }
 
   const idle: Saver = Object.freeze({
-    selected: false, file: null, playing: false, seconds: null, busy: false, name: null, saved: null,
-    trigger: () => null, start() {}, picture() {}, sound() {}, text() {}, finish() {},
+    selected: false, file: null, playing: false, seconds: null, busy: false, name: null, saved: null, remark: null,
+    trigger: () => null, start() {}, whole() {}, picture() {}, sound() {}, text() {}, finish() {},
   });
 
   const passed = (take: Take) => (take.ended ?? fixed ?? take.at) - take.began;
@@ -78,7 +81,7 @@ export default (api: Surroundings) => {
     sendBytes(take, bytes, Buffer.byteLength(last));
   }
 
-  const sample = (ms: number) => Math.round(ms * standard / 1000);
+  const sample = (ms: number, rate: number) => Math.round(ms * rate / 1000);
 
   function send(take: Take, samples: Float32Array, skip = 0) {
     const bytes = samples.subarray(skip * 2);
@@ -89,7 +92,7 @@ export default (api: Surroundings) => {
     if (!track.converting) return;
     const { state, skip } = track.converting;
     if (state.delay) {
-      const tail = convert({ rate: state.source, samples: new Float32Array(0) }, standard, state, state.delay);
+      const tail = convert({ rate: state.source, samples: new Float32Array(0) }, track.rate ?? standard, state, state.delay);
       send(take, tail.sound.samples, skip);
     }
     track.converting = undefined;
@@ -99,7 +102,7 @@ export default (api: Surroundings) => {
     if (until <= track.through) return;
     flushSound(take, track);
     while (track.through < until) {
-      const count = Math.min(until - track.through, standard);
+      const count = Math.min(until - track.through, track.rate ?? standard);
       sendBytes(take, Buffer.alloc(count * 8));
       track.through += count;
     }
@@ -111,13 +114,18 @@ export default (api: Surroundings) => {
     if (first > track.until) silence(take, track, first);
     track.until = until;
     if (!value) return silence(take, track, until);
-    const { rate, samples } = value;
+    const { rate, samples } = value, target = track.rate ?? standard;
+    if (!take.film && rate !== target && !track.saver.warning) {
+      track.saver.warning = `Sound at ${rate} Hz is being saved at ${target} Hz.`;
+      if (fixed !== undefined) api.warned.push([track.saver.id, track.saver.warning]);
+      else touch(track.saver.id);
+    }
     if (track.converting && track.converting.state.source !== rate) flushSound(take, track);
-    const input = from === first ? value : { rate, samples: samples.subarray(2 * Math.round((from - first) * rate / standard)) };
-    const previous = track.converting?.state, length = cut(input, standard, previous, until - track.through);
-    const { sound, state, dropped } = convert(input, standard, previous, length);
+    const input = from === first ? value : { rate, samples: samples.subarray(2 * Math.round((from - first) * rate / target)) };
+    const previous = track.converting?.state, length = cut(input, target, previous, until - track.through);
+    const { sound, state, dropped } = convert(input, target, previous, length);
     const { saver } = track;
-    if (dropped && dropped > Math.ceil((first + count - until) * rate / standard) && !saver.warning) {
+    if (dropped && dropped > Math.ceil((first + count - until) * rate / target) && !saver.warning) {
       saver.warning = "More sound arrived than fits in the recording. The extra samples were dropped.";
       if (fixed !== undefined) api.warned.push([saver.id, saver.warning]);
       else touch(saver.id);
@@ -131,7 +139,7 @@ export default (api: Surroundings) => {
   function conclude(take: Take) {
     const { audio, ended } = take;
     if (audio && ended !== null) {
-      const end = sample(ended);
+      const end = sample(ended, audio.rate ?? standard);
       if (audio.pending) append(take, audio, audio.pending, end);
       silence(take, audio, end);
       flushSound(take, audio);
@@ -162,7 +170,7 @@ export default (api: Surroundings) => {
       take.flights.push({ handle, time });
       return true;
     }
-    const format = paper ? api.printFormat(handle) : take.format;
+    const format = paper && !take.film ? api.printFormat(handle) : take.format;
     const { width, height } = handle, slot = room(take, (format === "rgba16f" ? 8 : 4) * width * height);
     if (!slot || !take.channel) return false;
     const ticket = copy(handle, format, { file: take.channel.ring.file, at: slot.at, size: slot.size });
@@ -189,7 +197,7 @@ export default (api: Surroundings) => {
   }
 
   function tend(take: Take) {
-    if (take.finished) return false;
+    if (take.finished || take.writer) return false;
     let begun = false;
     for (let [flight] = take.flights; flight && (flight.ticket?.done() ?? true); [flight] = take.flights) {
       take.flights.shift();
@@ -216,11 +224,15 @@ export default (api: Surroundings) => {
 
   const talk = () => channel.open(program, ["save", resolve(".")], { finish: true });
 
-  function make(file: string, path: string, turn: number, began: number, audio?: Track, argument?: string) {
+  function make(file: string, path: string, turn: number, began: number, audio?: Track, argument?: string, codec?: string) {
+    const ending = extname(path).slice(1).toLowerCase(), kind = films.get(ending);
+    const film = codec === "sequence" || codec === "animated" || !!kind && (!kind.silent || ending === "apng");
+    const opaque = kind && !kind.silent && ending !== "mov" && ending !== "webm";
+    const format = ending === "exr" || ending === "dpx" ? "rgba16f" : opaque ? "nv12" : "rgba8";
     const take: Take = {
-      file, path, turn, argument, at: began, audio, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began, ended: null, flights: [], slots: [], end: 0, wanted: null, told: 0, channel: talk(),
+      file, path, turn, argument, at: began, audio, moves: [], film, format, began, ended: null, flights: [], slots: [], end: 0, wanted: null, told: 0, channel: talk(),
     };
-    tell(take, { open: [path, !!audio, fps] });
+    tell(take, { open: [path, !!audio, fps, codec] });
     return take;
   }
 
@@ -229,6 +241,7 @@ export default (api: Surroundings) => {
     for (const line of lines) {
       if (line.wrote) closing.wrote(take);
       else if (line.stage) take.stage = line.stage;
+      else if (line.remark) take.remark = line.remark;
       else if (line.free !== undefined) take.slots[line.free].busy = false;
       else return line;
     }
@@ -244,10 +257,11 @@ export default (api: Surroundings) => {
     tell(take, { rescue: [stage, path] });
   }
 
-  function settle(saver: Keeper, { path, turn, argument, copied }: Take, at: string | null, trouble: string | null) {
+  function settle(saver: Keeper, { path, turn, argument, copied, remark }: Take, at: string | null, trouble: string | null) {
     if (trouble) saver.trouble = trouble;
     if (at !== null && turn > (saver.film?.turn ?? 0)) {
-      saver.film = { at, turn };
+      saver.film = { at, turn, remark: trouble ? undefined : remark };
+      if (remark && !trouble && fixed !== undefined) api.warned.push([saver.id, remark]);
       if (turn === saver.turn) saver.name = basename(at);
       if (argument && !trouble && !copied && dirname(at) === dirname(path)) taken.push([saver.id, argument, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
     }
@@ -274,6 +288,8 @@ export default (api: Surroundings) => {
 
   function leave() {
     for (const take of leaving) if (take.flights.every(({ ticket }) => ticket?.done() ?? true)) {
+      take.writer?.terminate();
+      take.writer = undefined;
       if (take.channel) channel.shut(take.channel);
       take.channel = null;
       leaving.delete(take);
@@ -323,10 +339,12 @@ export default (api: Surroundings) => {
   function face(saver: Keeper): Saver {
     let on: boolean | undefined, begun = false, name: string | undefined;
     const recording = now(saver), chosen = selected === saver.id;
+    let audioTrack = recording?.audio;
     const at = recording ? performance.now() : 0;
     if (recording) note(() => { recording.at = at; });
     return Object.freeze<Saver>({
       selected: chosen,
+      get audioFormat() { return saver.audioFormat; },
       file: recording?.file ?? null,
       get playing() { return performing; },
       get seconds() {
@@ -336,6 +354,7 @@ export default (api: Surroundings) => {
       },
       get busy() { return begun || saver.takes.size > 0; },
       get name() { return name ?? saver.name; },
+      get remark() { return saver.film?.turn === saver.turn ? saver.film.remark ?? null : null; },
       get saved() { return saver.film ? fileAddress(saver.film.at) : null; },
       trigger(pressed, input, file, check) {
         if (chosen) {
@@ -357,16 +376,50 @@ export default (api: Surroundings) => {
         if (recording) return stop ? "stop" : null;
         return start && !reason ? "start" : null;
       },
-      start(path: string, argument?: string, audio = false) {
+      start(path: string, argument?: string, audio = false, codec?: string) {
         const file = resolve(fileName(path)), began = performance.now();
         [on, begun, name] = [true, true, basename(file)];
+        const ending = extname(file).slice(1).toLowerCase(), film = films.has(ending);
+        const opus = ending === "opus" || codec === "opus";
+        const limit = opus || ["mp3", "wma", "ac3"].includes(ending) ? standard : Infinity;
+        const through = sample(began, standard);
+        const track: Track | undefined = audio ? { saver, through, until: through, opus, limit, rate: film ? standard : undefined } : undefined;
+        audioTrack = track;
         note(() => {
           finish(now(saver));
           api.changed(saver.id);
           saver.trouble = null;
           saver.warning = undefined;
-          const through = sample(began), track = audio ? { saver, through, until: through } : undefined;
-          if (open(saver, path, file, ++saver.turn, began, track, argument)) saver.name = basename(file);
+          saver.audioFormat = undefined;
+          if (open(saver, path, file, ++saver.turn, began, track, argument, codec)) saver.name = basename(file);
+        });
+      },
+      whole(worker, { writer, value }) {
+        note(() => {
+          const take = now(saver);
+          if (!take?.channel) return;
+          const done = (error?: unknown) => {
+            take.trouble = error;
+            take.writer?.terminate();
+            take.writer = undefined;
+            touch(saver.id);
+          };
+          try {
+            const connect: (url: URL) => Worker = Reflect.get(globalThis, Symbol.for("gemma.connect"));
+            const own = take.writer = connect(worker);
+            own.onmessage = ({ data: { size, warning, error } }) => {
+              if (own !== take.writer) return;
+              if (!error) tell(take, { stored: [0, size, 0] });
+              if (warning) saver.warning = warning;
+              done(error);
+            };
+            own.addEventListener("error", event => {
+              if (own === take.writer) done(event.message || "The file could not be written.");
+            });
+            own.postMessage({ writer: writer.href, value, path: take.path, ring: take.channel.ring.file });
+          } catch (error) {
+            done(error);
+          }
         });
       },
       picture(handle: Picture | null, paper?: Paper) {
@@ -380,11 +433,25 @@ export default (api: Surroundings) => {
       },
       sound(value: Sound | null) {
         if (value && !isSound(value)) fail("saver", "expected a sound");
-        const { first, count, live } = span(standard);
+        const track = audioTrack;
+        if (!track || !value && track.rate === undefined) return;
+        const source = value && api.original(value);
+        const hz = source?.rate ?? value?.rate ?? standard;
+        const rate = track.rate ?? (track.opus ? standard : Math.min(hz, track.limit));
+        const { first, count, live } = span(rate);
+        const mono = !!source?.mono;
+        const samples = source && source.rate === rate && value?.rate !== rate ? source.read(first, count) : null;
+        const block = { first, count, value: samples ? { samples, rate } : value };
         note(() => {
           const take = now(saver);
-          if (!take?.audio) return;
-          const track = take.audio, block = { first, count, value };
+          if (take?.audio !== track) return;
+          if (track.rate === undefined) {
+            track.rate = rate;
+            track.through = track.until = sample(take.began, rate);
+            tell(take, { rate: [rate, mono] });
+            saver.audioFormat = `${hz !== rate ? hz + " → " : ""}${rate} Hz · ${mono ? "Mono" : "Stereo"}`;
+            touch(saver.id);
+          }
           if (track.pending) append(take, track, track.pending, first);
           track.pending = live ? undefined : block;
           if (live) append(take, track, block, first + count);
@@ -524,7 +591,7 @@ export default (api: Surroundings) => {
     expose(id: string, add: (handle: Picture | null) => Picture | null | undefined) {
       for (const saver of savers.values()) if (saver.id === id) {
         const take = now(saver);
-        if (!take || take.format !== "nv12") continue;
+        if (!take?.film) continue;
         const handle = add(take.given ?? null);
         if (handle !== undefined) take.wanted = { handle, time: passed(take) };
       }
@@ -566,6 +633,8 @@ export default (api: Surroundings) => {
     },
     clear() {
       each(take => {
+        take.writer?.terminate();
+        take.writer = undefined;
         if (take.channel) channel.shut(take.channel);
         closing.done(take);
       });

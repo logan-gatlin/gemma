@@ -176,13 +176,13 @@ export default (api: Shared & Values & Kinds & Media) => {
     alone: "Gemma's program for cameras and screens, gemma-live, is missing",
   };
   const film = make.film({ ...reels, program: programs.film, first: () => !!watch.node?.draft?.ticking && !!watch.node.clock?.elapsed && !watch.node.clock.tick }), eyes = make.live({ ...reels, viewer });
-  const sound = make.sound({ ...reels, name: fileName, channel, sharing, program: programs.save, exact: () => !!graph.compiled, ticking: () => !!watch.node?.draft?.ticking });
+  const sound = make.sound({ ...reels, snapshot, name: fileName, channel, sharing, program: programs.save, exact: () => !!graph.compiled, ticking: () => !!watch.node?.draft?.ticking });
   function span(rate: number, shifted = false) {
     hold();
     clocks.note();
     return clocks.span(rate, undefined, shifted);
   }
-  const savers = make.saver({ ...reels, changed: id => graph.live.state.changed?.add(id), channel, sharing, closing: api.closing, watch, passes: clocks.note, trace: error => trace(error), copy, printFormat: api.printFormat, isSound: api.isSound, span, warned, program: programs.save });
+  const savers = make.saver({ ...reels, original: sound.original, changed: id => graph.live.state.changed?.add(id), channel, sharing, closing: api.closing, watch, passes: clocks.note, trace: error => trace(error), copy, printFormat: api.printFormat, isSound: api.isSound, span, warned, program: programs.save });
 
   function own(name: string, flag?: "saves" | "ahead" | "background") {
     const draft = watch.node?.draft?.runner ? watch.node.draft : fail(name, "only execute can use it");
@@ -282,6 +282,15 @@ export default (api: Shared & Values & Kinds & Media) => {
       step.media.tells = true;
       return step.cabled.includes(output);
     },
+    sourceFile(input: string) {
+      const frame = watch.node, source = frame?.step?.entry?.sources?.[input];
+      if (!frame || !source) return;
+      frame.step.media.names = true;
+      const { samples, observed = samples } = graph.live.state;
+      const result = (frame.draft?.calls?.samples ?? observed).get(source.node);
+      const file = result?.inputs?.file ?? (frame.draft?.plan ?? graph.live.plan).get(source.node)?.locals.file;
+      return typeof file === "string" ? file : undefined;
+    },
     sourceTitle(input: string) {
       const step = watch.node?.step, source = step?.entry.sources[input];
       const group = step?.entry.sourceGroups?.[input];
@@ -296,7 +305,20 @@ export default (api: Shared & Values & Kinds & Media) => {
       return input + "." + JSON.stringify([source?.node, source?.port]);
     },
     soundSpan: (rate: number) => span(rate, true),
+    scanFile: () => programs.save,
+    scanWorker(url: URL) {
+      return Reflect.get(globalThis, Symbol.for("gemma.connect"))(url);
+    },
+    scanColumn(data: Float64Array, count: number) {
+      lists.plain(data, count);
+    },
     soundFile: sound.open, openFilm: film.open,
+    async imageFile(path: string, signal?: AbortSignal) {
+      if (!programs.readPicture) throw Error("A web page can't open this kind of picture. Use PNG or JPEG.");
+      const picture = await programs.readPicture(programs.film, path, signal);
+      api.decoded(picture.data);
+      return picture;
+    },
     async vectorFile(bytes: Uint8Array, signal: AbortSignal) {
       const reader = Bun.spawn([programs.save, "vector-file"], { stdin: bytes, stdout: "pipe", stderr: "pipe", windowsHide: true, signal });
       const [code, data, error] = await Promise.all([reader.exited, new Response(reader.stdout).text(), new Response(reader.stderr).text()]);
@@ -582,6 +604,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (local) local.lengths = lengths;
     }
     const full = checkedOutputs(kinds, row);
+    lists.carrySurvey(api, draft.inputs, full);
     const value = outlets ? api.portioned(outputs, full) : full;
     draft.answered = answer !== undefined;
     if (runner.def.local && remembers(runner)) pictures.retain(runner.def.local.node);

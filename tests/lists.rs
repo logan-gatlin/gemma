@@ -124,3 +124,44 @@ async fn a_text_is_split_at_a_mark() {
     let found = split(json!({"at":"Mark"}), json!({"text":"a, b,,c "}));
     assert_eq!(found["parts"], json!(["a", " b", "", "c "]));
 }
+
+#[tokio::test]
+async fn filtering_survey_points_keeps_their_coordinates_and_classification() {
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register("filter", library_node("filter"))
+        .await
+        .unwrap();
+    engine
+        .fixture(
+            "survey",
+            "export default class {
+                static test = 'out places:points(position:vector3,classification:number) keep:boolean[]';
+                execute() { return {
+                    places: {length:3,position:[-500,0,0,0,0,0,500,0,0],classification:[2,5,6],survey:{center:[5123457,0,0],scale:500}},
+                    keep:[true,false,true]
+                }; }
+            }",
+        )
+        .unwrap();
+    engine
+        .fixture(
+            "measure",
+            "export default class {
+                static test = 'in places:points(position:vector3,classification:number); out x:number[] classes:number[]';
+                execute({places}) {
+                    const {center,scale}=places.survey;
+                    return {x: Array.from(places.position).filter((_,i)=>i%3===0).map(x=>x/scale+center[0]),classes:Array.from(places.classification)};
+                }
+            }",
+        )
+        .unwrap();
+    let g = graph(json!({
+        "source":{"kind":"survey"},
+        "filter":{"kind":"filter","inputs":{"list":"source.places","keep":"source.keep"}},
+        "seen":{"kind":"measure","inputs":{"places":"filter.kept"}}
+    }));
+    let result = engine.compile(&g).unwrap().run().unwrap();
+    assert_eq!(result["seen"]["x"], json!([5123456, 5123458]));
+    assert_eq!(result["seen"]["classes"], json!([2, 6]));
+}

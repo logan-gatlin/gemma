@@ -1,3 +1,4 @@
+import { dataRefusal } from "../src/reach.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
 
 export type Realm = Record<string | symbol, unknown>;
@@ -337,7 +338,12 @@ export const stored = (name: string) => `${cache.slice(1)}/gemma/kept/${new Cryp
 
 const same = (a: unknown, b: unknown): boolean => a === b || !!a && !!b && typeof a === "object" && typeof b === "object" && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key => same(Reflect.get(a, key), Reflect.get(b, key)));
 const sockets = Object.fromEntries(["connect", "listen", "serve", "udpSocket"].map(name => [name, () => absent(cant.network)]));
-export const Bun = hollow("programs", { ...sockets, hash, CryptoHasher, deepEquals: same, nanoseconds: () => performance.now() * 1e6, sleep: (ms: number) => new Promise(done => setTimeout(done, ms)), isMainThread: true });
+export const Bun = hollow("programs", {
+  ...sockets, hash, CryptoHasher, deepEquals: same, nanoseconds: () => performance.now() * 1e6, sleep: (ms: number) => new Promise(done => setTimeout(done, ms)), isMainThread: true,
+  get YAML() { return absent(dataRefusal); },
+  get TOML() { return absent(dataRefusal); },
+  get Archive() { return absent(dataRefusal); },
+});
 
 export function sources({ asset, webgpu, mode, memory = { totalmem: () => 2 ** 32, freemem: () => absent("A web page can't measure the memory") } }: Sources) {
   const file = (url: string | URL) => /^file:\/\//i.test(String(url)) ? decodeURIComponent(new URL(url).pathname) : String(url);

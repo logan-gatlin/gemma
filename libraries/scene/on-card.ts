@@ -1,3 +1,5 @@
+import { upright } from "./orientation.ts";
+export { upright } from "./orientation.ts";
 import type { Numbers, Picture, Vector3 } from "@gemma/core";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 
@@ -5,7 +7,7 @@ type Names = readonly string[];
 export type Ends = readonly [from: Data, to: Data, opacity: Data | null];
 const { ceil, PI } = Math, none = new Float32Array(4);
 
-export const group = 256, row = 20, upright = 1e-6;
+export const group = 256, row = 20;
 export const real = "fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }";
 export const axes = `${real}
 fn or(v: vec3f, other: vec3f) -> vec3f { return select(other, v, gemmaReal(v)); }

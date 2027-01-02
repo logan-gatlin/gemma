@@ -65,15 +65,15 @@ fn own(path: &Path) -> bool {
     let homes = [dirs::cache_dir(), dirs::data_local_dir()];
     let made = homes.into_iter().flatten().map(|dir| dir.join("gemma"));
     let shipped = libraries().map(Path::to_owned);
-    made.chain(shipped).any(inside) || {
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let home = dirs::home_dir().filter(|home| home.starts_with(checkout));
-        !SHIPPED
-            && [checkout.to_owned(), checkout.join("target")]
+    made.chain(shipped).any(inside)
+        || !SHIPPED && {
+            let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let home = dirs::home_dir().filter(|home| home.starts_with(checkout));
+            [checkout.to_owned(), checkout.join("target")]
                 .into_iter()
                 .any(inside)
-            && !home.is_some_and(inside)
-    }
+                && !home.is_some_and(inside)
+        }
 }
 
 pub fn kept(name: &str) -> Option<PathBuf> {

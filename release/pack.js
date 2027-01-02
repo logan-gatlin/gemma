@@ -44,6 +44,7 @@ const texts = place => readdirSync(place)
 const rule = "\n\n" + "-".repeat(80) + "\n\n";
 
 shelf("Gemma", read("LICENSE"));
+for (const name of ["assimp", "ufbx"]) shelf(name, read(`release/${name}-LICENSE.txt`));
 shelf("Bun", read("bundle/BUN-LICENSE.txt"));
 for (const file of ["assets/fonts/AdwaitaSans", "assets/fonts/CascadiaMono", "assets/fonts/Besley", "libraries/graphics/fonts/NotoSans"]) shelf(basename(file), read(`${file}-LICENSE.txt`));
 shelf("Cable sounds", read("assets/cables/LICENSE.txt"));
@@ -54,7 +55,7 @@ const part = name => `${work}/${system}/media-work/${readdirSync(`${work}/${syst
 const nvidia = read(`${part("nv-codec-headers")}/include/ffnvcodec/nvEncodeAPI.h`).split("*/")[0].replace(/^\/?[ *]+/gm, "");
 const found = `The complete source, with the script that builds it: https://gemma.logan.md/${place}/${source}`;
 shelf("FFmpeg libraries", [`The files in ${mac ? "Frameworks" : "lib"} are FFmpeg under the LGPL. You may replace them with your own.\n${found}`, read(`${part("ffmpeg")}/COPYING.LGPLv2.1`), "dav1d", read(`${part("dav1d")}/COPYING`), "libvpx", ...texts(part("libvpx")), read(`${part("libvpx")}/PATENTS`), "nv-codec-headers", nvidia].join(rule));
-shelf("ffmpeg program", [`The program ffmpeg is FFmpeg with x264 under the GPL. Gemma starts it as a program of its own.\n${found}`, read(`${part("ffmpeg")}/COPYING.GPLv2`), "dav1d", read(`${part("dav1d")}/COPYING`), "nv-codec-headers", nvidia].join(rule));
+shelf("ffmpeg program", [`The program ffmpeg is FFmpeg with x264 under the GPL. Gemma starts it as a program of its own.\n${found}`, read(`${part("ffmpeg")}/COPYING.GPLv2`), ...["lame", "libwebp", "libogg", "libvorbis", "snappy", "libaom", "opus", "libtheora", "libvpx"].flatMap(name => [name, ...texts(part(name))]), ...["libaom", "libvpx", "libwebp"].map(name => read(`${part(name)}/PATENTS`)), "dav1d", read(`${part("dav1d")}/COPYING`), "nv-codec-headers", nvidia].join(rule));
 
 const packages = [modules, `${types}/node_modules`].flatMap(modules => readdirSync(modules)
   .flatMap(name => name.startsWith("@") ? readdirSync(`${modules}/${name}`).map(inner => `${name}/${inner}`) : [name])
@@ -78,6 +79,10 @@ const said = new Map(), silent = [];
 for (const crate of crates.sort((a, b) => a.name < b.name ? -1 : 1)) {
   const place = join(crate.manifest_path, ".."), file = crate.license_file && relative(".", join(place, crate.license_file));
   const all = [...new Set([...texts(place), ...(file && existsSync(file) ? [read(file)] : [])])];
+  if (crate.name === "alloc-stdlib" && !all.length) {
+    const sibling = crates.find(other => other.name === "alloc-no-stdlib" && other.repository === crate.repository);
+    if (sibling) all.push(...texts(join(sibling.manifest_path, "..")));
+  }
   if (!all.length) silent.push(crate);
   for (const text of all) said.set(text, [...said.get(text) ?? [], crate]);
 }

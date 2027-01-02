@@ -6,6 +6,7 @@ import lists from "./lists.ts";
 import nodes from "./nodes.ts";
 import inspector from "./inspect.ts";
 import { builtIn, CORE, steer, type Places } from "./resolution.ts";
+import { readPicture } from "./still.ts";
 import makeSharing from "./sharing.ts";
 import telling from "./telling.ts";
 import toolkit from "./ui.ts";
@@ -395,7 +396,7 @@ async function handle(request: Request): Promise<Result> {
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
         make: factories(totalmem() / 4, reduce), inspector,
-        core: shipped, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget,
+        core: shipped, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: { ...arg.programs, readPicture }, office: openOffice, calm: !budget,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));

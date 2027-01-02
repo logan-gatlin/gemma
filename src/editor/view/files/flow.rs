@@ -131,6 +131,9 @@ impl Errand {
         let ending = self.ending();
         let given = path.extension();
         let given = given.is_some_and(|given| given.eq_ignore_ascii_case(ending));
+        if self == Self::Picture && crate::file_kinds::picture(&path).is_some() {
+            return path;
+        }
         if self != Self::Target && !given {
             path.as_mut_os_string().push(self.suffix());
         } else if self == Self::Page {

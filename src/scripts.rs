@@ -9,11 +9,12 @@ pub type Code = BTreeMap<PathBuf, Vec<u8>>;
 pub type Texts = BTreeMap<String, String>;
 
 const ORDER: &str = "ui/order.json";
-pub const CORE: [(&str, &str); 5] = [
+pub const CORE: [(&str, &str); 6] = [
     ("core", "libraries/core/index.ts"),
     ("internal", "libraries/core/internal.ts"),
     ("transfer", "libraries/core/transfer.ts"),
     ("blocks", "libraries/core/blocks.ts"),
+    ("files", "libraries/core/files.json"),
     ("r128", "libraries/core/r128.ts"),
 ];
 const TOOLKIT: &str = "
@@ -243,6 +244,7 @@ mod shipped {
     #[folder = "libraries/core/"]
     #[prefix = "libraries/core/"]
     #[include = "*.ts"]
+    #[include = "files.json"]
     struct Core;
 
     pub fn code() -> Code {

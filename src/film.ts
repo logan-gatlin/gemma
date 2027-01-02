@@ -1,4 +1,4 @@
-import { fileName } from "../libraries/core/internal.ts";
+import { fileName, frameRate } from "../libraries/core/internal.ts";
 import type { Picture } from "../libraries/core/index.ts";
 import type { Film } from "../libraries/core/internal.ts";
 import type { Exposed, Plane } from "../libraries/graphics/develop.ts";
@@ -6,7 +6,7 @@ import type { Line, Reader } from "./helper.ts";
 import type { Fail, RanAt, Reels } from "./types.ts";
 
 type Span = readonly [from: number, to: number, parts: readonly Plane[]];
-interface Reel extends Omit<Exposed, "parts"> { readonly seconds: number }
+interface Reel extends Omit<Exposed, "parts"> { readonly seconds: number; readonly unrated?: boolean; readonly rate: number }
 interface Wish { readonly at: number; readonly back: boolean; readonly still: boolean }
 interface Seen { stamp?: string; facts: Reel | null; held: Map<number, Span>; slots?: number; wish?: Wish; shown?: { readonly span: Span; readonly turn: number; readonly picture: Picture }; face?: Reel | null; asks?: boolean }
 interface News extends Line { readonly facts?: Reel; readonly slots?: number; readonly changed?: boolean; readonly slot: number; readonly from: number; readonly to: number; readonly parts: readonly Plane[] }
@@ -140,10 +140,11 @@ export default (api: Reels & { readonly program: string; first(): boolean; stamp
     if (!reader.face && api.first()) hold(reader, () => !!reader.face);
     if (!reader.face) return null;
     const [width, height] = graphics("develop.ts").sizeOf(reader.face);
+    const scale = reader.face.unrated ? frameRate() / reader.face.rate : 1;
     return Object.freeze({
-      width, height, seconds: reader.face.seconds,
-      show: (seconds: number) => show(reader, seconds),
-      ready: (seconds: number) => !!reader.facts && reader.shown?.turn === reader.turn && covers(reader.shown.span, point(seconds)),
+      width, height, seconds: reader.face.seconds / scale,
+      show: (seconds: number) => show(reader, seconds * scale),
+      ready: (seconds: number) => !!reader.facts && reader.shown?.turn === reader.turn && covers(reader.shown.span, point(seconds * scale)),
     });
   }
 

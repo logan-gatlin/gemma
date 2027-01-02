@@ -21,10 +21,11 @@ export async function engine(files) {
   const wrong = lacking();
   for (const file of ["checker.js", "typescript.txt"]) files.set("engine/" + file, { from: at("target/website-engine", file) });
   files.set("engine/gemma.wasm", { from: wasm });
-  const code = [...new Set([...scripts("src"), ...reached("src/bun.ts")])], own = [...code, ...toolkit, "website/make/given.ts", "target/website-engine/checker.js"], now = digest + [...own, "src/bun/mod.rs", "target/website-engine/gemma_page.wasm"].map(file => statSync(at(file)).mtimeMs).join();
+  const code = [...new Set([...scripts("src"), ...reached("src/bun.ts")])], own = [...code, ...toolkit, "libraries/core/files.json", "website/make/given.ts", "target/website-engine/checker.js"], now = digest + [...own, "src/bun/mod.rs", "target/website-engine/gemma_page.wasm"].map(file => statSync(at(file)).mtimeMs).join();
   if (now !== stamp) {
     const { ui, plain, prelude } = kit();
     const { "src/bun.ts": host, ...rest } = gathered(code);
+    rest["libraries/core/files.json"] = `export default ${text(at("libraries/core/files.json"))}`;
     const given = await verified({ "given.ts": text(at("website/make/given.ts")) });
     made = { given, files: rest, plain, prelude, toolkit: `export default function (current\n) {\n${ui}\n}\n`, endless: /const ENDLESS: &str = "([^"]+)"/.exec(text(at("src/bun/mod.rs")))[1], libraries: Object.fromEntries(shipped.map(({ id, nodes }) => [id, { nodes: { ...nodes }, exports: JSON.parse(text(at("libraries", id, "package.json"))).exports ?? {} }])) };
     stamp = now;

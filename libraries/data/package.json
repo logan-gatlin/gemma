@@ -5,10 +5,18 @@
   "description": "Read and write files, and take values out of them",
   "peerDependencies": {
     "@gemma/core": "^0.1.0",
+    "@gemma/scene": "^0.1.0",
+    "@gemma/graphics": "^0.1.0",
     "@gemma/ui": "^0.1.0"
   },
   "peerDependenciesMeta": {
     "@gemma/core": {
+      "optional": true
+    },
+    "@gemma/scene": {
+      "optional": true
+    },
+    "@gemma/graphics": {
       "optional": true
     },
     "@gemma/ui": {

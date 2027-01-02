@@ -1,3 +1,5 @@
+pub mod still;
+mod still_psd;
 pub mod video;
 
 use ffmpeg_sys_next::*;
@@ -38,6 +40,7 @@ pub struct Part {
 
 #[derive(Clone, Serialize)]
 pub struct Facts {
+    pub unrated: bool,
     pub seconds: f64,
     pub rate: f64,
     pub width: i32,
@@ -50,6 +53,14 @@ pub struct Facts {
     pub primaries: String,
     pub curve: String,
     pub siting: [f64; 2],
+}
+
+impl Part {
+    pub fn rgba(facts: &Facts) -> (Vec<Self>, usize) {
+        let (parts, size) =
+            lay((AVPixelFormat::AV_PIX_FMT_RGBA, facts.width, facts.height)).unwrap();
+        (parts, size.next_multiple_of(ROW))
+    }
 }
 
 struct Frame(*mut AVFrame);
@@ -143,6 +154,7 @@ impl Codec {
         unsafe {
             let made = Self(avcodec_alloc_context3(codec));
             avcodec_parameters_to_context(made.0, (*stream).codecpar);
+            (*made.0).max_pixels = 1 << 26;
             (*made.0).pkt_timebase = (*stream).time_base;
             (*made.0).flags |= AV_CODEC_FLAG_COPY_OPAQUE as i32;
             made
@@ -195,11 +207,12 @@ impl Codec {
 }
 
 struct Source {
+    unrated: bool,
     format: *mut AVFormatContext,
     stream: *mut AVStream,
     packet: Packet,
     #[cfg(windows)]
-    input: input::Input,
+    input: Option<input::Input>,
 }
 
 impl Drop for Source {
@@ -215,6 +228,8 @@ struct Turn {
 }
 
 pub struct Reader {
+    mask: Option<Box<Reader>>,
+    selected: i32,
     path: PathBuf,
     source: Source,
     codec: Codec,
@@ -333,26 +348,154 @@ fn device(codec: *const AVCodec) -> Option<*mut AVBufferRef> {
     })
 }
 
+pub fn sequence(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| CString::new(name.as_encoded_bytes()).ok())
+        .is_some_and(|name| unsafe { av_filename_number_test(name.as_ptr()) != 0 })
+        && !path.is_file()
+}
+
+pub fn identify(path: &Path) -> Option<&'static str> {
+    let mut source = Source::open(path).ok()?;
+    unsafe {
+        let mut audio = false;
+        let mut video = None;
+        for &stream in source.streams() {
+            let codec = &*(*stream).codecpar;
+            if codec.codec_type == AVMediaType::AVMEDIA_TYPE_AUDIO {
+                audio = true;
+            }
+            if codec.codec_type == AVMediaType::AVMEDIA_TYPE_VIDEO
+                && (*stream).disposition & AV_DISPOSITION_ATTACHED_PIC == 0
+            {
+                video.get_or_insert(stream);
+            }
+        }
+        let Some(stream) = video else {
+            return audio.then_some("sound");
+        };
+        let brand = tag((*source.format).metadata, c"major_brand");
+        if matches!(brand.as_deref(), Some("avif" | "avis")) {
+            return Some(if source.animation().is_some() {
+                "film"
+            } else {
+                "image"
+            });
+        }
+        let format = word((*(*source.format).iformat).name);
+        if matches!(format.as_str(), "gif" | "apng" | "webp_anim") {
+            source.stream = stream;
+            source.read()?;
+            return Some(if source.read().is_some() {
+                "film"
+            } else {
+                "image"
+            });
+        }
+        Some(if format.ends_with("_pipe") || format == "image2" {
+            "image"
+        } else {
+            "film"
+        })
+    }
+}
+
+fn sequence_rate(path: &Path) -> Option<CString> {
+    use std::io::Read as _;
+    let pattern = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    let mut name = vec![0; pattern.as_bytes().len() + 32];
+    let header = (0..5).find_map(|n| {
+        let result = unsafe {
+            av_get_frame_filename(
+                name.as_mut_ptr().cast(),
+                name.len() as i32,
+                pattern.as_ptr(),
+                n,
+            )
+        };
+        if result < 0 {
+            return None;
+        }
+        let file = CStr::from_bytes_until_nul(&name).ok()?.to_str().ok()?;
+        let mut bytes = Vec::new();
+        std::fs::File::open(file)
+            .ok()?
+            .take(65536)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        Some(bytes)
+    })?;
+    let tag = b"framesPerSecond";
+    let start = header.windows(tag.len()).position(|s| s == tag)? + tag.len();
+    let rest = &header[start..];
+    let (num, den) = if let Some(bytes) = rest.strip_prefix(b"\0rational\0\x08\0\0\0") {
+        (
+            u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?),
+            u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?),
+        )
+    } else {
+        let text = rest.strip_prefix(b"=")?;
+        let n = text
+            .iter()
+            .take_while(|c| c.is_ascii_digit() || **c == b'/')
+            .count();
+        let (a, b) = std::str::from_utf8(&text[..n]).ok()?.split_once('/')?;
+        (a.parse().ok()?, b.parse().ok()?)
+    };
+    if !(0.01..=1000.).contains(&(f64::from(num) / f64::from(den))) {
+        return None;
+    }
+    CString::new(format!("{num}/{den}")).ok()
+}
+
 impl Source {
     fn open(path: &Path) -> Result<Self, String> {
         let name = CString::new(path.as_os_str().as_encoded_bytes()).map_err(|_| STRANGE)?;
         let mut source = Self {
+            unrated: false,
             format: null_mut(),
             stream: null_mut(),
             packet: Packet::new(),
             #[cfg(windows)]
-            input: input::Input::open(path).ok_or(STRANGE)?,
+            input: if sequence(path) {
+                None
+            } else {
+                Some(input::Input::open(path).ok_or(STRANGE)?)
+            },
         };
         unsafe {
             #[cfg(windows)]
-            {
+            if let Some(input) = &source.input {
                 source.format = avformat_alloc_context();
                 if source.format.is_null() {
                     return Err(STRANGE.into());
                 }
-                (*source.format).pb = source.input.0;
+                (*source.format).pb = input.0;
             }
-            if avformat_open_input(&mut source.format, name.as_ptr(), null(), null_mut()) < 0
+            let mut options = null_mut();
+            let format = if sequence(path) {
+                let rate = sequence_rate(path);
+                source.unrated = rate.is_none();
+                av_dict_set(
+                    &mut options,
+                    c"framerate".as_ptr(),
+                    rate.as_deref().unwrap_or(c"60").as_ptr(),
+                    0,
+                );
+                av_dict_set(
+                    &mut options,
+                    c"pattern_type".as_ptr(),
+                    c"sequence".as_ptr(),
+                    0,
+                );
+                av_find_input_format(c"image2".as_ptr())
+            } else {
+                null()
+            };
+            let opened =
+                avformat_open_input(&mut source.format, name.as_ptr(), format, &mut options);
+            av_dict_free(&mut options);
+            if opened < 0
                 || !source.told() && avformat_find_stream_info(source.format, null_mut()) < 0
             {
                 return Err(STRANGE.into());
@@ -388,11 +531,42 @@ impl Source {
             )
     }
 
-    fn choose(&mut self) -> Result<(*const AVCodec, bool), String> {
+    fn animation(&self) -> Option<(i32, Option<i32>)> {
+        unsafe {
+            let brand = tag((*self.format).metadata, c"major_brand")?;
+            if !matches!(brand.as_str(), "avif" | "avis") {
+                return None;
+            }
+            let mut color = None;
+            let mut alpha = None;
+            for &stream in self.streams() {
+                let codec = &*(*stream).codecpar;
+                if codec.codec_id != AVCodecID::AV_CODEC_ID_AV1 || (*stream).nb_frames <= 1 {
+                    continue;
+                }
+                if [
+                    AVPixelFormat::AV_PIX_FMT_GRAY8,
+                    AVPixelFormat::AV_PIX_FMT_GRAY10LE,
+                    AVPixelFormat::AV_PIX_FMT_GRAY12LE,
+                    AVPixelFormat::AV_PIX_FMT_GRAY16LE,
+                ]
+                .iter()
+                .any(|p| *p as i32 == codec.format)
+                {
+                    alpha = Some((*stream).index);
+                } else if color.is_none() {
+                    color = Some((*stream).index);
+                }
+            }
+            Some((color?, alpha))
+        }
+    }
+
+    fn choose(&mut self, selected: i32) -> Result<(*const AVCodec, bool), String> {
         unsafe {
             let mut codec = null();
             let kind = AVMediaType::AVMEDIA_TYPE_VIDEO;
-            let index = av_find_best_stream(self.format, kind, -1, -1, &mut codec, 0);
+            let index = av_find_best_stream(self.format, kind, selected, -1, &mut codec, 0);
             if index < 0 {
                 return Err(if index == AVERROR_DECODER_NOT_FOUND {
                     "FFmpeg cannot decode the picture of this file".into()
@@ -449,9 +623,46 @@ impl Source {
 
 impl Reader {
     pub fn open(path: &Path) -> Result<(Self, Option<Picture>), String> {
-        let mut source = Source::open(path)?;
-        let (own, clear) = source.choose()?;
+        let source = Source::open(path)?;
+        let (selected, mask) = source.animation().unwrap_or((-1, None));
+        let (mut reader, first) = Self::track(path, source, selected)?;
+        if let Some(index) = mask {
+            let (alpha, _) = Self::track(path, Source::open(path)?, index)?;
+            if alpha.shape.1 != reader.shape.1 || alpha.shape.2 != reader.shape.2 {
+                return Err(STRANGE.into());
+            }
+            reader.facts.alpha = true;
+            reader.clear = true;
+            reader.size += alpha.size;
+            reader.mask = Some(Box::new(alpha));
+        }
+        Ok((reader, first))
+    }
+
+    fn track(
+        path: &Path,
+        mut source: Source,
+        selected: i32,
+    ) -> Result<(Self, Option<Picture>), String> {
+        let (own, clear) = source.choose(selected)?;
+        let kind = word(unsafe { (*(*source.format).iformat).name });
+        let duration = if matches!(kind.as_str(), "apng" | "webp_anim") {
+            let mut ticks = 0i64;
+            for frame in 0..=1_000_000 {
+                let Some(packet) = source.read() else { break };
+                if frame == 1_000_000 {
+                    return Err("There are too many frames in this animation".into());
+                }
+                ticks = ticks.saturating_add(unsafe { (*packet.0).duration }.max(0));
+            }
+            source = Source::open(path)?;
+            source.choose(selected)?;
+            (ticks > 0).then_some(ticks as f64 * unsafe { av_q2d((*source.stream).time_base) })
+        } else {
+            None
+        };
         let stream = source.stream;
+        let unrated = source.unrated;
         let first = source.read().ok_or(STRANGE)?;
         let still = Codec::new(own, stream)
             .threaded(FF_THREAD_SLICE)
@@ -472,12 +683,22 @@ impl Reader {
                 25.
             };
             let late = (*whole.iformat).flags & AVFMT_TS_DISCONT != 0;
-            let zero = if late && whole.start_time != AV_NOPTS_VALUE {
+            let zero = if matches!(kind.as_str(), "mpeg" | "flv" | "asf")
+                && (*stream).start_time != AV_NOPTS_VALUE
+            {
+                (*stream).start_time
+            } else if late && whole.start_time != AV_NOPTS_VALUE {
                 (whole.start_time as f64 / f64::from(AV_TIME_BASE) / unit).round() as i64
             } else {
                 0
             };
-            let seconds = film_length::picture_seconds(path)
+            let duration = if kind == "mpeg" && whole.duration > 0 {
+                Some(whole.duration as f64 / f64::from(AV_TIME_BASE))
+            } else {
+                duration
+            };
+            let seconds = duration
+                .or_else(|| film_length::picture_seconds(path))
                 .or_else(|| {
                     let lasts = (*stream).duration;
                     (lasts > 0).then_some(lasts as f64 * unit)
@@ -497,6 +718,8 @@ impl Reader {
             });
             Self {
                 path: path.to_owned(),
+                mask: None,
+                selected,
                 source,
                 codec,
                 own,
@@ -525,6 +748,7 @@ impl Reader {
                 shape: (AVPixelFormat::AV_PIX_FMT_NONE, 0, 0),
                 size: 0,
                 facts: Facts {
+                    unrated,
                     seconds: seconds.unwrap_or(0.),
                     rate,
                     width: 0,
@@ -809,7 +1033,7 @@ impl Reader {
                     .is_none_or(|(from, _)| *from > self.begins)
             {
                 self.source = Source::open(&self.path)?;
-                self.source.choose()?;
+                self.source.choose(self.selected)?;
                 self.codec.flush();
                 self.gave = false;
                 if !self.fill() {
@@ -884,7 +1108,36 @@ impl Reader {
         }
     }
 
+    fn mask_at(&mut self, picture: &Picture) -> Result<Option<(&mut Reader, Picture)>, String> {
+        let time = self.time(&picture.0);
+        let Some(mask) = &mut self.mask else {
+            return Ok(None);
+        };
+        if !mask.leads_to(time) {
+            mask.seek(time)?;
+        }
+        loop {
+            let (_, end, alpha) = mask.next().ok_or(STRANGE)?;
+            if end > time {
+                return Ok(Some((mask, alpha)));
+            }
+        }
+    }
+
     pub fn write(&mut self, picture: &Picture, bytes: &mut Vec<u8>) -> Result<Vec<Part>, String> {
+        let mut parts = self.planes(picture, bytes)?;
+        if let Some((mask, alpha)) = self.mask_at(picture)? {
+            let offset = bytes.len() - mask.size;
+            let mut data = Vec::new();
+            let mut plane = mask.planes(&alpha, &mut data)?[0];
+            plane.start += offset;
+            bytes[offset..].copy_from_slice(&data);
+            parts.push(plane);
+        }
+        Ok(parts)
+    }
+
+    fn planes(&mut self, picture: &Picture, bytes: &mut Vec<u8>) -> Result<Vec<Part>, String> {
         bytes.resize(self.size, 0);
         if let Some(parts) = self.fetch(picture.0.0, bytes) {
             return Ok(parts);
@@ -955,6 +1208,18 @@ impl Reader {
                 height,
                 1,
             );
+        }
+        if let Some((mask, alpha)) = self.mask_at(picture)? {
+            let mut data = Vec::new();
+            mask.shrink(&alpha, [width, height], &mut data)?;
+            for (pixel, gray) in bytes
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(data.as_chunks::<4>().0)
+            {
+                pixel[3] = gray[0];
+            }
         }
         Ok(())
     }

@@ -23,20 +23,25 @@ export function readStl(bytes: Uint8Array, name: string): Solid[] {
   const view = viewOf(bytes), count = bytes.length >= 84 ? view.getUint32(80, true) : -1;
   if (84 + 50 * count !== bytes.length && /^\s*solid/.test(text(bytes.subarray(0, 100)))) return written(text(bytes), name);
   if (count < 0 || 84 + 50 * count > bytes.length) throw damaged;
+  if (count > 10_000_000) throw "This model has too many triangles";
   const position = new Float32Array(9 * count);
   for (let i = 0, to = 0; i < count; i++) for (let k = 0; k < 9; k++) position[to++] = view.getFloat32(96 + 50 * i + 4 * k, true);
+  if (!position.every(Number.isFinite)) throw damaged;
   return [{ name, geometry: triangles(3 * count, { position: { data: position, width: 3 } }, { unit: 1 }) }];
 }
 
 function written(all: string, name: string) {
   return all.split(/^\s*endsolid.*$/m).flatMap(solid => {
     const data = Float32Array.from([...solid.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(([, ...point]) => point.map(Number)));
+    if (data.length % 9 || !data.every(Number.isFinite)) throw damaged;
     return data.length ? [{ name: /^\s*solid[ \t]+(\S.*)$/m.exec(solid)?.[1].trim() ?? name, geometry: triangles(data.length / 3, { position: { data, width: 3 } }, { unit: 1 }) }] : [];
   });
 }
 
 export function readPly(bytes: Uint8Array, name: string): Solid[] {
   const { elements, from, written, little } = openPly(bytes), view = viewOf(bytes);
+  const stored = elements.reduce((sum, element) => sum + element.fields.length * element.count, 0);
+  if (stored > 64_000_000 || stored > bytes.length - from || elements.some(e => e.count && !e.fields.length)) throw damaged;
   let at = from, words = 0;
   const all = written ? text(bytes.subarray(from)).trim().split(/\s+/) : null;
   const next: (kind: Field["kind"]) => number = all ? () => Number(all[words++]) : ([read, size]) => {
@@ -55,6 +60,7 @@ export function readPly(bytes: Uint8Array, name: string): Solid[] {
           continue;
         }
         const length = next(size), sides = name === "face" && /^vertex_ind/.test(property);
+        if (!Number.isSafeInteger(length) || length < 0 || length > bytes.length || sides && index.length + 3 * length > 30_000_006) throw damaged;
         for (let k = 0, first = 0, last = 0; k < length; k++) {
           const n = next(kind);
           if (!sides) continue;
@@ -95,6 +101,7 @@ export async function readObj(bytes: Uint8Array, name: string, { fetch, picture,
   const parts = new Map<string, ReturnType<typeof partOf> & { readonly title: string; readonly look: string }>();
   let title = "", look = "", part: ReturnType<typeof partOf> | null = null, group = 0;
   const all = objText(bytes);
+  let cornersLeft = 10_000_000;
   const at = (word: string | undefined, count: number) => word ? Number(word) > 0 ? Number(word) - 1 : count + Number(word) : -1;
   for (let from = 0, to; from < all.length; from = to + 1) {
     to = all.indexOf("\n", from);
@@ -110,12 +117,15 @@ export async function readObj(bytes: Uint8Array, name: string, { fetch, picture,
         const key = title + "\n" + look, known = parts.get(key) ?? { title, look, ...partOf() };
         parts.set(key, part = known);
       }
+      if (words.length < 4) throw damaged;
+      if ((cornersLeft -= 3 * (words.length - 3)) < 0) throw "This model has too many triangles";
       const own = part;
       const corners = words.slice(1).map((corner): Triple => {
         const [p, t, n] = corner.split("/");
         return [at(p, places.length / 3), at(t, uvs.length / 2), at(n, normals.length / 3)];
       });
       for (let k = 2; k < corners.length; k++) for (const [p, t, n] of [corners[0], corners[k - 1], corners[k]]) {
+        if (!Number.isSafeInteger(p) || p < 0) throw damaged;
         own.position.push(p);
         own.uv.push(t);
         own.normal.push(n);

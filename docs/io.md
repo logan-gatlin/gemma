@@ -452,6 +452,35 @@ export default class AddLine {
 Add line tracks the previous Add value and writes once per transition from off to on.
 Editing Line while Add stays on runs the node again without appending a duplicate.
 
+## File formats
+
+Connect a picture to Image on Save, sound to Sound, a mesh or scan to Model, and a drawing, path, or table to Data.
+Choose a file type on the card or type its ending in the file name.
+
+| Open with | Opens and saves | Opens only |
+| --- | --- | --- |
+| Image | `.png`, `.jpg`, `.jpeg`, `.jfif`, `.exr`, `.webp`, `.tif`, `.tiff`, `.avif`, `.gif`, `.aseprite`, `.ase`, `.bmp`, `.tga`, `.hdr`, `.rgbe`, `.qoi`, `.ico`, `.psd`, `.psb`, `.ppm`, `.pnm`, `.pam`, `.pgm`, `.pbm`, `.pfm`, `.jxl`, `.dds`, `.jp2`, `.j2k`, `.j2c`, `.jpc`, `.jpx`, `.dpx` | `.heic`, `.heif`, `.cin`, `.nef`, `.dng`, `.cr2`, `.cr3`, `.arw`, `.raf`, `.orf`, `.rw2`, `.apng` |
+| Video | `.mp4`, `.m4v`, `.mov`, `.webm`, `.mkv`, `.gif`, `.apng`, `.webp`, `.avif`, `.aseprite`, `.ase`, `.avi`, `.mpg`, `.mpeg`, `.ts`, `.m2ts`, `.mts`, `.mxf`, `.wmv`, `.flv`, `.ogv`, `.3gp`, `.vob`, `.dv` | — |
+| Sound | `.wav`, `.wave`, `.flac`, `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.aiff`, `.aif`, `.caf`, `.aac`, `.mka`, `.wma`, `.ac3`, `.wv`, `.tta`, `.w64`, `.au` | `.amr`, `.ape`, `.dsd`, `.dsf`, `.dff`, `.webm`, `.mkv`, `.mp4`, `.mov` |
+| Model | `.glb`, `.obj`, `.stl`, `.gltf`, `.ply`, `.fbx`, `.usdz`, `.usda`, `.usd`, `.dae`, `.3ds`, `.x3d`, `.off`, `.3mf`, `.amf`, `.wrl`, `.vrml` | `.usdc`, `.lwo`, `.blend` (Blender 2.76), `.vrm` |
+| Point Cloud | `.ply`, `.xyz`, `.pts`, `.las`, `.laz`, `.e57`, `.pcd`, `.splat`, `.spz`, `.sog`, `.ksplat`, `.csv`, `.txt` | `.ptx`, `.json` |
+| Vector File | `.svg` | — |
+| Load | `.json`, `.geojson`, `.csv`, `.tsv`, `.txt`, `.html`, `.htm`, `.md`, `.log`, `.srt`, `.vtt`, `.ics`, `.xml`, `.yaml`, `.yml`, `.toml`, `.xlsx`, `.rss`, `.atom`, `.gpx`, `.kml` | `.svg` |
+
+Use Image for the first picture in an animation or Video to play it.
+On Save, choose Still or Animation for GIF, WebP, AVIF, or Aseprite.
+For a sequence, choose Frames or use a name such as `frame%04d.png`.
+PNG, JPEG, TIFF, DPX, and EXR can all hold numbered frames.
+DPX stores 10 bits per color. DDS stores uncompressed RGBA, with half-float values at 16 bits.
+DV needs 720 × 576 pixels at 25 frames per second (PAL) or 720 × 480 at 29.97 (NTSC).
+Save adjusts the frame rate to match the picture size.
+
+Image opens the first page of a TIFF and the flat picture in a Photoshop file.
+For Nikon High Efficiency RAW files, Image shows the camera’s large JPEG when one is available.
+Use lossless compression on the camera to work with the raw light values.
+Load reads the first sheet of an Excel workbook as tab-separated text.
+Save writes one sheet with values.
+
 ## Save and Value Recorder triggers
 
 During playback, a value of `true` on Save’s `save` input or Value Recorder’s `record` input requests a start.

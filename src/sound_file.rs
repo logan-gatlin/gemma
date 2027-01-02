@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use std::{
     fs::File,
     io::{self, Seek, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
+    process::Stdio,
     sync::mpsc,
     thread,
     time::Duration,
@@ -21,11 +22,51 @@ enum Request {
 #[derive(Default)]
 struct Desk {
     sound: Option<Recording>,
+    converted: Option<tempfile::NamedTempFile>,
     survey: Option<Survey>,
     bytes: Vec<u8>,
 }
 
 impl Desk {
+    fn convert(&mut self, path: &Path) -> Result<Recording, String> {
+        let input = File::open(path).map_err(|e| e.to_string())?;
+        if !input.metadata().is_ok_and(|m| m.is_file()) {
+            return Err("This is not a sound file".into());
+        }
+        let folder = crate::keeping::recordings().map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let out = tempfile::Builder::new()
+            .suffix(".wav")
+            .tempfile_in(&folder)
+            .map_err(|e| e.to_string())?;
+        let limit = gemma_shared::system::room(&folder)
+            .unwrap_or(u64::MAX)
+            .saturating_sub(128 << 20)
+            .min(4_000_000_000);
+        if limit == 0 {
+            return Err("There is no room to unpack this sound.".into());
+        }
+        let settings = format!(
+            "-v error -y -protocol_whitelist fd -i fd: -map 0:a:0 -c:a pcm_f32le -fs {limit} -f wav fd:"
+        );
+        let status = gemma::helper("ffmpeg")
+            .args(settings.split_whitespace())
+            .stdin(input)
+            .stdout(out.reopen().map_err(|e| e.to_string())?)
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err("This file has no sound that Gemma can read".into());
+        }
+        if out.as_file().metadata().map_err(|e| e.to_string())?.len() >= limit {
+            return Err("This sound is too long to unpack.".into());
+        }
+        let sound = Recording::open(out.path())?;
+        self.converted = Some(out);
+        Ok(sound)
+    }
+
     fn answer(&mut self, line: &str, ring: &mut File) -> Result<Value, String> {
         let request =
             serde_json::from_str(line).map_err(|e| format!("Invalid sound request ({e})"))?;
@@ -33,9 +74,15 @@ impl Desk {
             self.survey = None;
             self.sound = None;
             ring.set_len(0).map_err(|e| e.to_string())?;
-            let sound = Recording::open(&path)?;
+            self.converted = None;
+            let sound = Recording::open(&path).or_else(|error| {
+                if !path.is_file() {
+                    return Err(error);
+                }
+                self.convert(&path)
+            })?;
             sound.check()?;
-            let info = json!({"rate":sound.rate, "frames":sound.frames, "seconds":sound.seconds, "chunk":CHUNK, "guard":APRON});
+            let info = json!({"mono":sound.mono,"rate":sound.rate, "frames":sound.frames, "seconds":sound.seconds, "chunk":CHUNK, "guard":APRON});
             self.sound = Some(sound);
             return Ok(info);
         }
@@ -89,7 +136,6 @@ fn run(mut words: impl Iterator<Item = String>) -> io::Result<()> {
                 return;
             }
         }
-        std::process::exit(0);
     })?;
     for line in requests {
         let answer = match gemma_shared::work(|| desk.answer(&line, &mut ring)) {
@@ -117,4 +163,91 @@ pub fn command(words: impl Iterator<Item = String>) -> i32 {
         return 1;
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::saving::{SoundWriter, mend, sound_codec};
+
+    #[test]
+    fn uncompressed_recordings_keep_the_rate_and_both_channels() {
+        check_recordings(&["wav 16", "wav 24", "wav float", "aiff", "caf", "w64", "au"]);
+    }
+
+    #[test]
+    fn compressed_recordings_keep_the_rate_and_both_channels() {
+        check_recordings(&[
+            "flac", "mp3", "m4a", "m4a alac", "aac", "ogg", "ogg opus", "opus",
+        ]);
+    }
+
+    #[test]
+    fn other_recordings_keep_the_rate_and_both_channels() {
+        check_recordings(&["mka", "wma", "ac3", "wv", "tta"]);
+    }
+
+    #[test]
+    fn mono_stays_mono_in_the_file_and_reaches_both_speakers() {
+        check_recordings(&["wav mono", "flac mono"]);
+    }
+
+    #[test]
+    fn high_rates_fit_the_encoder() {
+        check_recordings(&["mp3 high", "wma high", "ac3 high"]);
+    }
+
+    fn check_recordings(choices: &[&str]) {
+        let folder = tempfile::tempdir().unwrap();
+        for &choice in choices {
+            let (ending, codec) = choice.split_once(' ').unwrap_or((choice, ""));
+            let path = folder.path().join(format!("take-{codec}.{ending}"));
+            let mut file = File::create_new(&path).unwrap();
+            let rate = if codec == "high" {
+                96000
+            } else if choice.ends_with("opus") {
+                48000
+            } else {
+                44100
+            };
+            let mono = codec == "mono";
+            let options = sound_codec(ending, codec).unwrap();
+            let mut writer =
+                SoundWriter::new(file.try_clone().unwrap(), rate, mono, codec, options).unwrap();
+            let samples = (0..rate / 2)
+                .map(|i| [(i as f32 * 0.16).sin() * 0.6, 0.])
+                .collect::<Vec<_>>();
+            writer.write(&samples).unwrap();
+            writer.finish().unwrap_or_else(|e| panic!("{choice}: {e}"));
+            mend(&mut file, ending, 0, &[], false).unwrap();
+            let mut desk = Desk::default();
+            let mut sound = Recording::open(&path)
+                .or_else(|_| desk.convert(&path))
+                .unwrap_or_else(|e| panic!("{choice}: {e}"));
+            assert_eq!(sound.rate, rate.min(48000), "{choice}");
+            assert_eq!(sound.mono, mono, "{choice}");
+            assert!(
+                (sound.seconds - 0.5).abs() < 0.12,
+                "{choice} {}",
+                sound.seconds
+            );
+            let mut bytes = vec![];
+            sound.window(0, &mut bytes).unwrap();
+            let mut peaks = [0_f32; 2];
+            for frame in bytes.as_chunks::<8>().0 {
+                for (i, sample) in frame.as_chunks::<4>().0.iter().enumerate() {
+                    peaks[i] = peaks[i].max(f32::from_le_bytes(*sample).abs());
+                }
+            }
+            assert!(peaks[0] > 0.4, "{choice} {peaks:?}");
+            assert!(
+                if mono {
+                    peaks[1] == peaks[0]
+                } else {
+                    peaks[1] < 0.1
+                },
+                "{choice} {peaks:?}"
+            );
+        }
+    }
 }

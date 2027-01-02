@@ -39,7 +39,11 @@ impl Editor {
                 self.look_for_projects(cx);
             }
             FileEvent::Choose(errand) => {
-                let wish = Wish::new(*errand);
+                let mut wish = Wish::new(*errand);
+                if *errand == Errand::Open && !self.at_home() {
+                    wish.endings
+                        .extend(crate::file_kinds::media().map(str::to_owned));
+                }
                 self.browse_files(wish, String::new(), None, window, cx);
             }
             FileEvent::Moved => {
@@ -322,6 +326,16 @@ impl Editor {
                 BrowserEvent::Pick(path) if bar.read(cx).flow.errand() == Some(Errand::Package) => {
                     this.name_path(path, window, cx);
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                }
+                BrowserEvent::Pick(path)
+                    if !this.at_home()
+                        && bar.read(cx).flow.errand() == Some(Errand::Open)
+                        && path.extension().is_some_and(|ext| {
+                            crate::file_kinds::media().any(|e| ext.eq_ignore_ascii_case(e))
+                        }) =>
+                {
+                    bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                    this.open_media(path.clone(), window, cx);
                 }
                 BrowserEvent::Pick(path) => {
                     bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));

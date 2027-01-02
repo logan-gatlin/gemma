@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.exr|FILE.mp4|FILE.mov [--setup NAME] [--start N] [--frames N] [--fps N] [--shutter DEGREES] [--looks N] [--size WxH] [--arg NODE.KEY=JSON] [--set NODE.KEY=JSON] [--force]\nFilms are silent. Include %04d in a PNG or EXR name for a numbered sequence.";
+const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE [--setup NAME] [--start N] [--frames N] [--fps N] [--shutter DEGREES] [--looks N] [--size WxH] [--arg NODE.KEY=JSON] [--set NODE.KEY=JSON] [--force]\nFilms are silent. Include %04d in a PNG, JPEG, TIFF, DPX or EXR name for a numbered sequence.";
 const FRAME: &str = "\n    at ";
 const STEPS: f32 = 120.;
 const TOLD: usize = 3;
@@ -33,6 +33,7 @@ pub enum Format {
     Mov,
     Png,
     Exr,
+    Picture(&'static str),
 }
 
 impl Format {
@@ -44,6 +45,7 @@ impl Format {
             Self::Mov => "mov",
             Self::Png => "png",
             Self::Exr => "exr",
+            Self::Picture(name) => name,
         }
     }
 
@@ -54,8 +56,13 @@ impl Format {
             .find(|format| ending.eq_ignore_ascii_case(format.ending()))
     }
 
+    fn output(path: &Path) -> Option<Self> {
+        Self::of(path)
+            .or_else(|| crate::file_kinds::picture(path).map(|kind| Self::Picture(kind.first())))
+    }
+
     pub fn sequence(self) -> bool {
-        matches!(self, Self::Png | Self::Exr)
+        matches!(self, Self::Png | Self::Exr | Self::Picture(_))
     }
 }
 
@@ -554,7 +561,7 @@ impl Frames {
         saving::print(
             picture,
             file.extension().unwrap_or_default(),
-            saving::Paper::series(picture),
+            saving::Paper::series(picture, job.fps),
             Wary(&mut draft),
         )?;
         let approved = if job.taken == Taken::Replace {
@@ -632,8 +639,8 @@ impl Pictures {
     }
 
     fn check(&self) -> Result<Format, Failure> {
-        let format = Format::of(&self.file)
-            .ok_or("A film needs the ending .mp4 or .mov, a picture .png or .exr.")?;
+        let format = Format::output(&self.file)
+            .ok_or("Use .mp4 or .mov for a film, or a picture ending such as .png or .exr.")?;
         if !(1.0..=1000.0).contains(&self.fps.hz()) {
             return Err("A film has 1 to 1000 pictures a second.".into());
         }
@@ -810,7 +817,7 @@ impl Pictures {
         let place = format!("picture {frame} at {at}");
         let values = plan.run_frame(frame, self.fps);
         let values = values.map_err(|error| when(&error, &place))?;
-        let format = Format::of(&self.file);
+        let format = Format::output(&self.file);
         let empty = values
             .get(node)
             .and_then(|given| given.get(port))
@@ -847,7 +854,7 @@ impl Pictures {
             picture = saving::resized(picture, size, false, paint)?;
         }
         let made = saving::develop(&picture, &self.file, &self.taken);
-        made.map(|(_, said)| said)
+        made.map(|(_, said)| said.or_else(|| saving::lost_alpha(&picture, format?.ending())))
             .map_err(|error| refused(&self.file, error.into()))
     }
 
@@ -860,7 +867,7 @@ impl Pictures {
     }
 
     fn shot(&self, frame: u32) -> PathBuf {
-        if !self.numbered() || !Format::of(&self.file).is_some_and(Format::sequence) {
+        if !self.numbered() || !Format::output(&self.file).is_some_and(Format::sequence) {
             return self.file.clone();
         }
         let file = self.file.file_name().unwrap_or_default().to_string_lossy();

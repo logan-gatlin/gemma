@@ -1,3 +1,4 @@
+import { surveys } from "./surveys.ts";
 import type { Kind } from "../libraries/core/index.ts";
 import type { Access, Cells, Far, Field, Layout, Near, Strip, Weaver } from "./types.ts";
 
@@ -38,11 +39,15 @@ export default (weaver: Weaver) => {
     const prototype: unknown = Object.getPrototypeOf(x);
     return (prototype === Object.prototype || prototype === null) && !(source in x);
   }
-  const extras = new WeakMap<object, Fields>();
+  const extras = new WeakMap<object, Fields>(), { carrySurvey, notice } = surveys();
+  function annotate(value: object, fields: Fields) {
+    notice(fields);
+    extras.set(value, fields);
+  }
   const extraOf = (value: unknown) => extras.get(value as object);
   function include<T extends object>(value: T, fields?: Fields) {
     if (!fields) return value;
-    extras.set(value, fields);
+    annotate(value, fields);
     for (const [name, item] of Object.entries(fields)) {
       if (Array.isArray(value) && (name in value || /^(0|[1-9][0-9]*)$/.test(name))) continue;
       Object.defineProperty(value, name, { enumerable: true, value: item });
@@ -53,7 +58,7 @@ export default (weaver: Weaver) => {
     if (fields === extraOf(value)) return value;
     if (!isPacked(value)) return seal(include(value.slice(), fields));
     const made = new Packed(value.held, value.layout, value.length, value.holed, value.absent);
-    if (fields) extras.set(made, fields);
+    if (fields) annotate(made, fields);
     return made;
   }
   function readable<T extends object>(value: T, parts: Readonly<Record<string, () => unknown>>, enumerable = true, fields?: Fields): T {
@@ -594,7 +599,7 @@ export default (weaver: Weaver) => {
 
   return {
     nested(record: object) { nests.add(record); },
-    LONG, dictionary, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, turn, mapped, opaque, gather, at, equal, open, view, table, columnOf, raw, thin, swapped,
+    LONG, dictionary, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, carrySurvey, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, turn, mapped, opaque, gather, at, equal, open, view, table, columnOf, raw, thin, swapped,
     asVector,
     scalarColumn(values: Float64Array | unknown[], type?: string) {
       if (values.length < SHARED && (type !== "number" || !Array.isArray(values) || values.length < LONG || extraOf(values))) return;

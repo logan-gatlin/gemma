@@ -31,7 +31,7 @@ export default class Folder {
     accent: "#9bd3a6",
   };
   folder: Address<"/"> = "";
-  kind: "All" | "Images" | "Films" | "Sounds" | "Models" | "Texts" = "All";
+  kind: "All" | "Images" | "Films" | "Sounds" | "Models" | "Scans" | "Drawings" | "Texts" = "All";
 
   async execute({ folder: path }: Row): Promise<Result | undefined> {
     const { kind } = this;
