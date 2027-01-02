@@ -726,6 +726,49 @@ fn previews_preserve_media() {
 }
 
 #[test]
+fn records_that_only_resemble_a_drawing_or_a_picture_are_shown_as_data() {
+    let mut engine = editor();
+    let source = r#"
+        import { canvas, plate } from "@gemma/ui";
+        export default class {
+            static test = 'out value:unknown';
+            execute() { return { value: VALUE }; }
+            display(_, result) { return plate(canvas(200, 100, p => p.show(result?.value, 0, 0, 200, 100))); }
+        }"#;
+    let mut nodes = json!({});
+    for (kind, value) in [
+        ("arrays", "{ layers: [new Float32Array(4)], density: 0.5 }"),
+        ("names", "{ layers: [{ path: ['a', 'b'] }, { path: 'c' }] }"),
+        ("empty", "{ layers: [], density: 0.5 }"),
+        ("sheet", "{ width: 2, height: 3, data: 'abcdef' }"),
+    ] {
+        engine
+            .fixture(kind, source.replace("VALUE", value))
+            .unwrap();
+        nodes[kind]["kind"] = kind.into();
+    }
+    let ids: Vec<String> = nodes.as_object().unwrap().keys().cloned().collect();
+    let graph = serde_json::from_value(json!({ "nodes": nodes })).unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    let preview =
+        live.prepare_preview(&ids, None, false)(&mut gemma::Presenter::default()).unwrap();
+    for (id, words) in [
+        ("arrays", "layers 1 item, density 0.5"),
+        ("names", "layers 2 items"),
+        ("empty", "layers 0 items, density 0.5"),
+        ("sheet", "width 2, height 3, data abcdef"),
+    ] {
+        let display = &preview.displays[id];
+        assert_eq!(display["error"], Value::Null, "{id}");
+        assert!(
+            display["card"].to_string().contains(words),
+            "{id}: {display}"
+        );
+    }
+}
+
+#[test]
 fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
     let mut engine = editor();
     let source = r#"

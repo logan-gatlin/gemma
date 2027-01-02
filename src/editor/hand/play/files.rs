@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::{hand::step::file_path, view::files::Errand};
+use crate::editor::view::files::Errand;
 use gpui_component::input::SelectAll;
 use std::path::{Path, PathBuf};
 
@@ -76,10 +76,9 @@ impl Player {
     pub(super) async fn choose_path(
         &mut self,
         errand: Errand,
-        path: &str,
+        path: &Path,
         before: Facts,
     ) -> Does<()> {
-        let path = file_path(path).map_err(Stop::Fails)?;
         let wanted = self.desk(|editor, _, _| editor.worker.snapshot.project.root.join(path))?;
         self.click().await?;
         let offered = self.type_path(&wanted, false, Some(errand)).await?;

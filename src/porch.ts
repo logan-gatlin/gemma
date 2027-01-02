@@ -2,22 +2,59 @@ import { watch } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { LIMIT, type Binding, type Turn } from "./visitors.ts";
+import { CAPACITY, inboxSpace, LIMIT, Waiting, type Binding, type Heard, type Turn } from "./visitors.ts";
 
 export interface Plate extends Binding { readonly id: number; readonly page: string; readonly folder: boolean }
-interface Visitor { readonly id: number; web?: Web; late?: boolean; leaving?: Timer; silent?: Timer }
+interface Visitor { readonly id: number; readonly came: Turn; web?: Web; leaving?: Timer; silent?: Timer }
 interface Subscription { readonly pages: Set<Web>; stamp?: string; checking?: Promise<string> }
-interface Lobby { readonly files: Map<string, Subscription>; stopWatching?: () => void; readonly name: string; plate: Plate; server?: Bun.Server<Visit>; retry?: Timer; readonly ids: Map<string, number>; readonly visitors: Map<string, Visitor>; last: string; serial: number; unheard: number; readonly waiting: Turn[]; queued: number; lost?: boolean; revision: string }
-interface Visit { readonly session: string; reply?: number; readonly lobby: Lobby; readonly key: string; readonly revision?: string; readonly files: Set<string> }
+interface Lobby { readonly files: Map<string, Subscription>; stopWatching?: () => void; readonly name: string; plate: Plate; server?: Bun.Server<Visit>; retry?: Timer; readonly ids: Map<string, number>; readonly visitors: Map<string, Visitor>; last: string; serial: number; unheard: number; readonly waiting: Waiting; used: number; readonly kept: Map<number, number>; revision: string }
+interface Visit {
+  readonly out: { text: string; order?: number }[];
+  offset: number;
+  soon?: ReturnType<typeof setImmediate>;
+  late?: boolean;
+  afterReply?: boolean;
+  warned?: number;
+  parts: string[];
+  size: number;
+  readonly session: string;
+  reply?: number;
+  readonly lobby: Lobby;
+  readonly key: string;
+  readonly revision?: string;
+  readonly files: Set<string>;
+}
 type Web = Bun.ServerWebSocket<Visit>;
 
-const MESSAGE = 16_384, MOST = 500, KNOWN = 10_000, LINGER = 3000, SILENT = 8, SLOW = 1 << 20, AGAIN = 1000, REPLACED = 4000, LEFT = 4001, RELOAD = 4002;
+const STEP = 64 << 10, MOST = 500, KNOWN = 10_000, LINGER = 3000, SILENT = 8, SLOW = 1 << 20, AGAIN = 1000, REPLACED = 4000, LEFT = 4001, RELOAD = 4002;
+const space = inboxSpace();
+let used = 0;
 const lobbies = new Map<string, Lobby>();
 let port: MessagePort, bell: Int32Array<SharedArrayBuffer>;
 
+function piece(text: string, start: number, step: number) {
+  let end = start + step;
+  if (end >= text.length) return start ? "=" + text.slice(start) : text;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end--;
+  return "+" + text.slice(start, end);
+}
+
 const script = (revision: string) => `(() => {
+  const piece = ${piece};
   const waiting = [], heard = [];
-  let web = null, id = null, take = null, pause = 250, key = null, retry, check, warning, note;
+  waiting.size = heard.size = 0;
+  function keep(queue, item, count, name) {
+    let dropped = false;
+    while (queue.length && (queue.length >= count || queue.size + item.size > ${CAPACITY})) {
+      queue.size -= queue.shift().size;
+      dropped = true;
+    }
+    if (dropped) console.warn("Too many messages " + name + ". The oldest were dropped.");
+    queue.size += item.size;
+    queue.push(item);
+  }
+  let sending, web = null, id = null, take = null, pause = 250, key = null, retry, check, warning, note;
   let slot = "gemma";
   try {
     for (let frame = window; frame !== frame.parent; frame = frame.parent)
@@ -91,7 +128,13 @@ const script = (revision: string) => `(() => {
   new PerformanceObserver(list => {
     for (const entry of list.getEntries()) follow(entry.name);
   }).observe({ type: "resource", buffered: true });
-  const flush = () => { while (take && heard.length) take({ data: heard.shift() }); };
+  function flush() {
+    while (take && heard.length) {
+      const { data, size } = heard.shift();
+      heard.size -= size;
+      take({ data });
+    }
+  }
   function paused() {
     if (warning || note || document.hidden) return;
     warning = setTimeout(() => {
@@ -106,6 +149,7 @@ const script = (revision: string) => `(() => {
   }
   function stop() {
     const line = web;
+    line?.cancel();
     web = id = null;
     clearTimeout(retry);
     clearInterval(check);
@@ -115,7 +159,32 @@ const script = (revision: string) => `(() => {
     if (web || document.hidden) return;
     paused();
     const line = web = new WebSocket(location.origin.replace("http", "ws") + "/?" + key + "&${revision}");
-    let heardAt = Date.now();
+    let heardAt = Date.now(), parts = [], offset = 0, timer;
+    line.cancel = () => {
+      clearTimeout(timer);
+      parts = [];
+    };
+    function pump() {
+      let sent = 0;
+      while (line.readyState === 1 && (sending || waiting.length)) {
+        if (line.bufferedAmount >= ${SLOW} || sent >= ${SLOW}) {
+          timer = setTimeout(pump, 4);
+          return;
+        }
+        if (!sending) {
+          sending = waiting.shift();
+          waiting.size -= sending.size;
+          offset = 0;
+        }
+        const part = piece(sending.text, offset, ${STEP});
+        line.send(part);
+        sent += part.length;
+        if (part[0] === "+") offset += part.length - 1;
+        else sending = null;
+      }
+      timer = null;
+    }
+    line.flush = () => { if (!timer) pump(); };
     check = setInterval(() => {
       if (Date.now() - heardAt >= ${SILENT * 1000}) return wake();
       if (line.readyState === 1) line.send("?");
@@ -124,6 +193,13 @@ const script = (revision: string) => `(() => {
       if (web !== line) return;
       heardAt = Date.now();
       if (data === "!") return;
+      if (data[0] === "!") return console.warn(data.slice(1));
+      if (data[0] === "+") return parts.push(data.slice(1));
+      if (data[0] === "=") {
+        parts.push(data.slice(1));
+        data = parts.join("");
+        parts = [];
+      }
       const said = JSON.parse(data);
       if (said.file) {
         const was = files.get(said.file);
@@ -141,18 +217,15 @@ const script = (revision: string) => `(() => {
         warning = note = null;
         pause = 250;
         for (const path of files.keys()) line.send("?" + path);
-        for (const text of waiting.splice(0)) line.send(text);
+        line.flush();
       } else {
-        if (heard.length === 64) {
-          heard.shift();
-          console.warn("More than 64 messages arrived before gemma.onmessage was set. The oldest was dropped.");
-        }
-        heard.push(said.data);
+        keep(heard, { data: said.data, size: data.length }, 64, "arrived before gemma.onmessage was set");
         flush();
       }
     };
     line.onclose = ({ code }) => {
       if (web !== line) return;
+      line.cancel();
       web = id = null;
       clearInterval(check);
       if (code === ${RELOAD}) return reload();
@@ -182,12 +255,8 @@ const script = (revision: string) => `(() => {
     },
     send(value) {
       const text = JSON.stringify(value) ?? "null";
-      if (web && web.readyState === 1 && id !== null) return web.send(text);
-      if (waiting.length === ${LIMIT}) {
-        waiting.shift();
-        console.warn("More than ${LIMIT} messages were sent before connecting. The oldest was dropped.");
-      }
-      waiting.push(text);
+      keep(waiting, { text, size: text.length }, ${LIMIT}, "were waiting to be sent to Gemma");
+      if (id !== null) web.flush();
     },
   };
   call();
@@ -206,16 +275,10 @@ function tell(lobby: Lobby, turn: Turn) {
     lobby.unheard++;
     say("visitor", lobby.name, lobby.plate.id, turn);
   } else {
-    if (turn[1] === "sent" && ++lobby.queued > LIMIT) {
-      waiting.splice(waiting.findIndex(([, what]) => what === "sent"), 1);
-      --lobby.queued;
-      lobby.lost = true;
-    }
-    waiting.push(turn);
-    if (waiting.length >= LIMIT * 2) {
-      const present = Array.from(lobby.visitors.values(), ({ id, web }) => [id, web?.data.session]);
-      const messages = waiting.filter(([, what]) => what === "sent");
-      waiting.splice(0, waiting.length, ...messages, [0, "present", JSON.stringify(present)]);
+    const lost = waiting.lost, dropped = waiting.add(turn, lobby.visitors);
+    if (dropped) {
+      account(lobby, -(dropped[3] ?? 0));
+      if (!lost) for (const { web } of lobby.visitors.values()) web?.send("!Too many messages arrived at Gemma. The oldest were dropped.");
     }
   }
 }
@@ -267,7 +330,7 @@ async function answer(lobby: Lobby, request: Request, server: Bun.Server<Visit>)
     const origin = headers.get("origin"), [key, revision] = search.slice(1).split("&"), { visitors } = lobby;
     if (inner || origin && URL.parse(origin)?.host !== host || !/^[\w-]{1,64}$/.test(key)) return no(403);
     if (!visitors.has(key) && visitors.size >= MOST) return no(429);
-    return server.upgrade(request, { data: { lobby, key, revision, session: crypto.randomUUID(), files: new Set() } }) ? undefined : no(400);
+    return server.upgrade(request, { data: { lobby, key, revision, out: [], offset: 0, parts: [], size: 0, session: crypto.randomUUID(), files: new Set() } }) ? undefined : no(400);
   }
   if (inner === "gemma.js") return new Response(script(lobby.revision), { headers: { ...plain, "content-type": "text/javascript;charset=utf-8" } });
   const file = await fileOf(lobby.plate, inner);
@@ -286,49 +349,111 @@ function numbered(lobby: Lobby, key: string) {
   return id;
 }
 
+function account(lobby: Lobby, size: number) {
+  used += size;
+  lobby.used += size;
+}
+
 function replied({ data }: Web, failed = false) {
-  if (!data.reply) return;
+  if (!data.reply && !(failed && data.out.some(item => item.order))) return;
   say("replied", data.session, failed ? 0 : data.reply);
   data.reply = undefined;
 }
 
+function pump(web: Web) {
+  const data = web.data, { out, lobby } = data;
+  if (data.soon || web.readyState !== 1) return;
+  if (!web.getBufferedAmount()) replied(web);
+  let sent = 0;
+  while (out.length || data.late) {
+    if (web.getBufferedAmount() >= SLOW) return;
+    if (sent >= SLOW) {
+      data.soon = setImmediate(() => {
+        data.soon = undefined;
+        pump(web);
+      });
+      return;
+    }
+    if (data.late && !data.offset && (!out.length || data.afterReply)) {
+      data.late = false;
+      out.unshift({ text: lobby.last });
+    }
+    const { text, order } = out[0], part = piece(text, data.offset, STEP);
+    if (!web.send(part)) return retire(web, LEFT);
+    sent += part.length;
+    if (part[0] === "+") data.offset += part.length - 1;
+    else {
+      data.offset = 0;
+      out.shift();
+      data.afterReply = !!order;
+      if (order) {
+        data.reply = order;
+        if (!web.getBufferedAmount()) replied(web);
+      }
+    }
+  }
+}
+
+function broadcast(web: Web) {
+  web.data.late = true;
+  pump(web);
+}
+
 const websocket: Bun.WebSocketHandler<Visit> = {
-  maxPayloadLength: MESSAGE, idleTimeout: SILENT, sendPings: true, perMessageDeflate: false, backpressureLimit: 16 * SLOW, closeOnBackpressureLimit: true,
+  maxPayloadLength: STEP * 3 + 1, idleTimeout: SILENT, sendPings: true, perMessageDeflate: false, backpressureLimit: 2 * SLOW, closeOnBackpressureLimit: true,
   open(web) {
     const { lobby, key } = web.data, { visitors } = lobby, old = visitors.get(key);
     if (lobbies.get(lobby.name) !== lobby || !old && visitors.size >= MOST) return web.close(LEFT);
     if (web.data.revision && web.data.revision !== lobby.revision) return web.close(RELOAD);
     clearTimeout(old?.leaving);
     clearTimeout(old?.silent);
-    const visitor: Visitor = { id: numbered(lobby, key), web, silent: setTimeout(() => web.close(LEFT), SILENT * 1000) };
+    const id = numbered(lobby, key);
+    const visitor: Visitor = { id, came: [id, "came", web.data.session], web, silent: setTimeout(() => web.close(LEFT), SILENT * 1000) };
     visitors.set(key, visitor);
     if (old?.web) retire(old.web, REPLACED);
-    tell(lobby, [visitor.id, "came", web.data.session]);
+    tell(lobby, visitor.came);
     web.send(JSON.stringify({ id: visitor.id }));
-    if (lobby.last) web.send(lobby.last);
+    if (lobby.last) broadcast(web);
   },
   message(web, text) {
     if (typeof text !== "string") return web.close(1007);
     const { lobby, key } = web.data, visitor = lobby.visitors.get(key);
     if (visitor?.web !== web) return;
+    visitor.silent?.refresh();
     if (text === "?") {
-      visitor.silent?.refresh();
       web.send("!");
       return;
     }
     if (text.startsWith("?/")) return follow(web, text.slice(1));
-    try { JSON.parse(text); } catch { return; }
-    visitor.silent?.refresh();
-    tell(lobby, [visitor.id, "sent", text]);
+    const data = web.data, more = text[0] === "+", last = text[0] === "=";
+    if (!more && last !== !!data.size) return web.close(1007);
+    if (!more && !last) return tell(lobby, [visitor.id, "sent", text]);
+    if (data.size < 0) {
+      if (last) data.size = 0;
+      return;
+    }
+    const bytes = text.length * 2 + 64;
+    if (used + bytes - (lobby.kept.get(visitor.id) ?? 0) > space) {
+      account(lobby, -data.size);
+      data.parts = [];
+      data.size = more ? -1 : 0;
+      const now = Date.now();
+      if (!data.warned || now - data.warned >= AGAIN) {
+        web.send("!Gemma dropped a message because there wasn’t enough memory.");
+        tell(lobby, [visitor.id, "full"]);
+      }
+      data.warned = now;
+      return;
+    }
+    account(lobby, bytes);
+    data.size += bytes;
+    data.parts.push(text.slice(1));
+    if (more) return;
+    tell(lobby, [visitor.id, "sent", data.parts.join(""), data.size]);
+    data.parts = [];
+    data.size = 0;
   },
-  drain(web) {
-    const { lobby, key } = web.data, visitor = lobby.visitors.get(key);
-    if (visitor?.web !== web || web.getBufferedAmount()) return;
-    replied(web);
-    if (!visitor.late) return;
-    visitor.late = false;
-    if (lobby.last) web.send(lobby.last);
-  },
+  drain: pump,
   close(web) {
     const { lobby, key } = web.data, { visitors } = lobby, visitor = visitors.get(key);
     if (visitor?.web !== web) return;
@@ -343,13 +468,6 @@ const websocket: Bun.WebSocketHandler<Visit> = {
     }, LINGER);
   },
 };
-
-function broadcast({ visitors }: Lobby, text: string) {
-  for (const visitor of visitors.values()) if (visitor.web) {
-    if (visitor.web.getBufferedAmount() < SLOW) visitor.web.send(text);
-    else visitor.late = true;
-  }
-}
 
 function changed(lobby: Lobby) {
   lobby.revision = crypto.randomUUID();
@@ -415,7 +533,13 @@ function follow(web: Web, file: string) {
 
 function retire(web: Web, code?: number) {
   replied(web, true);
-  const { lobby, files } = web.data;
+  const { lobby, files, size, soon } = web.data;
+  if (soon) clearImmediate(soon);
+  if (size > 0) account(lobby, -size);
+  web.data.size = 0;
+  web.data.parts = [];
+  web.data.out.length = 0;
+  web.data.late = false;
   for (const file of files) {
     const entry = lobby.files.get(file);
     if (entry?.pages.delete(web) && !entry.pages.size) lobby.files.delete(file);
@@ -428,7 +552,8 @@ function retire(web: Web, code?: number) {
   if (code) web.close(code);
 }
 
-function shut({ visitors, server, retry }: Lobby) {
+function shut(lobby: Lobby) {
+  const { visitors, server, retry } = lobby;
   clearTimeout(retry);
   server?.stop(true);
   for (const [key, { web, leaving, silent }] of visitors) {
@@ -437,6 +562,7 @@ function shut({ visitors, server, retry }: Lobby) {
     clearTimeout(leaving);
     if (web) retire(web, 1001);
   }
+  account(lobby, -lobby.used);
 }
 
 function listen(lobby: Lobby) {
@@ -468,7 +594,7 @@ const orders = {
         lobby.plate = plate;
         if (anew) changed(lobby);
       } else {
-        const created: Lobby = { name, plate, files: new Map(), ids: new Map(), visitors: new Map(), serial: 0, unheard: 0, waiting: [], queued: 0, revision: crypto.randomUUID(), last: "" };
+        const created: Lobby = { name, plate, files: new Map(), ids: new Map(), visitors: new Map(), serial: 0, unheard: 0, waiting: new Waiting(), used: 0, kept: new Map(), revision: crypto.randomUUID(), last: "" };
         lobbies.set(name, created);
         listen(created);
       }
@@ -479,24 +605,24 @@ const orders = {
     if (session) {
       const web = lobby?.visitors.values().find(visitor => visitor.web?.data.session === session)?.web;
       if (!web || web.readyState !== 1) return say("replied", session, 0);
-      web.data.reply = order;
-      if (!web.send(said)) retire(web, LEFT);
-      else if (!web.getBufferedAmount()) replied(web);
+      web.data.out.push({ text: said, order });
+      pump(web);
       return;
     }
     if (!lobby) return;
     lobby.last = said;
-    broadcast(lobby, said);
+    for (const { web } of lobby.visitors.values()) if (web) broadcast(web);
   },
-  heard(name: string, id: number, count: number) {
+  heard(name: string, id: number, count: number, { released, kept }: Heard) {
     const lobby = lobbies.get(name);
     if (lobby?.plate.id !== id) return;
-    lobby.unheard -= count;
-    if (lobby.lost) { tell(lobby, [0, "lost"]); lobby.lost = false; }
-    for (const turn of lobby.waiting.splice(0, LIMIT * 2 - lobby.unheard)) {
-      if (turn[1] === "sent") --lobby.queued;
-      tell(lobby, turn);
+    account(lobby, -released);
+    if (kept) for (const [id, size] of kept) {
+      if (size) lobby.kept.set(id, size);
+      else lobby.kept.delete(id);
     }
+    lobby.unheard -= count;
+    for (const turn of lobby.waiting.take(LIMIT * 2 - lobby.unheard)) tell(lobby, turn);
   },
 };
 

@@ -25,7 +25,7 @@ export default (given: Given) => {
     leaveCopy: id => addresses.leave(id),
   };
   const values = make.values(shared);
-  const schemes = make.schemes({ ...given, fail: values.fail, picture: value => values.checkedValue(texture(), value, "write") as Picture, sound: value => values.checkedValue(soundType(), value, "write") as Sound });
+  const schemes = make.schemes({ ...given, fail: values.fail, mediaIn: values.mediaIn, picture: value => values.checkedValue(texture(), value, "write") as Picture, sound: value => values.checkedValue(soundType(), value, "write") as Sound });
   const kinds = make.kinds({ ...shared, ...values, onAir: name => radio.type(name) });
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });

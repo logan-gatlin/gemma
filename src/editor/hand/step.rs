@@ -111,7 +111,7 @@ pub fn schema() -> Value {
                     "do": one("project"),
                     "action": {"enum": ["new", "start page", "open", "close", "rename", "save as", "duplicate", "trash"], "description": super::project::GUIDE},
                     "name": text("One project title or number from `look`, e.g. \"tab 2\" or \"project 3\". Open also takes an absolute path or one starting with ~/. New optionally names the project. Close, rename and save as default to the current tab. Trash and duplicate require a name."),
-                    "to": text("For rename, the new title. For save as, a path for the new copy, absolute, starting with ~/ or relative to the open project.")
+                    "to": text("For rename, the new title. For save as, the title of the new copy, or the path of a .json file, absolute, starting with ~/ or relative to the open project.")
                 }),
                 &["do", "action"],
             ),

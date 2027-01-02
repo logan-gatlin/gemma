@@ -1585,6 +1585,27 @@ fn web_server_shares_one_page_reports_a_taken_port_and_closes_on_the_last_read()
     });
 }
 
+fn open_tab(place: &Place, port: u16, script: &str) -> std::process::Child {
+    let client = r#"
+        import { appendFileSync, existsSync } from "node:fs";
+        const here = new URL("http://127.0.0.1:PORT/");
+        const source = await (await fetch(new URL("gemma.js", here))).text();
+        const run = new Function("location", "document", "addEventListener", "PerformanceObserver", source);
+        run(here, { addEventListener() {} }, () => {}, class { observe() {} });
+        SCRIPT
+        await Bun.stdin.text();
+        process.exit(0);
+    "#
+    .replace("PORT", &port.to_string())
+    .replace("SCRIPT", script);
+    gemma::bun_command()
+        .args(["-e", &client])
+        .current_dir(place.0.path())
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
 #[test]
 fn a_server_address_delivers_bursts_in_order_and_answers_on_its_port() {
     for wait in ["", "async"] {
@@ -1617,29 +1638,20 @@ fn a_server_address_delivers_bursts_in_order_and_answers_on_its_port() {
         let mut live = place.live(&[("reader", &reader)], json!({"read":{"kind":"reader"}}));
         live.0.perform(true).unwrap();
         live.gives("read", &json!({"seen":0}));
-        let client = r#"
-            import { appendFileSync } from "node:fs";
-            const tab = new WebSocket("ws://127.0.0.1:PORT/?tab");
-            tab.onopen = () => {
-                for (let i = 0; i < 250; ++i) tab.send(String(Math.floor(i / 2)));
-                tab.send(JSON.stringify({ point: { x: 2 }, word: "A literal __proto__ word" }));
+        let mut tab = open_tab(
+            &place,
+            port,
+            r#"
+            const word = "A literal __proto__ word", stars = "x🌟".repeat(500000);
+            gemma.onmessage = ({ data }) => {
+                if (data?.pixels?.length === 720000) appendFileSync("heard", data.offset + " ");
+                else if (data === word + stars) appendFileSync("heard", word + "\n");
+                else appendFileSync("heard", data + "\n");
             };
-            tab.onmessage = ({ data }) => {
-                const message = JSON.parse(data);
-                const value = message.data;
-                if (value?.pixels?.length === 720000) appendFileSync("heard", value.offset + " ");
-                else if ("data" in message) appendFileSync("heard", value + "\n");
-            };
-            await Bun.stdin.text();
-            tab.close();
-        "#
-        .replace("PORT", &port.to_string());
-        let mut tab = gemma::bun_command()
-            .args(["-e", &client])
-            .current_dir(place.0.path())
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
+            for (let i = 0; i < 250; ++i) gemma.send(Math.floor(i / 2));
+            gemma.send({ point: { x: 2 }, word: word + stars });
+            "#,
+        );
         live.gives("read", &json!({"seen":251}));
         until(|| {
             let heard = place.text("heard");
@@ -1649,6 +1661,49 @@ fn a_server_address_delivers_bursts_in_order_and_answers_on_its_port() {
         });
         assert!(tab.wait().unwrap().success());
     }
+}
+
+#[test]
+fn a_slow_tab_gets_one_large_reply_and_the_latest_broadcast_whole() {
+    let place = Place::new();
+    place.put("view.html", "View");
+    let [port] = server_ports();
+    let reader = "static test = 'out sent:number'; execute() {
+        const door = read('server:127.0.0.1:PORT?view.html');
+        if (!door) return { sent: -1 };
+        if (door.visitors[0]?.sent.length) {
+            write('server:PORT/1', 'x'.repeat(20000000));
+            this.start = performance.now();
+        }
+        const sent = Math.min(3, performance.now() - (this.start ?? performance.now()));
+        if (sent) write('server:PORT', { sent, stars: 'y'.repeat(1500000) });
+        return { sent };
+    }"
+    .replace("PORT", &port.to_string());
+    let mut live = place.live(&[("reader", &reader)], json!({"read":{"kind":"reader"}}));
+    live.0.perform(true).unwrap();
+    live.gives("read", &json!({"sent":0}));
+    let mut tab = open_tab(
+        &place,
+        port,
+        r#"
+        gemma.onmessage = ({ data }) => {
+            if (data === "x".repeat(20000000)) appendFileSync("heard", "reply ");
+            else if (data.stars === "y".repeat(1500000)) appendFileSync("heard", String(data.sent));
+        };
+        while (gemma.id === null) await Bun.sleep(1);
+        gemma.send("go");
+        const until = Date.now() + 10000;
+        while (!existsSync("resume") && Date.now() < until) Bun.sleepSync(5);
+        "#,
+    );
+    live.gives("read", &json!({"sent":3}));
+    place.put("resume", "");
+    until(|| {
+        let heard = place.text("heard");
+        (heard == "reply 3").then_some(()).ok_or(heard)
+    });
+    assert!(tab.wait().unwrap().success());
 }
 
 #[test]

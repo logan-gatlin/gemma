@@ -20,7 +20,7 @@ use super::{
     proof::Sign,
     scene::Facts,
     slots::Slot,
-    step::{Beside, Deed, Menu, Of, Spot, Whom, told},
+    step::{Beside, Deed, Menu, Of, Spot, Whom, file_path, told},
     wrist::{Beat, How, Stroke, Wrist, slow},
 };
 use crate::{editor::motion, settings};
@@ -1281,7 +1281,8 @@ impl Player {
             ));
         }
         if let (Asks::File(errand), Some(path)) = (asks, &menu.with) {
-            self.choose_path(errand, path, before).await?;
+            let path = file_path(path).map_err(Stop::Fails)?;
+            self.choose_path(errand, &path, before).await?;
             return self.proven().await;
         }
         let sign = if path.last().is_some_and(|name| name == "Untangle") {

@@ -3,7 +3,7 @@ use gpui::App;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-pub(super) const GUIDE: &str = "Send one `project` step with action `new`, `start page`, `open`, `close`, `rename`, `save as`, `duplicate` or `trash`. Give a title or number as `name`. For rename give the new title as `to`, for save as a file path as `to`. Trash closes one named project and moves it to the computer’s trash.";
+pub(super) const GUIDE: &str = "Send one `project` step with action `new`, `start page`, `open`, `close`, `rename`, `save as`, `duplicate` or `trash`. Give a title or number as `name`. For rename give the new title as `to`. Save as with a new title as `to` copies the project with its own nodes and libraries into the projects folder and opens the copy. With the path of a .json file in a project’s folder it writes only that file, which keeps using the nodes of the project it came from. Trash closes one named project and moves it to the computer’s trash.";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -25,7 +25,7 @@ pub enum Job {
     Open,
     Close,
     Rename(String),
-    SaveAs(String),
+    SaveAs(PathBuf),
     Duplicate,
     Trash,
 }
@@ -119,7 +119,10 @@ impl Project {
                     Job::Open => format!("Open {name}"),
                     Job::Close => format!("Close {name}"),
                     Job::Rename(to) => format!("Rename {name} to “{to}”"),
-                    Job::SaveAs(to) => format!("Save {name} as “{to}”"),
+                    Job::SaveAs(to) => match copied(to) {
+                        Some(title) => format!("Copy {name} to a new project “{title}”"),
+                        None => format!("Save {name} as “{}”", to.display()),
+                    },
                     Job::Duplicate => format!("Duplicate {name}"),
                     Job::Trash => format!("Move {name} to the trash"),
                 }
@@ -128,8 +131,13 @@ impl Project {
     }
 
     pub fn check_name(&self) -> Result<(), String> {
-        match self {
-            Self::New(Some(name)) if projects::home::holds(name) => Err(format!(
+        let name = match self {
+            Self::New(name) => name.as_deref(),
+            Self::Chosen(_, Job::SaveAs(to)) => copied(to),
+            _ => None,
+        };
+        match name {
+            Some(name) if projects::home::holds(name) => Err(format!(
                 "There is already a project called “{name}”. Nothing was made."
             )),
             _ => Ok(()),
@@ -197,6 +205,22 @@ impl Hand {
     }
 }
 
+fn copied(to: &Path) -> Option<&str> {
+    let home = projects::home::known()?;
+    (to.parent() == Some(&home) && !projects::home::ending(to))
+        .then(|| to.file_name()?.to_str())
+        .flatten()
+}
+
+fn place(to: &str) -> Result<PathBuf, String> {
+    let file = super::step::file_path(to)?;
+    if file.components().count() > 1 || projects::home::ending(&file) {
+        return Ok(file);
+    }
+    let title = crate::editor::stash::title(to)?;
+    Ok(projects::home::folder().map_or(file, |home| home.join(title)))
+}
+
 fn label(path: &Path, title: &str, twins: bool) -> String {
     if !twins {
         return format!("“{title}”");
@@ -231,7 +255,7 @@ impl Tabs {
     ) -> Result<Project, String> {
         use crate::editor::stash::title;
         if to.is_some() && !matches!(action, Action::Rename | Action::SaveAs) {
-            return Err("Only rename and save as take `to`.".into());
+            return Err("Only rename and save as take `to`. For a copy under another name, use save as with the new title as `to`.".into());
         }
         let job = match action {
             Action::Start if name.is_some() => {
@@ -249,11 +273,9 @@ impl Tabs {
             }
             Action::Close => Job::Close,
             Action::Rename => Job::Rename(title(to.ok_or("Give the new title as `to`.")?)?),
-            Action::SaveAs => {
-                let to = to.ok_or("Give the new file path as `to`.")?;
-                super::step::file_path(to)?;
-                Job::SaveAs(to.into())
-            }
+            Action::SaveAs => Job::SaveAs(place(
+                to.ok_or("Give a new title or a file path as `to`.")?,
+            )?),
             Action::Duplicate => Job::Duplicate,
             Action::Trash => Job::Trash,
         };
@@ -338,7 +360,16 @@ impl Tabs {
                 } else {
                     ""
                 };
-                format!("tab {} {}{state}", tab.id, self.tab_name(&tab.path, cx))
+                let root = tab.editor.as_ref().map(|editor| {
+                    let editor = editor.read(cx);
+                    editor.worker.snapshot.project.root.as_path()
+                });
+                let nodes = match root.filter(|root| !tab.path.starts_with(root)) {
+                    Some(root) => format!(", with the nodes of {}", root.display()),
+                    None => String::new(),
+                };
+                let name = self.tab_name(&tab.path, cx);
+                format!("tab {} {name}{state}{nodes}", tab.id)
             })
             .collect::<Vec<_>>();
         if tabs.is_empty() {
@@ -372,5 +403,24 @@ impl Tabs {
             text += &format!("\nproject {id} {name}");
         }
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::projects::home::tests::shared;
+
+    #[test]
+    fn a_title_to_save_as_means_a_project_of_its_own() {
+        let home = shared();
+        let copy = place("Above  the River").unwrap();
+        assert_eq!(copy, home.join("Above the River"));
+        assert_eq!(copied(&copy), Some("Above the River"));
+        for file in ["draft.json", "drafts/night"] {
+            assert_eq!(place(file).unwrap(), Path::new(file));
+            assert_eq!(copied(Path::new(file)), None);
+        }
+        assert!(place(".hidden").is_err());
     }
 }

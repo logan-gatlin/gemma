@@ -160,7 +160,7 @@ pub fn sweep(project: &Path) {
     }
 }
 
-fn ending(path: &Path) -> bool {
+pub fn ending(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ending| ending.eq_ignore_ascii_case("json"))
 }

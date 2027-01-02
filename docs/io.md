@@ -697,7 +697,9 @@ Open `link` in a browser or connect it to QR Code.
 Each browser tab is a visitor with an `id`, the last `value` it sent and a list `sent` of everything it sent since your last read, in order, including repeats.
 Reloading the tab keeps its number and clears its value.
 
-If more than 1,024 messages arrive on the port between your reads, Gemma drops the oldest and tells you on the card.
+Gemma keeps up to 1,024 messages on the port between your reads, or fewer if memory runs low.
+If you miss any, the card tells you.
+If incoming messages fill the memory Gemma set aside for them, it drops the message that won’t fit and warns you on the card and in the browser console.
 
 ```ts
 import { read, write, type Address } from "@gemma/core";
@@ -748,12 +750,15 @@ A private reply isn’t saved for later.
 
 Both `write` and Web Server’s Broadcast input take JSON values such as text, numbers, lists, and records.
 You can’t send a picture directly.
-Each message can be at most 1 MB.
+Messages can be any size that fits in memory.
 A slow visitor gets only the latest broadcast.
 Private replies go in order.
-If more than 1,024 replies or 12 MB would be waiting for one visitor, the sending card shows an error.
-Until you set `gemma.onmessage`, the page keeps the last 64 messages it receives.
-Until it connects, the page keeps the last 1,024 messages you send with `gemma.send`.
+Up to 1,024 replies totaling up to 12 MB can wait for one visitor.
+A larger reply can go by itself when no other reply is waiting.
+If a reply won’t fit, the sending card shows an error.
+Until you set `gemma.onmessage`, the page keeps up to 64 messages it receives.
+The page keeps up to 1,024 messages waiting to go out with `gemma.send`.
+Each queue holds up to 12 million characters or one larger message.
 The browser console warns you if either queue drops a message.
 
 To serve a folder with its own `index.html`, end the path in `/`.

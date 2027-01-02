@@ -1145,8 +1145,8 @@ export default (api: Surroundings) => {
       if (entry.kind === "crowd" && !entry.trouble) {
         const { queue, listening, name } = entry, plate = doors.get(name);
         const visitors = entry.visitors ??= new Visitors();
-        visitors.advance(queue?.list as Turn[] ?? []);
-        if (queue && plate) usher("heard", name, plate.id, queue.list.length);
+        const heard = visitors.advance(queue?.list as Turn[] ?? [], wall());
+        if (queue && plate) usher("heard", name, plate.id, queue.list.length, heard);
         entry.queue = undefined;
         entry.anew = false;
         const value = listening && plate ? link(plate) : null;
@@ -1342,8 +1342,10 @@ export default (api: Surroundings) => {
       if (lost && wall() - lost.at < HELD) return `A reply to visitor ${lost.id} could not be sent.`;
       for (const key of reads.get(id)?.keys() ?? []) {
         const entry = entries.get(key);
+        if (entry?.visitors?.full !== undefined && wall() - entry.visitors.full < 3000)
+          return "Gemma dropped a visitor’s message because there wasn’t enough memory.";
         if (entry?.kind === "crowd" && entry.piles.values().some(pile => pile.spot?.[0] === id && pile.missed !== undefined && wall() - pile.missed < 3000))
-          return `More than ${LIMIT} messages arrived. The oldest were dropped.`;
+          return `Too many messages arrived to keep them all (up to ${LIMIT}). The oldest were dropped.`;
       }
       const held = samples.fault(id) ?? clockFor(id)?.error;
       if (held) return held;

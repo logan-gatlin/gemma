@@ -2,8 +2,16 @@ function screenOf(value: unknown) {
   if (!value || typeof value !== "object") return;
   const medium = media().mediaIn(value, false);
   if (medium) return medium === "points" ? undefined : medium;
-  if ("width" in value && "height" in value && "data" in value) return "texture";
-  if ("layers" in value && Array.isArray(value.layers)) return "drawing";
+  if ("width" in value && "height" in value && "data" in value && (typeof value.data === "function" || ArrayBuffer.isView(value.data))) return "texture";
+  if ("layers" in value && Array.isArray(value.layers) && value.layers.every(isLayer) && (value.layers.some(Boolean) || Object.keys(value).length === 1)) return "drawing";
+}
+function isLayer(layer: unknown) {
+  if (layer == null) return true;
+  const path = typeof layer === "object" && "path" in layer && layer.path;
+  return Array.isArray(path) ? path.every((part: { readonly path?: unknown } | null) => part == null || isPath(part.path)) : isPath(path);
+}
+function isPath(path: unknown) {
+  return !!path && typeof path === "object" && "contours" in path && Array.isArray(path.contours);
 }
 
 function goods() {

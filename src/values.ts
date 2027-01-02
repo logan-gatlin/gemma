@@ -381,15 +381,17 @@ export default (api: Shared) => {
     return spec.items?.fields ? fromRecord(spec, value, path) : value;
   }
 
-  function mediaIn(value: unknown, deep = true): "texture" | "mesh" | "points" | "sound" | undefined {
+  function mediaIn(value: unknown, deep = true, custom?: () => void): "texture" | "mesh" | "points" | "sound" | undefined {
     if (!value || typeof value !== "object") return;
     if (buffers.has(value)) return "texture" in about.get(value) ? "texture" : "mesh";
     if (lists.sourceOf(value)) return "texture";
     if (lists.isTable(value)) return "points";
     if (isSound(value)) return "sound";
-    if (!deep || lists.isTyped(value) || lists.isPacked(value)) return;
+    if (!deep) return;
+    if (custom && (ArrayBuffer.isView(value) || "toJSON" in value || lists.isPacked(value))) custom();
+    if (lists.isTyped(value) || lists.isPacked(value)) return;
     for (const item of contents(value)) {
-      const found = mediaIn(item);
+      const found = mediaIn(item, true, custom);
       if (found) return found;
     }
   }

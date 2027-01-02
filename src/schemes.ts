@@ -1,7 +1,7 @@
 import { collection, contents, date, isCollection, restoredView, storedView } from "./native.ts";
 import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
-import { cacheFolder, escapeName, fileAddress, fileFault, fileName, mediaIn, unescapeName } from "../libraries/core/internal.ts";
+import { cacheFolder, escapeName, fileAddress, fileFault, fileName, unescapeName } from "../libraries/core/internal.ts";
 import type { Picture, Sound } from "../libraries/core/index.ts";
 import type { Binding } from "./visitors.ts";
 import { schemes } from "./reach.ts";
@@ -18,10 +18,10 @@ export interface Held { readonly issue?: string; readonly charset?: string; read
 type Parsed = Source & { readonly more: boolean };
 export type Picker = Outlet | "channel" | "line" | "single";
 
-export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addressed" | "inputs"> & Pick<Values, "fail"> & { picture(value: unknown): Picture; sound(value: unknown): Sound }) => {
+export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addressed" | "inputs"> & Pick<Values, "fail" | "mediaIn"> & { picture(value: unknown): Picture; sound(value: unknown): Sound }) => {
   "use strict";
   const { deserialize, resolve, serialize } = api, fail: Values["fail"] = api.fail;
-  const { join } = process.getBuiltinModule("node:path"), LONGEST = 1e6;
+  const { join } = process.getBuiltinModule("node:path");
   const table = process.env?.GEMMA_READS;
   const carried: Record<string, string> | undefined = table && JSON.parse(process.getBuiltinModule("node:fs").readFileSync(table, "utf8"));
 
@@ -126,9 +126,12 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addr
       return Buffer.from(value as Uint8Array);
     }
     if (source.kind === "crowd") {
-      const medium = mediaIn(value), text = medium && medium !== "points" ? undefined : JSON.stringify(value, (_, part) => ArrayBuffer.isView(part) ? Array.from(part as Uint8Array) : part);
+      let custom = false;
+      const medium = api.mediaIn(value, true, () => { custom = true; });
+      const text = medium && medium !== "points" ? undefined : custom || medium
+        ? JSON.stringify(value, (_, part) => ArrayBuffer.isView(part) ? Array.from(part as Uint8Array) : part)
+        : JSON.stringify(value);
       if (text === undefined) return fail("write", "expected a text, a number, a list or a record for the visitors");
-      if (text.length > LONGEST) throw `Visitors take at most ${LONGEST / 1e6} MB at once`;
       return source.binding?.host ? [text, source.binding.host] : [text];
     }
     const { whole, socket, most = Infinity } = source, messages = (Array.isArray(value) ? value : [value]).filter(message => message !== null).map(message => whole && typeof message === "string" ? Buffer.from(message) : message);
