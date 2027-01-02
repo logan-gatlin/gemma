@@ -1,9 +1,9 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { API, type Diagnostic, type Project, type Snapshot } from "typescript/async";
 import { type FileSystemCallbacks, serverFS } from "typescript/fs";
-import type { StringLiteralLikeNode } from "typescript/ast";
+import { SyntaxKind, isCallExpression, isIdentifier, isStringLiteralLikeNode, type Node, type StringLiteralLikeNode } from "typescript/ast";
 import { NodeError, readNode } from "./index.ts";
 import type { NodeSignature } from "../src/signatures.ts";
 
@@ -11,7 +11,7 @@ interface Request {
   revision: number;
   entries: string[];
   files: Record<string, string>;
-  reset: boolean;
+  edits: string[] | null;
 }
 type Answer = { Ok: NodeSignature } | { Err: string };
 const windows = process.platform === "win32";
@@ -42,6 +42,8 @@ const compiler = shipped ? import.meta.dir : realpathSync(join(dirname(realpathS
 const tsserverPath = join(compiler, process.platform === "win32" ? "tsc.exe" : "tsc");
 const home = keyOf(root), declarations = keyOf(types) + sep, runtime = keyOf(compiler) + sep;
 const watched = new Map<string, [string, string]>();
+const folders = new Map<string, string[]>();
+const importable = /\.(?:[cm]?[jt]s|[jt]sx|json)$/;
 const os: typeof serverFS.useOS = serverFS.useOS;
 let overlays = new Map<string, string>();
 function trusted(key: string) {
@@ -57,7 +59,19 @@ function observe(name: string): typeof serverFS.useOS {
   return os;
 }
 const fs: FileSystemCallbacks = {
-  directoryExists: observe, fileExists: observe, stat: observe, getAccessibleEntries: os,
+  directoryExists: observe, fileExists: observe, stat: observe,
+  getAccessibleEntries(name) {
+    if (trusted(keyOf(name))) return os;
+    const folder = absolute(name);
+    if (!folders.has(folder)) {
+      try {
+        folders.set(folder, readdirSync(folder, { withFileTypes: true }).filter(entry => !entry.isFile() || importable.test(entry.name)).map(entry => entry.name));
+      } catch {
+        folders.set(folder, []);
+      }
+    }
+    return os;
+  },
   realpath: os, writeFile: os, removeFile: os,
   readFile(name): string | typeof serverFS.useOS {
     const key = keyOf(name);
@@ -95,14 +109,16 @@ async function options(path: string, entries: string[]) {
   const core = join(types, "@gemma/core");
   const base = "pathsBasePath" in project.options && typeof project.options.pathsBasePath === "string"
     ? project.options.pathsBasePath : dirname(path);
+  const bundled = keyOf(base) !== keyOf(types) && keyOf(realpathSync.native(base)) === keyOf(types);
+  const declaration = (file: string) => bundled && file.startsWith(base + sep) ? join(types, file.slice(base.length + 1)) : file;
   const paths = Object.fromEntries(Object.entries(project.options.paths ?? {}).map(([name, files]) =>
-    [name, files.map(file => resolve(base, file))]));
+    [name, files.map(file => declaration(resolve(base, file)))]));
   for (const [key, values] of Object.entries(defaults.options.paths ?? {})) {
     if (!Object.hasOwn(paths, key) || key === "@gemma/core") paths[key] = values.map(file => resolve(types, file));
   }
   paths["@gemma/core/*"] = [join(core, "*")];
   const compilerOptions = { ...defaults.options, ...project.options, paths, noEmit: true, strict: true, strictNullChecks: true, noImplicitAny: true };
-  const declared = project.fileNames.filter(file => /\.d\.[cm]?ts$/i.test(file)).map(absolute);
+  const declared = project.fileNames.filter(file => /\.d\.[cm]?ts$/i.test(file)).map(file => declaration(absolute(file)));
   const rootFiles = [...new Set([join(types, "globals.d.ts"), ...declared, ...entries])];
   return { compilerOptions, rootFiles };
 }
@@ -116,7 +132,15 @@ function explain(d: Diagnostic) {
   return d.fileName ? report(d.fileName, (start?.line ?? 0) + 1, (start?.character ?? 0) + 1, message) : message;
 }
 
-async function inspect({ program, checker }: Project, entries: string[], results: Record<string, Answer>) {
+function computed(node: Node): true | undefined {
+  if (isCallExpression(node)) {
+    const fn = node.expression, path = node.arguments[0];
+    if ((fn.kind === SyntaxKind.ImportKeyword || isIdentifier(fn) && fn.text === "require") && (!path || !isStringLiteralLikeNode(path))) return true;
+  }
+  return node.forEachChild(computed);
+}
+
+async function inspect({ program, checker }: Project, entries: string[], results: Record<string, Answer>, users: Map<string, string[]>) {
   const diagnostics = [...await program.getSyntacticDiagnostics(), ...await program.getSemanticDiagnostics()];
   const errors = new Map<string, string>();
   for (const error of diagnostics) {
@@ -124,24 +148,38 @@ async function inspect({ program, checker }: Project, entries: string[], results
     const name = keyOf(error.fileName);
     if (!errors.has(name)) errors.set(name, explain(error));
   }
-  const imports = new Map<string, string[]>();
+  const imports = new Map<string, Promise<string[]>>();
+  let uncertain = false;
+  async function imported(path: string) {
+    const source = await program.getSourceFile(path);
+    const files: string[] = [];
+    if (!source || computed(source)) uncertain = true;
+    for (const node of source?.imports ?? []) {
+      const name = node as StringLiteralLikeNode;
+      if (name.text.startsWith("node:")) continue;
+      const item = await program.getResolvedModuleFromModuleSpecifier(name, path);
+      if (!item) {
+        uncertain = true;
+        continue;
+      }
+      if (keyOf(item.resolvedFileName).startsWith(declarations)) continue;
+      const file = absolute(item.resolvedFileName);
+      if (/\.d\.[cm]?ts$/i.test(file) && !/[\\/]node_modules[\\/]/.test(file)) uncertain = true;
+      files.push(file);
+      const parents = users.get(file) ?? [];
+      parents.push(absolute(path));
+      users.set(file, parents);
+    }
+    return files;
+  }
   async function failure(path: string, seen = new Set<string>()): Promise<string | undefined> {
-    if (!errors.size) return;
     const key = keyOf(path);
     if (seen.has(key)) return;
     seen.add(key);
     if (errors.has(key)) return errors.get(key);
     let files = imports.get(key);
-    if (!files) {
-      const source = await program.getSourceFile(path);
-      files = [];
-      for (const node of source?.imports ?? []) {
-        const item = await program.getResolvedModuleFromModuleSpecifier(node as StringLiteralLikeNode, path);
-        if (item && !keyOf(item.resolvedFileName).startsWith(declarations)) files.push(item.resolvedFileName);
-      }
-      imports.set(key, files);
-    }
-    for (const file of files) {
+    if (!files) imports.set(key, files = imported(path));
+    for (const file of await files) {
       const issue = await failure(file, seen);
       if (issue) return issue;
     }
@@ -160,11 +198,12 @@ async function inspect({ program, checker }: Project, entries: string[], results
   }
   const answers = await Promise.all(entries.map(read));
   entries.forEach((file, i) => results[file] = answers[i]);
+  return uncertain;
 }
 
-async function check(request: Request) {
+async function check(request: Request): Promise<object> {
   fullPaths.clear();
-  const { revision, reset } = request, entries = request.entries.map(absolute);
+  const { revision, edits } = request, entries = request.entries.map(absolute);
   const files = Object.fromEntries(Object.entries(request.files).map(([path, text]) => [absolute(path), text]));
   const key = JSON.stringify(entries);
   const changed = Object.keys(files).filter(path => files[path] !== overlays.get(keyOf(path)));
@@ -174,26 +213,33 @@ async function check(request: Request) {
   for (const path of overlays.keys()) watched.delete(path);
   const fileSystem = { kind: "layer" as const, files };
   let current: Snapshot;
-  if (!previous || reset || removed || roots !== key) {
+  const last = previous;
+  const full = !last || !edits || removed || roots !== key;
+  if (full) {
     roots = key;
     watched.clear();
+    folders.clear();
     const grouped = Array.from(Map.groupBy(entries, config));
     const createPrograms = await Promise.all(grouped.map(([path, entries]) => options(path, entries)));
     const snapshot = await api.createSnapshot({ fileSystem, createPrograms, fileNotifications: { invalidateAll: true } });
     groups = grouped.map(([, entries], i) => ({ id: snapshot.operation.createdPrograms[i].id, entries }));
     current = snapshot;
   } else {
-    current = await previous.update({ ensurePrograms: true, fileSystem, fileNotifications: { changed } });
+    for (const file of edits) watched.delete(keyOf(file));
+    current = await last.update({ ensurePrograms: true, fileSystem, fileNotifications: { changed: changed.concat(edits) } });
   }
-  if (previous && previous !== current) await previous.dispose();
+  if (last && last !== current) await last.dispose();
   previous = current;
   const results: Record<string, Answer> = {};
+  const users = new Map<string, string[]>();
+  let uncertain = false;
   for (const { id, entries } of groups) {
     const project = current.getProject(id);
     if (!project) throw Error("Could not open the node’s TypeScript project.");
-    await inspect(project, entries, results);
+    if (await inspect(project, entries, results, users)) uncertain = true;
   }
-  return { revision, results: entries.map(file => results[file]), dependencies: Object.fromEntries(watched.values()) };
+  if (!full && uncertain) return check({ ...request, edits: null });
+  return { revision, uncertain, results: entries.map(file => results[file]), dependencies: Object.fromEntries(watched.values()), folders: Object.fromEntries(folders), users: Object.fromEntries(users) };
 }
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });

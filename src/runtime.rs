@@ -104,6 +104,14 @@ impl Pull {
     }
 }
 
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    Network,
+    Camera,
+    Microphone,
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
     #[serde(default)]
@@ -123,6 +131,7 @@ pub struct Metadata {
     pub ahead: Option<String>,
     pub instead: BTreeMap<String, Vec<String>>,
     pub starts: Option<String>,
+    pub access: Option<Access>,
     pub downloads: bool,
 }
 

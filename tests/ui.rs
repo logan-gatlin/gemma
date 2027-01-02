@@ -1,5 +1,10 @@
 use crate::fixture::Fixture;
-use crate::{common, hand::Hand, patience::until, shown::look};
+use crate::{
+    common,
+    hand::Hand,
+    patience::{LONG, until},
+    shown::look,
+};
 use gemma::{Engine, Graph, Node, embedded_ui};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -1432,7 +1437,7 @@ fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let mut engine = Engine::in_project_with_scripts(
         ".".as_ref(),
         gemma::embedded_prelude(),
-        None,
+        Some(LONG),
         embedded_ui(),
         scripts.into(),
         None,

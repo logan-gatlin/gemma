@@ -265,7 +265,11 @@ impl Tabs {
             Action::New => return Ok(Project::New(name.map(title).transpose()?)),
             Action::Open => {
                 if let Some(name) = name
-                    && (Path::new(name).is_absolute() || Path::new(name).starts_with("~"))
+                    && (Path::new(name).is_absolute()
+                        || Path::new(name).starts_with("~")
+                        || name
+                            .get(..7)
+                            .is_some_and(|s| s.eq_ignore_ascii_case("file://")))
                 {
                     return super::step::file_path(name).map(Project::File);
                 }

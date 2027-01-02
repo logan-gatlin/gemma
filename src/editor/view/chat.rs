@@ -505,6 +505,13 @@ impl Tabs {
         if seat.halt.as_ref().is_some_and(Halt::holds) {
             return "Stopped".into();
         }
+        if self
+            .hand
+            .question(self.front.entity_id())
+            .is_some_and(|q| q.guest == seat.id)
+        {
+            return "Waiting for your answer".into();
+        }
         if self.hand.own.get(&seat.id).is_some_and(|own| own.starts) {
             return "Starting…".into();
         }
@@ -935,6 +942,32 @@ impl Tabs {
             .child(actions.child(send))
     }
 
+    fn permission_question(&self, cx: &Context<Self>) -> Option<Div> {
+        let question = self.hand.question(self.front.entity_id())?;
+        let (scope, allow) = if question.once() {
+            ("Allow this one step?", "Allow once")
+        } else {
+            (
+                "Allow all AIs in this project to write code, open and save files outside the project, use the network, camera and microphone?",
+                "Allow in this project",
+            )
+        };
+        let answer = |label, yes| {
+            let step = question.step.clone();
+            quiet_button(label, cx, move |this: &mut Self, window, cx| {
+                this.answer_permission(&step, yes, window, cx);
+            })
+            .bg(rgb(IVORY))
+            .justify_start()
+        };
+        Some(
+            notice(question.text.clone())
+                .child(scope)
+                .child(answer(allow, true))
+                .child(answer("Don't allow", false)),
+        )
+    }
+
     pub(in crate::editor) fn chat_panel(
         &mut self,
         window: &mut Window,
@@ -1062,6 +1095,7 @@ impl Tabs {
                 .child(div().h(px(8.)))
                 .children(tries.map(|status| notice(tried(status))))
                 .children(refused.map(|why| refusal(&why, cx)))
+                .children(self.permission_question(cx))
                 .child(self.composer(room, window, cx))
                 .child(
                     div()

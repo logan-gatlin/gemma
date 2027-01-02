@@ -109,7 +109,28 @@ pub(in crate::editor) enum Asks {
     Node,
 }
 
+pub(in crate::editor) enum Effect {
+    Ask(&'static str),
+    Device(Target, String),
+    Paste,
+    Travel(crate::editor::history::Way),
+    Reset(Vec<String>),
+    Argument(Target),
+    Variant(Option<String>, gemma::Change),
+    Duplicate,
+    Wear(String, Arc<crate::editor::stash::Saved>),
+    Between(String, Option<Arc<crate::editor::stash::Saved>>, Endpoint),
+    Input(Endpoint),
+    Unplug(Socket),
+    Again,
+    Save,
+
+    Folder(std::path::PathBuf),
+    Place(String),
+}
+
 pub(in crate::editor) struct Petal {
+    pub effect: Option<Effect>,
     pub path: Vec<String>,
     pub side: Option<String>,
     pub there: bool,
@@ -414,7 +435,146 @@ impl Editor {
             },
             _ => None,
         };
+        use super::authoring::packages::Want;
+        use super::{stash::Thing, writing::Writing};
+        use crate::editor::{clipboard::Transfer, surface::Outlet};
+        let effect = match &choice.item {
+            Item::NewNode(_)
+            | Item::Ask(Want::File, _)
+            | Item::Strike(Writing::Code, _)
+            | Item::Line(_) => Some(Effect::Ask("write new code")),
+            Item::Package(_)
+            | Item::Sure(_)
+            | Item::Ask(Want::Package | Want::Copy | Want::Dependency | Want::Version, _) => {
+                Some(Effect::Ask("change packages"))
+            }
+            Item::Put(_) => Some(Effect::Ask("put code in your library for every project")),
+            Item::Take(_) => Some(Effect::Ask(
+                "replace project code with code from your library",
+            )),
+            Item::Save(_) => Some(Effect::Ask("save a variant or group in your library")),
+            Item::Remove(Thing::Saved(_) | Thing::Node(_))
+            | Item::Rename(Thing::Saved(_) | Thing::Node(_)) => {
+                Some(Effect::Ask("change a file in your library"))
+            }
+            Item::Screen(..) => Some(Effect::Ask("capture a screen or window")),
+            Item::Device(..) if choice.chosen => None,
+            Item::Device(_, _, Some(Outlet::Camera)) => Some(Effect::Ask("turn on a camera")),
+            Item::Device(_, _, Some(Outlet::Microphone)) => {
+                Some(Effect::Ask("turn on a microphone"))
+            }
+            Item::Device(_, _, Some(Outlet::Screen | Outlet::Window)) => {
+                Some(Effect::Ask("capture a screen or window"))
+            }
+            Item::Device(
+                target,
+                address,
+                None
+                | Some(
+                    Outlet::Midi
+                    | Outlet::MidiInput
+                    | Outlet::Serial
+                    | Outlet::Pad
+                    | Outlet::ScreenOutput
+                    | Outlet::Sound,
+                ),
+            ) => Some(Effect::Device(target.clone(), address.clone())),
+            Item::Browser(..) => Some(Effect::Ask("run a group in a browser")),
+            Item::OpenBrowser(_) => Some(Effect::Ask("open a link in your browser")),
+            Item::Meet(..)
+            | Item::Address(_)
+            | Item::Give(_, Some(_))
+            | Item::Share
+            | Item::Watch(_) => Some(Effect::Ask("connect to another computer")),
+            Item::Folder(path) | Item::Code(path) => Some(Effect::Folder(path.clone())),
+            Item::Travel(way) => Some(Effect::Travel(*way)),
+            Item::Transfer(Transfer::Paste) => Some(Effect::Paste),
+            Item::Place(key) => Some(Effect::Place(key.clone())),
+            Item::Between((key, saved), wire, target) => Some(Effect::Between(
+                key.clone(),
+                saved.clone(),
+                wire.input_end(target).clone(),
+            )),
+            Item::Wear(id, saved) => Some(Effect::Wear(id.clone(), saved.clone())),
+            Item::Duplicate => Some(Effect::Duplicate),
+            Item::Factory(ids) => Some(Effect::Reset(ids.clone())),
+            Item::ResetArgument(target) => Some(Effect::Argument(target.clone())),
+            Item::Variant(id, change @ (gemma::Change::Pick(_) | gemma::Change::Remove)) => {
+                Some(Effect::Variant(id.clone(), change.clone()))
+            }
+            Item::Click(socket) | Item::Unplug(socket) => Some(Effect::Unplug(socket.clone())),
+            Item::Record(id, _) => Some(Effect::Input(Endpoint {
+                node: id.clone(),
+                port: "save".into(),
+            })),
+            Item::File(Command::Again) => Some(Effect::Again),
+            Item::File(Command::Save) => Some(Effect::Save),
+            Item::Version
+            | Item::Connect
+            | Item::Licenses
+            | Item::Settings
+            | Item::Turn(_)
+            | Item::More
+            | Item::Playback
+            | Item::FindInProject
+            | Item::FindSlow
+            | Item::Trace(_)
+            | Item::CompareFile
+            | Item::ComparePast(_)
+            | Item::CompareVariant(..)
+            | Item::Review(..)
+            | Item::File(
+                Command::New
+                | Command::Open
+                | Command::SaveAs
+                | Command::Export
+                | Command::Close
+                | Command::StartPage
+                | Command::NextTab
+                | Command::Settings,
+            )
+            | Item::Packages
+            | Item::AddNode
+            | Item::SelectAll
+            | Item::Untangle(_)
+            | Item::Chat
+            | Item::Transfer(Transfer::Cut | Transfer::Copy)
+            | Item::Channels
+            | Item::Wireless(_)
+            | Item::Insert(_)
+            | Item::Leave
+            | Item::Open(_)
+            | Item::Name(_)
+            | Item::Group
+            | Item::Paper(..)
+            | Item::Independent(_)
+            | Item::Variant(_, gemma::Change::New(_) | gemma::Change::Rename(_))
+            | Item::CopyLend
+            | Item::Give(_, None)
+            | Item::CopyBrowser(_)
+            | Item::Screens(..)
+            | Item::Ungroup
+            | Item::Replace
+            | Item::Deselect(_)
+            | Item::Delete
+            | Item::Order(..)
+            | Item::Web
+            | Item::Lay(..)
+            | Item::StopFilm
+            | Item::Browse(_)
+            | Item::Edit(..)
+            | Item::Rename(Thing::Project(_))
+            | Item::Copy(_)
+            | Item::Export(_)
+            | Item::Remove(Thing::Project(_))
+            | Item::Unavailable
+            | Item::See(_)
+            | Item::Strike(Writing::Entry | Writing::Line(_), _)
+            | Item::Letters(_)
+            | Item::Tab(_, Deed::SaveAs | Deed::Export | Deed::Rename) => None,
+        };
         Petal {
+            effect,
             path,
             there: choice.there(),
             asks: choice.item.asks(),
@@ -727,7 +887,21 @@ impl Tabs {
                 .size(px(FIELD))
                 .justify_center()
                 .child(arrow(seat.color, 0.9));
-            if self.hand.holder.is_none() && self.hand.queue.next(self.owner(seat.id)).is_some() {
+            let asks = self
+                .hand
+                .question(self.front.entity_id())
+                .is_some_and(|q| q.guest == seat.id);
+            if asks {
+                if !self.hand.panel.open {
+                    mark = mark
+                        .w_auto()
+                        .px(px(12.))
+                        .gap(px(6.))
+                        .child(bold("Answer", WORD));
+                }
+            } else if self.hand.holder.is_none()
+                && self.hand.queue.next(self.owner(seat.id)).is_some()
+            {
                 let waiting = self.hand.pressing
                     || self.occupied(cx).is_some()
                     || self.hand.delay().as_secs_f32() > 0.8;
@@ -738,9 +912,10 @@ impl Tabs {
                     .child(bold(if waiting { "Waiting" } else { "Resuming…" }, WORD));
             }
             let id = seat.id;
-            let unread = self.hand.chats.get(&self.here()).is_some_and(|chat| {
-                chat.unread && chat.messages.last().is_some_and(|m| m.name == seat.name)
-            });
+            let unread = asks && !self.hand.panel.open
+                || self.hand.chats.get(&self.here()).is_some_and(|chat| {
+                    chat.unread && chat.messages.last().is_some_and(|m| m.name == seat.name)
+                });
             marks = marks.child(
                 mark.relative()
                     .rounded_full()

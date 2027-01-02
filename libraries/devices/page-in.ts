@@ -1,5 +1,5 @@
 import { read, type Kind } from "@gemma/core";
-import { received, typeOf } from "@gemma/core/internal.ts";
+import { internal, received, typeOf } from "@gemma/core/internal.ts";
 import { field, plate } from "@gemma/ui";
 import { script, valueOf } from "./spoken.ts";
 
@@ -14,6 +14,7 @@ type Result<T> = {
 };
 
 export default class PageIn<T = number> {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M5.4 4.2 1.6 9l3.8 4.8M8 9h8.2m-3.2-3.2L16.2 9 13 12.2"/>

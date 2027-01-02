@@ -336,6 +336,20 @@ impl Screen {
         own.copied().collect()
     }
 
+    pub fn pixel(&self, [x, y]: Spot) -> Does<[u8; 3]> {
+        let taken = self.wire.get_image(
+            ImageFormat::Z_PIXMAP,
+            self.root,
+            x as i16,
+            y as i16,
+            1,
+            1,
+            !0,
+        );
+        let reply = taken.map_err(why)?.reply().map_err(why)?;
+        Ok(Shot(reply.data).pixel(0, 0))
+    }
+
     pub fn shot(&self) -> Does<Shot> {
         let [wide, tall] = SIZE;
         let taken = (self.wire).get_image(ImageFormat::Z_PIXMAP, self.root, 0, 0, wide, tall, !0);

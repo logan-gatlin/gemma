@@ -94,7 +94,7 @@ use gpui::{
 };
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
-pub(super) use hand::{Aimed, Asks, Petal, beyond};
+pub(super) use hand::{Aimed, Asks, Effect, Petal, beyond};
 pub(super) use hands::Hands;
 pub(super) use haul::{Found, Haul, listed};
 pub(super) use inspection::Inspection;

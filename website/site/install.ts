@@ -11,9 +11,9 @@ for (const box of document.querySelectorAll("[data-install]")) {
     });
     continue;
   }
-  const url = "https://gemma.logan.md/";
+  const url = new URL(".", location.href).href;
   button.textContent = "Send it to your computer";
-  line.textContent = "gemma.logan.md"; line.hidden = true;
+  line.textContent = url.replace(/^https?:\/\/|\/$/g, ""); line.hidden = true;
   button.addEventListener("click", async () => {
     try { return await navigator.share({ title: "Gemma", url }); } catch (error) { if (error instanceof Error && error.name === "AbortError") return; }
     line.hidden = false;
@@ -23,6 +23,6 @@ for (const box of document.querySelectorAll("[data-install]")) {
 }
 
 export async function news() {
-  const latest: { version: string; name: string } | null = await fetch("/latest.json").then(answer => answer.ok ? answer.json() : null).catch(() => null);
+  const latest: { version: string; name: string } | null = await fetch("latest.json").then(answer => answer.ok ? answer.json() : null).catch(() => null);
   if (latest?.version && latest.name) for (const at of document.querySelectorAll('[data-fill="latest"]')) at.textContent = `${latest.version}, ${latest.name}`;
 }

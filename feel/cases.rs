@@ -46,6 +46,7 @@ pub struct Stage<'a> {
     pub ended: Instant,
     pub moving: Vec<[Instant; 2]>,
     pub single: Vec<Instant>,
+    pub shown: Vec<Duration>,
     pub answers: bool,
 }
 
@@ -329,6 +330,63 @@ fn load_stars(stage: &mut Stage) -> Does<()> {
     }
     stage.ended = Instant::now();
     wait(300);
+    Ok(())
+}
+
+fn save_stars(stage: &mut Stage, imported: bool) -> Does<()> {
+    let root = &stage.editor.root;
+    let node = root.join("nodes/star-field.ts");
+    let code = fs::read_to_string(&node).map_err(why)?;
+    let seen = stage.seen("")?;
+    let [x, y, width, height] = *seen.cards.get("sky").ok_or("The star field is missing")?;
+    let spot = [x + width / 2., y + height / 3.];
+    let file = if imported {
+        root.join("modules/tint.ts")
+    } else {
+        node.clone()
+    };
+    let colours = ["vec3f(1., 0., 0.)", projects::BLUE].map(|colour| {
+        if imported {
+            format!("export const tint = '{colour}'")
+        } else {
+            code.replace(projects::BLUE, colour)
+        }
+    });
+    let shown = |colour: usize| {
+        let late = Instant::now() + Duration::from_secs(10);
+        loop {
+            let [r, _, b] = stage.editor.screen.pixel(spot)?;
+            if [r, b][colour] > 200 && [b, r][colour] < 60 {
+                return Ok(());
+            }
+            if Instant::now() >= late {
+                return Err(format!("The colour from {} never appeared", file.display()));
+            }
+            wait(4);
+        }
+    };
+    shown(1)?;
+    if imported {
+        fs::create_dir_all(root.join("modules")).map_err(why)?;
+        fs::write(&file, &colours[0]).map_err(why)?;
+        let next = code.replace(projects::BLUE, "${tint}");
+        fs::write(
+            node,
+            format!("import {{ tint }} from '../modules/tint'\n{next}"),
+        )
+        .map_err(why)?;
+        shown(0)?;
+    }
+    stage.begins();
+    for turn in 0..6 {
+        let colour = (turn + usize::from(imported)) % 2;
+        let from = Instant::now();
+        fs::write(&file, &colours[colour]).map_err(why)?;
+        shown(colour)?;
+        stage.shown.push(from.elapsed());
+        stage.ended = Instant::now();
+        wait(250);
+    }
     Ok(())
 }
 
@@ -898,6 +956,20 @@ pub const CASES: &[Case] = &[
     case(4, "drag-sphere", "sphere", drag_sphere, STEADY),
     case(6, "drag-stars", "stars", drag_stars, STEADY),
     case(6, "load-stars", "stars", load_stars, SOON),
+    case(
+        24,
+        "save-node",
+        "stars-running",
+        |stage| save_stars(stage, false),
+        SOON,
+    ),
+    case(
+        24,
+        "save-import",
+        "stars-running",
+        |stage| save_stars(stage, true),
+        SOON,
+    ),
     case(7, "turn-knob", "canvas", turn_knob, STEADY),
     case(7, "single-steps", "canvas", single_steps, SOON),
     case(8, "single-undo", "canvas", single_undo, SOON),

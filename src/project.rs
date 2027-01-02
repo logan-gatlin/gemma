@@ -583,8 +583,22 @@ impl Project {
     }
 
     #[cfg(not(target_family = "wasm"))]
+    fn packages(root: &Path) -> Option<[u8; 32]> {
+        let lock = fs::read(root.join("bun.lock")).ok()?;
+        let manifest = fs::read(root.join("package.json")).unwrap_or_default();
+        Some(Sha256::digest([lock, manifest].concat()).into())
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn needs_packages(root: &Path) -> bool {
+        Self::packages(root).is_some_and(|wanted| {
+            fs::read(root.join("node_modules/.gemma")).ok().as_deref() != Some(&wanted)
+        })
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     fn install(root: &Path, again: bool) -> Result<bool, String> {
-        let Ok(wanted) = fs::read(root.join("bun.lock")) else {
+        let Some(wanted) = Self::packages(root) else {
             return Ok(false);
         };
         let folder = root.join("node_modules");
@@ -599,8 +613,6 @@ impl Project {
         if let Ok(file) = &mut mark {
             let _ = file.read_to_end(&mut present);
         }
-        let manifest = fs::read(root.join("package.json")).unwrap_or_default();
-        let wanted = Sha256::digest([wanted, manifest].concat());
         if !again && present == wanted[..] {
             return Ok(false);
         }

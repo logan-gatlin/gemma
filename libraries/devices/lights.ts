@@ -1,5 +1,5 @@
 import type { Color, Kind, Range, Step } from "@gemma/core";
-import { clamp, itemOf, kindsOf, plural, sendLights, typeOf } from "@gemma/core/internal.ts";
+import { internal, clamp, itemOf, kindsOf, plural, sendLights, typeOf } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { lines, universe, universeField, type Protocol } from "./dmx.ts";
 import { nowhere, sendTo } from "./network.ts";
@@ -79,6 +79,7 @@ type Row = {
 };
 
 export default class Lights {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M5.5 2.5h7l1 5h-9zM6 10.5 4.5 15M9 10.5V16m3-5.5 1.5 4.5"/>

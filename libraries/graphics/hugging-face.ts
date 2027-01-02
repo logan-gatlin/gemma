@@ -179,7 +179,7 @@ export default class HuggingFace {
     </svg>`,
     accent: "#ffd166",
   };
-  static [internal] = { downloads: () => parts([]) };
+  static [internal] = { access: "network", downloads: () => parts([]) };
   words = ["cat", "person", "blue sky"];
   model = "";
   revision: Revision | null = null;

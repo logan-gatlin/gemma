@@ -45,13 +45,20 @@ impl PartialEq for TypeCache {
 impl Eq for TypeCache {}
 
 #[derive(Clone, PartialEq, Eq)]
+struct Import {
+    digest: Option<[u8; 32]>,
+    users: BTreeSet<PathBuf>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Sources {
     pub project: Arc<Project>,
     pub prelude: String,
     pub scripts: Arc<Scripts>,
     pub ui: String,
     pub shared: Arc<Code>,
-    imports: BTreeMap<PathBuf, Option<Vec<u8>>>,
+    imports: BTreeMap<PathBuf, Import>,
+    resolved: BTreeMap<PathBuf, Option<PathBuf>>,
     pub nodes: BTreeMap<String, String>,
     pub read_errors: BTreeMap<String, String>,
     gemma: Option<Gemma>,
@@ -127,10 +134,11 @@ impl Sources {
                 .is_some_and(|path| self.copies.contains_key(path))
     }
 
-    pub fn same_node(&self, old: &Self, stem: &str) -> bool {
+    pub fn same_node(&self, old: &Self, stem: &str, invalidated: &BTreeSet<PathBuf>) -> bool {
+        let path = self.path(stem);
         self.nodes.get(stem) == old.nodes.get(stem)
-            && self.checked().signature(&self.path(stem))
-                == old.checked().signature(&old.path(stem))
+            && !invalidated.contains(&path)
+            && self.checked().signature(&path) == old.checked().signature(&old.path(stem))
     }
 
     pub fn current(&self) -> bool {
@@ -205,7 +213,17 @@ impl Sources {
         hash.finalize().into()
     }
 
+    pub fn same_code(&self, other: &Self) -> bool {
+        self.nodes == other.nodes
+            && self.shared == other.shared
+            && self.imports == other.imports
+            && self.resolved == other.resolved
+    }
+
     pub fn runs_like(&self, other: &Self) -> bool {
+        if !self.same_code(other) {
+            return false;
+        }
         let gemma = other.gemma.clone();
         *other
             == Self {
@@ -228,11 +246,45 @@ impl Sources {
         .map_err(|e| e.to_string())
     }
 
-    pub fn changed_engine(&self, previous: &Self) -> bool {
+    pub fn needs_restart(&self, previous: &Self) -> bool {
+        self.changed_modules(previous)
+            || self.changed_helpers(previous)
+                && (self.checked().uncertain || previous.checked().uncertain)
+    }
+
+    fn changed_helpers(&self, previous: &Self) -> bool {
+        self.shared != previous.shared
+            || self.imports.iter().any(|(path, import)| {
+                let old = previous.imports.get(path);
+                old.is_some_and(|old| old.digest != import.digest)
+            })
+    }
+
+    fn changed_modules(&self, previous: &Self) -> bool {
         self.prelude != previous.prelude
             || self.scripts != previous.scripts
             || !same_manifests(&self.project.manifests, &previous.project.manifests)
-            || self.project.packages != previous.project.packages
+            || self.shared.len() != previous.shared.len()
+            || self
+                .resolved
+                .iter()
+                .any(|(name, target)| previous.resolved.get(name).is_some_and(|old| old != target))
+            || self.shared.iter().any(|(path, code)| {
+                previous.shared.get(path).is_none_or(|old| {
+                    old != code
+                        && (!module_file(path)
+                            || self.has_shipped(path)
+                            || previous.only_names(path))
+                })
+            })
+            || self.project.packages.len() != previous.project.packages.len()
+            || self.project.packages.iter().any(|(key, package)| {
+                previous
+                    .project
+                    .packages
+                    .get(key)
+                    .is_none_or(|old| old.dir != package.dir)
+            })
             || self.project.dependencies != previous.project.dependencies
             || self.project.workspaces != previous.project.workspaces
             || self.project.nodes.iter().any(|(key, path)| {
@@ -244,23 +296,83 @@ impl Sources {
             })
     }
 
-    pub fn needs_restart(&self, previous: &Self) -> bool {
-        self.changed_engine(previous)
-            || self.shared != previous.shared
-            || self.imports.iter().any(|(path, new)| {
-                let old = previous.imports.get(path);
-                old.is_some_and(|old| old != new)
-            })
+    fn only_names(&self, path: &PathBuf) -> bool {
+        let modules = self.shared.iter().filter(|(path, _)| module_file(path));
+        let modules = modules.map(|(path, code)| (path.clone(), code.as_slice()));
+        let nodes = self.nodes.iter();
+        let nodes = nodes.map(|(stem, code)| (self.path(stem), code.as_bytes()));
+        let sources: Vec<_> = nodes.chain(modules).collect();
+        let runs = |users: &BTreeSet<PathBuf>| {
+            let mut nodes = self.project.nodes.values();
+            nodes.any(|node| users.contains(node))
+        };
+        let mut users = self.dependents(self, vec![path]);
+        if runs(&users) {
+            return false;
+        }
+        loop {
+            let names = users.iter().filter_map(|path| path.file_name());
+            let names = names.map(|name| regex::escape(&name.to_string_lossy()));
+            let names = names.collect::<Vec<_>>().join("|");
+            let Ok(names) = regex::bytes::Regex::new(&names) else {
+                return true;
+            };
+            let named = sources
+                .iter()
+                .filter(|(path, code)| !users.contains(path) && names.is_match(code));
+            let more = self.dependents(self, named.map(|(path, _)| path).collect());
+            if more.is_empty() {
+                return false;
+            }
+            users.extend(more);
+            if runs(&users) {
+                return true;
+            }
+        }
     }
 
-    pub fn imports(&self) -> BTreeSet<&PathBuf> {
-        self.imports
+    pub fn invalidated(&self, previous: &Self) -> BTreeSet<PathBuf> {
+        let digest = |import: &Import| import.digest;
+        let mut pending: Vec<_> = self
+            .imports
             .keys()
-            .chain(self.shared.keys())
-            .chain(self.checked().paths())
-            .chain(self.project.nodes.values())
-            .filter(|path| !self.has_shipped(path))
-            .collect()
+            .chain(previous.imports.keys())
+            .filter(|path| {
+                self.imports.get(*path).map(digest) != previous.imports.get(*path).map(digest)
+            })
+            .collect();
+        for (files, other) in [(self, previous), (previous, self)] {
+            let checked = files.checked();
+            pending.extend(checked.changed_imports(other.checked()));
+            for (key, path) in &files.project.nodes {
+                if files.nodes.get(key) != other.nodes.get(key)
+                    && checked.importers(path).next().is_some()
+                {
+                    pending.push(path);
+                }
+            }
+        }
+        self.dependents(previous, pending)
+    }
+
+    fn dependents<'a>(
+        &'a self,
+        previous: &'a Self,
+        mut pending: Vec<&'a PathBuf>,
+    ) -> BTreeSet<PathBuf> {
+        let mut changed = BTreeSet::new();
+        while let Some(path) = pending.pop() {
+            if self.has_shipped(path) || !changed.insert(path.clone()) {
+                continue;
+            }
+            for files in [self, previous] {
+                pending.extend(files.checked().importers(path));
+                if let Some(import) = files.imports.get(path) {
+                    pending.extend(&import.users);
+                }
+            }
+        }
+        changed
     }
 
     pub fn move_to(&mut self, from: &Path, to: &Path) {
@@ -269,7 +381,16 @@ impl Sources {
         let shared = shared.map(|(path, text)| (place(path), text.clone()));
         let imports = std::mem::take(&mut self.imports).into_iter();
         self.shared = Arc::new(shared.collect());
-        self.imports = imports.map(|(path, text)| (place(&path), text)).collect();
+        self.imports = imports
+            .map(|(path, mut import)| {
+                import.users = import.users.iter().map(place).collect();
+                (place(&path), import)
+            })
+            .collect();
+        self.resolved = std::mem::take(&mut self.resolved)
+            .into_iter()
+            .map(|(path, target)| (place(&path), target.as_ref().map(place)))
+            .collect();
         self.project = Arc::new(self.project.moved(from, to));
         self.types = TypeCache::default();
         self.copies = Arc::default();
@@ -659,7 +780,7 @@ impl Paths {
 
     fn read_tracked(
         &self,
-        last: Option<&Sources>,
+        previous: Option<&Sources>,
         used: &mut BTreeSet<PathBuf>,
     ) -> Result<Sources, String> {
         if self.root == Self::bare_home().root {
@@ -667,12 +788,12 @@ impl Paths {
         }
         let root = self.root.real().unwrap_or(self.root.clone());
         let types = TypeCache {
-            checker: last
+            checker: previous
                 .map(|files| files.types.checker.clone())
                 .unwrap_or_else(|| Checker::for_project(&root)),
             checked: Arc::default(),
         };
-        let last = last.map(|last| &*last.project);
+        let last = previous.map(|last| &*last.project);
         let mut gemma = Gemma::around(&root, used);
         let mut kit = gemma.as_ref().map(|gemma| Kit::of(&gemma.code)).transpose();
         if kit.is_err() && gemma.as_ref().is_some_and(Gemma::misfits) {
@@ -738,6 +859,7 @@ impl Paths {
             nodes: BTreeMap::new(),
             read_errors: BTreeMap::new(),
             imports: BTreeMap::new(),
+            resolved: BTreeMap::new(),
             shared: Arc::new(shared),
             gemma,
             copies: Arc::default(),
@@ -752,6 +874,9 @@ impl Paths {
         }
         files.copies = Arc::new(copies(&files, used).unwrap_or_default());
         imported(&mut files, used);
+        if previous.is_some_and(|old| files.changed_modules(old)) {
+            files.types.checker = Checker::default();
+        }
         Ok(files)
     }
 }
@@ -837,12 +962,24 @@ fn imported(files: &mut Sources, used: &mut BTreeSet<PathBuf>) {
     let mut pending: Vec<_> = nodes.chain(modules).collect();
     while let Some((file, source)) = pending.pop() {
         for name in relative_paths(&file, &source) {
-            if files.imports.contains_key(&name) {
-                continue;
-            }
             let found = candidates(&name).find(|path| path.is_file());
             let path = found.as_ref().unwrap_or(&name);
+            let path = if files.has_shipped(path) {
+                path
+            } else {
+                used.insert(path.clone());
+                files
+                    .resolved
+                    .entry(name.clone())
+                    .or_insert_with(|| found.as_ref().and_then(|path| path.real().ok()))
+                    .as_ref()
+                    .unwrap_or(path)
+            };
             if *path == file {
+                continue;
+            }
+            if let Some(import) = files.imports.get_mut(path) {
+                import.users.insert(file.clone());
                 continue;
             }
             used.insert(path.clone());
@@ -850,13 +987,20 @@ fn imported(files: &mut Sources, used: &mut BTreeSet<PathBuf>) {
                 used.extend(name.parent().map(Path::to_owned));
             }
             let bytes = fs::read(path).ok();
-            let digest = bytes.as_ref().map(|bytes| Sha256::digest(bytes).to_vec());
+            let digest = bytes.as_ref().map(|bytes| Sha256::digest(bytes).into());
             if let Some(bytes) = bytes
                 && module_file(path)
+                && !files.shared.contains_key(path)
             {
                 pending.push((path.clone(), text(&bytes)));
             }
-            files.imports.insert(name, digest);
+            files.imports.insert(
+                path.clone(),
+                Import {
+                    digest,
+                    users: BTreeSet::from([file.clone()]),
+                },
+            );
         }
     }
 }
@@ -1047,7 +1191,68 @@ mod tests {
     }
 
     #[test]
-    fn a_change_to_anything_that_a_node_imports_restarts_the_engine() {
+    fn only_a_changed_helper_restarts_a_project_with_computed_imports() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().real().unwrap();
+        let write = |path: &str, text: &str| fs::write(root.join(path), text).unwrap();
+        fs::create_dir(root.join("nodes")).unwrap();
+        fs::create_dir(root.join("modules")).unwrap();
+        write("modules/amount.ts", "export const value = 2;");
+        let node = "const name: string = 'amount';
+            const { value } = await import('../modules/' + name + '.ts');
+            export default class Own { execute() { return { value }; } }";
+        write("nodes/own.ts", node);
+        let paths = Paths { root: root.clone() };
+        let before = paths.read().unwrap();
+        write("nodes/own.ts", &format!("{node} "));
+        let saved = paths.read().unwrap();
+        assert!(!saved.needs_restart(&before));
+        write("modules/amount.ts", "export const value = 5;");
+        assert!(paths.read().unwrap().needs_restart(&saved));
+    }
+
+    #[test]
+    fn a_page_that_no_node_runs_changes_without_a_restart() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().real().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write(
+            "nodes/own.ts",
+            "import { spawn } from 'node:child_process';
+            const folder = `${import.meta.dir}/../modules/page/`;
+            const host = `${import.meta.dir}/../modules/phone/host.cjs`;
+            export default class Own { execute() { return { folder, host, spawn }; } }",
+        );
+        write("modules/page/main.js", "import { value } from './part.js';");
+        write("modules/page/part.js", "export const value = 1;");
+        write(
+            "modules/phone/host.cjs",
+            "const { port } = require('./port.cjs');",
+        );
+        write("modules/phone/port.cjs", "exports.port = 1;");
+        let paths = Paths { root: root.clone() };
+        let mut before = paths.read().unwrap();
+        for (path, restarts) in [
+            ("modules/page/main.js", false),
+            ("modules/page/part.js", false),
+            ("modules/phone/host.cjs", true),
+            ("modules/phone/port.cjs", true),
+        ] {
+            let code = fs::read_to_string(root.join(path)).unwrap();
+            write(path, &format!("{code} "));
+            let after = paths.read().unwrap();
+            assert!(!after.same_code(&before));
+            assert_eq!(after.needs_restart(&before), restarts, "{path}");
+            before = after;
+        }
+    }
+
+    #[test]
+    fn changes_to_imported_files_reach_the_node() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().real().unwrap();
         let write = |path: &str, text: &str| {
@@ -1066,7 +1271,7 @@ mod tests {
         write("parts/deep.ts", "export { default } from \"./size.json\";");
         write("parts/size.json", "1");
         let paths = Paths { root: root.clone() };
-        for (path, restarts) in [
+        for (path, imported) in [
             ("nodes/a.js", false),
             ("nodes/alone.js", false),
             ("nodes/b.js", true),
@@ -1083,8 +1288,12 @@ mod tests {
             write(path, &format!("{text} "));
             assert!(look() != seen, "{path}");
             assert_eq!(
-                paths.read().unwrap().needs_restart(&before),
-                restarts,
+                paths
+                    .read()
+                    .unwrap()
+                    .invalidated(&before)
+                    .contains(&root.join("nodes/a.js")),
+                imported,
                 "{path}"
             );
         }

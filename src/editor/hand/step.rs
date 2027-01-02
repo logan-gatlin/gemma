@@ -386,7 +386,16 @@ pub(super) fn expand(path: &std::path::Path) -> Result<std::path::PathBuf, Strin
 }
 
 pub(super) fn file_path(path: &str) -> Result<std::path::PathBuf, String> {
-    let file = std::path::Path::new(path);
+    let local;
+    let file = if path
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("file://"))
+    {
+        local = super::super::workspace::local(path).ok_or("Choose a local file.")?;
+        local.as_path()
+    } else {
+        std::path::Path::new(path)
+    };
     if file.file_name().is_none()
         || path.contains(['\r', '\n', '\0'])
         || path.ends_with(std::path::is_separator)

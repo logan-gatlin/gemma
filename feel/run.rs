@@ -42,7 +42,7 @@ Use the Gemma that is shipped like a person on a private screen and measure how 
 const EDGE: f32 = 6.;
 const REMEMBERS: &str = "box";
 const WRONG: f64 = 0.12;
-const TICKS: [&str; 2] = ["films", "cube-ticking"];
+const TICKS: [&str; 3] = ["films", "cube-ticking", "stars-running"];
 const SHORTLY: Duration = Duration::from_secs(110);
 const BEGINS: Duration = Duration::from_secs(30);
 const JUDGES: Duration = Duration::from_secs(43);
@@ -154,6 +154,10 @@ fn options(mut words: impl Iterator<Item = String>) -> Does<Option<Options>> {
 fn project(options: &Options, name: &str) -> Does<PathBuf> {
     let made = Path::new("target/feel/made").join(name);
     let build = match name {
+        "stars-running" => {
+            projects::stars(&made, &options.projects)?;
+            return Ok(made);
+        }
         "canvas" => projects::canvas,
         "films" => projects::films,
         "points" => projects::points,
@@ -255,6 +259,7 @@ fn play(
         ended: now,
         moving: vec![],
         single: vec![],
+        shown: vec![],
         answers: false,
     };
     (case.does)(&mut stage)?;
@@ -281,6 +286,7 @@ fn play(
     let Stage {
         moving,
         single,
+        shown,
         begun,
         ended,
         ..
@@ -303,7 +309,7 @@ fn play(
         let next = frames.iter().find(|frame| *frame > at)?;
         Some(ms(*next - *at))
     });
-    let outside = outside.collect();
+    let outside = outside.chain(shown.into_iter().map(ms)).collect();
     let ends = single.iter().skip(1).copied().chain([ended + most]);
     let raw = single.iter().zip(ends).map(|(at, end)| {
         let own: Vec<_> = frames
@@ -658,13 +664,21 @@ fn run(options: &Options) -> Does<bool> {
         });
     }
     for Row {
-        name, times, raw, ..
+        name,
+        times,
+        raw,
+        outside,
+        ..
     } in all.iter().map(|own| &own.row).filter(|_| options.raw)
     {
         let each = |times: &[f64]| {
             let all = times.iter().map(|ms| format!("{ms:.0}"));
             all.collect::<Vec<_>>().join(" ")
         };
+        if raw.is_empty() && !outside.is_empty() {
+            println!("{name}: colour on screen {}", each(outside));
+            continue;
+        }
         let [first, last] = [0, 1].map(|i| raw.iter().map(|own| own[i]).collect::<Vec<_>>());
         println!("{name}: hand {}", each(&times.hand));
         println!("{name}: first frame outside {}", each(&first));

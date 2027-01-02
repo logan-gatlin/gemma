@@ -260,9 +260,10 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if text.trim().is_empty() && attachments.is_empty() {
+        if crate::touch::guest() || text.trim().is_empty() && attachments.is_empty() {
             return;
         }
+        self.new_message(cx);
         let chat = self.chat();
         chat.speak_to(&name);
         chat.add(Message {
@@ -274,6 +275,7 @@ impl Tabs {
             ..Default::default()
         });
         self.answer_chat(self.here(), window, cx);
+        self.resume(window, cx);
         self.hand.queue.wake();
         cx.notify();
     }

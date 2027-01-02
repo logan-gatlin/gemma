@@ -1575,6 +1575,11 @@ impl Editor {
         self.showroom.rack.find(key, &self.worker.library)
     }
 
+    pub(in crate::editor) fn placed_state(&self, key: &str) -> Option<Arc<Saved>> {
+        self.picker.as_ref()?;
+        self.showroom.rack.state(&self.item(key)?).cloned()
+    }
+
     fn chosen_item(&self) -> Option<Item> {
         self.item(self.showroom.chosen()?)
     }

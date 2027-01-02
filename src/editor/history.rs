@@ -724,6 +724,18 @@ impl History {
         Ok(())
     }
 
+    pub(super) fn changes(&self, way: Way, most: usize) -> impl Iterator<Item = (bool, Graph)> {
+        let steps = match way {
+            Way::Undo => &self.past,
+            Way::Redo => &self.future,
+        };
+        steps
+            .iter()
+            .rev()
+            .take(most)
+            .map(|step| (step.aside.code.is_some(), step.state.parts.graph()))
+    }
+
     pub fn entries(&self, way: Way, most: usize) -> Vec<(u64, &'static str)> {
         let steps = match way {
             Way::Undo => &self.past,

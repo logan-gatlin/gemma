@@ -1,4 +1,4 @@
-import { plugged } from "@gemma/core/internal.ts";
+import { internal, plugged } from "@gemma/core/internal.ts";
 import { read, type Step } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
 import { listen } from "./learn.ts";
@@ -20,6 +20,7 @@ type Result = {
 };
 
 export default class Osc {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M8.5 9H16m-3-3 3 3-3 3M6 4.5a6.4 6.4 0 0 0 0 9M2.9 2a10 10 0 0 0 0 14"/>

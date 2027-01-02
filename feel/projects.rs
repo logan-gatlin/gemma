@@ -79,6 +79,24 @@ pub fn canvas(folder: &Path) -> Does<()> {
     keep(folder, [0.62, 1000., 480.], nodes)
 }
 
+pub const BLUE: &str = "vec3f(0., 0., 1.)";
+
+pub fn stars(folder: &Path, projects: &Path) -> Does<()> {
+    let workspace = fs::read(projects.join("cube-ticking/workspace.json")).map_err(why)?;
+    let mut nodes: Value = serde_json::from_slice(&workspace).map_err(why)?;
+    let mut nodes = nodes["nodes"].take();
+    nodes["sky"] = json!({"kind": "star-field", "at": [1200, 1000]});
+    let code = fs::read_to_string(projects.join("stars/nodes/star-field.ts")).map_err(why)?;
+    let old = "vec4f(col, 1.)";
+    if !code.contains(old) {
+        return Err("The code of the star field is another one".into());
+    }
+    let code = code.replace(old, &format!("vec4f({BLUE}, 1.)"));
+    fs::create_dir_all(folder.join("nodes")).map_err(why)?;
+    fs::write(folder.join("nodes/star-field.ts"), code).map_err(why)?;
+    keep(folder, [0.45, 1500., 500.], nodes)
+}
+
 pub fn films(folder: &Path) -> Does<()> {
     fs::create_dir_all(folder).map_err(why)?;
     let mut nodes = json!({

@@ -1,3 +1,4 @@
+import { internal } from "@gemma/core/internal.ts";
 import { read } from "@gemma/core";
 import { canvas, field, plate, travel } from "@gemma/ui";
 import { bar, browser } from "./spoken.ts";
@@ -13,6 +14,7 @@ type Result = {
 };
 
 export default class VisitorPreferences {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="9" cy="9" r="6.8"/><path d="M9 2.2a6.8 6.8 0 0 1 0 13.6Z" fill="currentColor"/>

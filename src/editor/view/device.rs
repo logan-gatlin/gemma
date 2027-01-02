@@ -32,7 +32,10 @@ fn speaker_choices(
 ) {
     let add = |address: String, title: &str| Choice {
         chosen: current == address,
-        ..Choice::new(Item::Device(target.clone(), address), title)
+        ..Choice::new(
+            Item::Device(target.clone(), address, Some(Outlet::Sound)),
+            title,
+        )
     };
     list.push(add("sound:".into(), "System default"));
     for output in outputs {
@@ -182,7 +185,10 @@ impl Editor {
                 };
                 let mut list = vec![Choice {
                     chosen: current.is_empty(),
-                    ..Choice::new(Item::Device(target.clone(), String::new()), "No device")
+                    ..Choice::new(
+                        Item::Device(target.clone(), String::new(), None),
+                        "No device",
+                    )
                 }];
                 let mixed = found.len() > 1;
                 let mut pages = vec![];
@@ -202,7 +208,7 @@ impl Editor {
                                 .map(|m| [m.place[0] as i32, m.place[1] as i32]);
                             Item::Screen(target.clone(), address, position)
                         } else {
-                            Item::Device(target.clone(), address)
+                            Item::Device(target.clone(), address, Some(of))
                         };
                         let under = under.or(mixed.then_some(label)).map(str::to_owned);
                         list.push(Choice {

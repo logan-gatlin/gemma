@@ -53,7 +53,7 @@ shelf("Remove Background", read("libraries/graphics/matte-LICENSE.txt"));
 
 const part = name => `${work}/${system}/media-work/${readdirSync(`${work}/${system}/media-work`).find(file => new RegExp(`^${name}-[0-9a-f]`).test(file))}`;
 const nvidia = read(`${part("nv-codec-headers")}/include/ffnvcodec/nvEncodeAPI.h`).split("*/")[0].replace(/^\/?[ *]+/gm, "");
-const found = `The complete source, with the script that builds it: https://gemma.logan.md/${place}/${source}`;
+const found = `The complete source, with the script that builds it: https://logan.md/gemma/${place}/${source}`;
 shelf("FFmpeg libraries", [`The files in ${mac ? "Frameworks" : "lib"} are FFmpeg under the LGPL. You may replace them with your own.\n${found}`, read(`${part("ffmpeg")}/COPYING.LGPLv2.1`), "dav1d", read(`${part("dav1d")}/COPYING`), "libvpx", ...texts(part("libvpx")), read(`${part("libvpx")}/PATENTS`), "nv-codec-headers", nvidia].join(rule));
 shelf("ffmpeg program", [`The program ffmpeg is FFmpeg with x264 under the GPL. Gemma starts it as a program of its own.\n${found}`, read(`${part("ffmpeg")}/COPYING.GPLv2`), ...["lame", "libwebp", "libogg", "libvorbis", "snappy", "libaom", "opus", "libtheora", "libvpx"].flatMap(name => [name, ...texts(part(name))]), ...["libaom", "libvpx", "libwebp"].map(name => read(`${part(name)}/PATENTS`)), "dav1d", read(`${part("dav1d")}/COPYING`), "nv-codec-headers", nvidia].join(rule));
 

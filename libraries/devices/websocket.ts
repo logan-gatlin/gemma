@@ -1,5 +1,5 @@
 import { gp, read, write } from "@gemma/core";
-import { mediaIn, plugged, plural, sendLamp, soon, string } from "@gemma/core/internal.ts";
+import { internal, mediaIn, plugged, plural, sendLamp, soon, string } from "@gemma/core/internal.ts";
 import { canvas, plate, travel, words } from "@gemma/ui";
 import { addressOf, unveiled, veiled } from "./web-address.ts";
 
@@ -59,6 +59,7 @@ type Result = {
 };
 
 export default class Websocket<T = unknown> {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M2 6h13m-3-3 3 3M16 12H3m3-3-3 3 3 3"/>

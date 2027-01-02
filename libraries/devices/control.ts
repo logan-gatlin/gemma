@@ -1,5 +1,5 @@
 import type { Unit } from "@gemma/core";
-import { number } from "@gemma/core/internal.ts";
+import { internal, number } from "@gemma/core/internal.ts";
 import { canvas, moved, plate, row } from "@gemma/ui";
 import { turn } from "./midi.ts";
 import { binding, listen, tall, width } from "./learn.ts";
@@ -14,6 +14,7 @@ type Result = {
 };
 
 export default class Control {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 2v3m0 4v7M9 2v8m0 4v2M14 2v1m0 4v9"/><circle cx="4" cy="7" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="14" cy="5" r="1.6"/>

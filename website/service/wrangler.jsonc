@@ -4,9 +4,9 @@
   "main": "worker.ts",
   "compatibility_date": "2026-10-30",
   "workers_dev": false,
+  "routes": [{ "pattern": "logan.md/gemma*", "zone_name": "logan.md" }],
   "preview_urls": false,
   "observability": { "enabled": false },
-  "routes": [{ "pattern": "gemma.logan.md", "custom_domain": true }],
   "build": { "command": "cd \"$(git rev-parse --show-toplevel)\" && GEMMA_OUT=target/website-online bun website/make/build.js whole" },
   "assets": {
     "directory": "../../target/website-online",

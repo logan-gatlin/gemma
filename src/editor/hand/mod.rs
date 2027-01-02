@@ -3,6 +3,7 @@ mod grasp;
 mod inspect;
 mod meant;
 mod names;
+mod permission;
 mod play;
 mod project;
 mod proof;
@@ -102,6 +103,7 @@ pub(super) struct Hand {
     pub doors: crate::mcp::Doors,
     pub chats: HashMap<usize, chat::Conversation>,
     pub panel: view::Chat,
+    home_refused: bool,
     recording: Option<(usize, chat::Id)>,
     running: HashMap<String, (usize, chat::Id)>,
     pub seats: Vec<Seat>,
@@ -186,6 +188,7 @@ impl Hand {
             .batches
             .iter()
             .find(|batch| batch.owner.desk == desk)
+            .filter(|batch| batch.steps.first().is_some_and(|s| s.question.is_none()))
             .map(|batch| batch.owner.guest)
     }
 
@@ -527,6 +530,9 @@ impl Tabs {
     }
 
     fn activity(&self, guest: usize, cx: &App) -> String {
+        if let Some(why) = self.waiting_for_permission(guest) {
+            return why;
+        }
         match self.hand.holder {
             Some(id) if id == guest => "Working.".into(),
             Some(_) => "Another AI is working.".into(),
@@ -926,6 +932,9 @@ impl Tabs {
                 }
             }
             if own.news.is_none() {
+                if !self.permitted(self.owner(guest), &step, cx) {
+                    return None;
+                }
                 self.hand.under = Some(step.id.clone());
                 return Some(step);
             }
@@ -1106,7 +1115,9 @@ impl Tabs {
                     .ok()
                     .flatten();
                 if let Some(up) = up {
-                    window.dispatch_event(PlatformInput::MouseUp(up), cx);
+                    crate::touch::by_guest(|| {
+                        window.dispatch_event(PlatformInput::MouseUp(up), cx)
+                    });
                 }
             });
         }
@@ -1146,7 +1157,7 @@ impl Tabs {
                 return true;
             };
             if let Some(up) = up {
-                window.dispatch_event(PlatformInput::MouseUp(up), cx);
+                crate::touch::by_guest(|| window.dispatch_event(PlatformInput::MouseUp(up), cx));
             }
             pass
         });
@@ -1568,6 +1579,9 @@ impl Table for Tabs {
             return Some(Stage::Ended(answer));
         }
         let own = self.hand.queue.batches.iter().find(|own| own.id == batch)?;
+        if let Some(why) = self.waiting_for_permission(own.owner.guest) {
+            return Some(Stage::Asks(why));
+        }
         if own.owner.desk != self.front.entity_id()
             && !own
                 .steps

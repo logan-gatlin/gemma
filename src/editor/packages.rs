@@ -1353,7 +1353,7 @@ mod tests {
             )
             .unwrap();
         let latest = paths.read().unwrap();
-        assert!(latest.needs_restart(&catalog.sources));
+        assert!(latest.invalidated(&catalog.sources).contains(&module));
         let (_, next) = Catalog::open(latest).unwrap();
         for name in ["one", "two"] {
             assert_eq!(next.entries[name].metadata.name, "Test 42");

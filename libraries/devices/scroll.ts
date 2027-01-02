@@ -1,5 +1,5 @@
 import { read } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { internal, clamp } from "@gemma/core/internal.ts";
 import { canvas, plate } from "@gemma/ui";
 
 type Place = readonly [at: number, most: number, window: number, section: number, long: number, scene: number, high: number, inset: number, stuck: number];
@@ -33,6 +33,7 @@ type Result = {
 };
 
 export default class Scroll {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <rect x="5.2" y="1.8" width="7.6" height="14.4" rx="3.8"/><path d="M9 5v2.6M7.4 11.4 9 13l1.6-1.6"/>

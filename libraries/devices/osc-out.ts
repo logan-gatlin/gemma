@@ -1,3 +1,4 @@
+import { internal } from "@gemma/core/internal.ts";
 import type { Step } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
 import { ports, send, sendTo, slashed } from "./network.ts";
@@ -15,6 +16,7 @@ type Row = {
 };
 
 export default class OscOut {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M2 9h7.5m-3-3 3 3-3 3M12 4.5a6.4 6.4 0 0 1 0 9M15.1 2a10 10 0 0 1 0 14"/>

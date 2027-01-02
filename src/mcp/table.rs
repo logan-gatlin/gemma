@@ -36,6 +36,7 @@ pub type Answer = Result<Vec<Content>, String>;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stage {
     Waits(String),
+    Asks(String),
     Plays(String),
     Ended(Answer),
 }

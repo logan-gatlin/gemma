@@ -1,5 +1,5 @@
 import { gp, warn, type Range, type Step } from "@gemma/core";
-import { clamp, lightLevels } from "@gemma/core/internal.ts";
+import { internal, clamp, lightLevels } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { universe, universeField } from "./dmx.ts";
 
@@ -18,6 +18,7 @@ type Result = {
 };
 
 export default class LightsIn {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M5.5 2.5h7l1 5h-9zM9 10v6m-3-3 3 3 3-3"/>

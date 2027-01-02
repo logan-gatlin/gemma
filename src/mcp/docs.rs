@@ -7,7 +7,7 @@ use std::{
     sync::LazyLock,
 };
 
-pub const SITE: &str = "https://gemma.logan.md/docs/";
+pub const SITE: &str = "https://logan.md/gemma/docs/";
 const FRONT: &str = "index";
 const HITS: usize = 7;
 const TELLS: usize = 160;

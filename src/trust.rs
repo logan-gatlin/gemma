@@ -23,6 +23,8 @@ struct Place {
     folder: PathBuf,
     id: String,
     files: BTreeSet<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ai: Option<bool>,
 }
 
 static HERE: Mutex<Vec<Place>> = Mutex::new(vec![]);
@@ -105,7 +107,7 @@ fn holds(folder: &Path, allows: impl Fn(&Place) -> bool) -> bool {
 
 pub fn runs(root: &Path) -> bool {
     let root = real(root);
-    own(&root) || holds(&root, |_| true)
+    own(&root) || holds(&root, |place| !place.files.is_empty())
 }
 
 pub fn opens(file: &Path, root: &Path) -> bool {
@@ -160,19 +162,39 @@ pub fn allow(file: &Path, root: &Path) {
     let Some(id) = identity(&root).filter(|_| !own(&root) || !own(&file)) else {
         return;
     };
+    update(&root, &id, |place| {
+        place.files.insert(Place::file(&root, &file));
+    });
+}
+
+pub fn ai(root: &Path) -> Option<bool> {
+    let root = real(root);
+    let id = identity(&root)?;
+    places().iter().find(|place| place.is(&root, &id))?.ai
+}
+
+pub fn answer_ai(root: &Path, answer: Option<bool>) {
+    let root = real(root);
+    if let Some(id) = identity(&root) {
+        update(&root, &id, |place| place.ai = answer);
+    }
+}
+
+fn update(root: &Path, id: &str, change: impl Fn(&mut Place)) {
     revise(|places| {
-        places.retain(|place| place.folder != root || place.is(&root, &id));
-        let at = places.iter().position(|place| place.is(&root, &id));
+        places.retain(|place| place.folder != root || place.is(root, id));
+        let at = places.iter().position(|place| place.is(root, id));
         let at = at.unwrap_or_else(|| {
             places.push(Place {
-                folder: root.clone(),
-                id: id.clone(),
+                folder: root.to_owned(),
+                id: id.to_owned(),
                 files: BTreeSet::new(),
+                ai: None,
             });
             places.len() - 1
         });
-        places[at].folder.clone_from(&root);
-        places[at].files.insert(Place::file(&root, &file));
+        root.clone_into(&mut places[at].folder);
+        change(&mut places[at]);
     });
 }
 
@@ -214,6 +236,8 @@ mod tests {
         };
         fill(&root);
         assert!(!opens(&file, &root) && !runs(&root) && bun(&root).is_err());
+        answer_ai(&root, Some(true));
+        assert!(!runs(&root));
         allow(&file, &root);
         assert!(opens(&file, &root) && bun(&root).is_ok());
         assert!(!opens(&root.join("other.json"), &root));
@@ -223,6 +247,7 @@ mod tests {
         let moved = folder.path().join("two");
         fs::rename(&root, &moved).unwrap();
         assert!(opens(&moved.join("workspace.json"), &moved));
+        assert_eq!(ai(&moved), Some(true));
 
         fill(&root);
         for name in [LIST.to_owned(), format!("gemma/{LIST}")] {
@@ -231,6 +256,7 @@ mod tests {
             fs::copy(list().unwrap(), own).unwrap();
         }
         assert!(!opens(&file, &root) && !runs(&root));
+        assert_eq!(ai(&root), None);
         let named = Path::new("../one/workspace.json");
         assert!(!opens(&moved.join(named), &moved));
     }

@@ -117,9 +117,9 @@ thread_local! {
 }
 
 pub fn by_guest<T>(does: impl FnOnce() -> T) -> T {
-    GUEST.set(true);
+    let was = GUEST.replace(true);
     let done = does();
-    GUEST.set(false);
+    GUEST.set(was);
     done
 }
 

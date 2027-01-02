@@ -1,3 +1,4 @@
+import { internal } from "@gemma/core/internal.ts";
 import { write } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { script, valueOf } from "./spoken.ts";
@@ -10,6 +11,7 @@ type Row = {
 };
 
 export default class PageOut {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12.6 4.2 16.4 9l-3.8 4.8M1.8 9H10M6.8 5.8 10 9l-3.2 3.2"/>

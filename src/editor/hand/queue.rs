@@ -19,6 +19,8 @@ pub struct Step {
     pub trouble: Option<String>,
     pub news: Option<String>,
     pub proof: Option<Proof>,
+    pub question: Option<super::permission::Question>,
+    pub once: bool,
     pub parts: Vec<String>,
     pub stroke: Option<Vec<(String, Fact)>>,
     meant: Option<Meant>,
@@ -90,6 +92,8 @@ impl Batch {
             trouble: None,
             news: None,
             proof: None,
+            question: None,
+            once: false,
             parts: vec![],
             stroke: None,
             meant: None,
@@ -238,6 +242,13 @@ impl Queue {
             self.batches[batch].done.push(told);
         }
         self.sweep();
+    }
+
+    pub fn refuse(&mut self, step: &str, why: &str) {
+        if let Some((at, _)) = self.seat(step) {
+            let batch = self.batches.remove(at);
+            self.end(&batch, Err(why.into()));
+        }
     }
 
     pub fn reject(&mut self, step: &str, why: &str) {

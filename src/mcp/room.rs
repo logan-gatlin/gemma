@@ -306,7 +306,7 @@ impl Book {
 fn told(batch: &str, stage: Stage) -> Answer {
     let said = |text| Ok(vec![Content::Text(text)]);
     match stage {
-        Stage::Waits(why) => said(format!(
+        Stage::Waits(why) | Stage::Asks(why) => said(format!(
             "{batch} is queued. {why} It stays queued, don't send it again."
         )),
         Stage::Plays(why) => said(format!("{batch} is being played. {why}")),
@@ -684,7 +684,7 @@ async fn receipt(
         let message = tabs
             .read_with(cx, |tabs, _| tabs.messages_ready(guest))
             .map_err(|_| CLOSING)?;
-        if matches!(stage, Stage::Ended(_)) || left.is_zero() || message {
+        if matches!(stage, Stage::Ended(_) | Stage::Asks(_)) || left.is_zero() || message {
             return told(batch, stage);
         }
         sleep(tabs, left, cx).await?;
@@ -726,6 +726,12 @@ impl Waiting {
                 && let Stage::Ended(answer) = stage(tabs, batch, cx)?
             {
                 return answer;
+            }
+            if let Some(why) = tabs
+                .read_with(cx, |tabs, _| tabs.waiting_for_permission(guest))
+                .map_err(|_| CLOSING)?
+            {
+                return Ok(vec![Content::Text(why)]);
             }
             if start.elapsed() > self.patience {
                 return Ok(vec![Content::Text(format!("Nothing new. {stands}"))]);

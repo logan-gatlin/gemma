@@ -24,7 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SITE: &str = "https://gemma.logan.md";
+const SITE: &str = "https://logan.md/gemma";
 const KEY: &str = include_str!("key.json");
 const TURN: &str = "turn";
 const LETTER: u64 = 1 << 16;

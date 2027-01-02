@@ -1,5 +1,5 @@
 import { read, warn, write, type Address, type Range, type Step } from "@gemma/core";
-import { choice, equalValues, networks, plural, soon } from "@gemma/core/internal.ts";
+import { internal, choice, equalValues, networks, plural, soon } from "@gemma/core/internal.ts";
 import { canvas, field, plate, row } from "@gemma/ui";
 import { ports } from "./network.ts";
 
@@ -23,6 +23,7 @@ type Result = {
 };
 
 export default class WebServer<T = unknown> {
+  static [internal] = { access: "network" };
   static meta = {
     name: "Web Server",
     description: "Share a page or folder on the local network and exchange messages with visitors",

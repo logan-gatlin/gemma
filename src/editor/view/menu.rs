@@ -220,7 +220,7 @@ pub(super) enum Item {
     Export(crate::editor::projects::Target),
     Folder(PathBuf),
     Remove(Thing),
-    Device(Target, String),
+    Device(Target, String, Option<crate::editor::surface::Outlet>),
     Unavailable,
     Click(Socket),
     Unplug(Socket),
@@ -1587,7 +1587,7 @@ impl Editor {
             Item::Folder(path) => cx.reveal_path(&path),
             Item::Remove(thing) => self.throw_away(thing, press, cx),
             Item::Unavailable => {}
-            Item::Device(target, name) => {
+            Item::Device(target, name, _) => {
                 self.worker
                     .set_field(&target.node, &target.key, name.into());
             }

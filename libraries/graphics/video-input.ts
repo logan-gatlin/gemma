@@ -1,3 +1,4 @@
+import { internal } from "@gemma/core/internal.ts";
 import { type Picture, read, type Address } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
 import { videoPanel } from "./video-panel.ts";
@@ -8,6 +9,7 @@ type Result = {
 };
 
 export default class VideoInput {
+  static [internal] = { access: "camera" };
   static meta = {
     name: "Video Input",
     accent: "#7fb7e8",

@@ -1500,16 +1500,6 @@ impl Restart {
                     old.stem == *key && !old.rejected.as_ref().is_some_and(|r| r.placeholder)
                 })
             {
-                let files = &catalog.sources;
-                let type_error = files.checked().signature(&files.path(key)).is_err();
-                let working = catalog
-                    .entries
-                    .values()
-                    .any(|entry| entry.rejected.is_none() && !files.ships(&entry.stem));
-                if !files.changed_engine(&self.catalog.sources) && (type_error || working) {
-                    replies.unbounded_send(Reply::ReloadAgain(Checks::staged(catalog)))?;
-                    return Ok(());
-                }
                 return Err(rejected.trace.to_string().into());
             }
         }
@@ -2268,13 +2258,21 @@ fn serve(
                 }
                 Err(error) => Reply::RestoreFailed(error),
             }
-        } else if let Job::Reload(checks) = job {
-            match paths.read_again(&catalog.sources) {
+        } else if let Job::Reload(mut checks) = job {
+            let files = match checks.files.take() {
+                Some(files) => Ok(Arc::unwrap_or_clone(files)),
+                None => paths.read_again(&catalog.sources),
+            };
+            match files {
                 Err(error) => Reply::ReloadStatus(Some(error)),
-                Ok(files) if !files.current() => Reply::ReloadStatus(None),
+                Ok(files)
+                    if files.project.root != catalog.sources.project.root || !files.current() =>
+                {
+                    Reply::ReloadStatus(None)
+                }
                 Ok(files)
                     if !checks.held.is_empty()
-                        && (checks.anew || files.needs_restart(&catalog.sources)) =>
+                        && checks.needs_restart(&files, &catalog.sources) =>
                 {
                     Reply::ReloadStatus(None)
                 }
@@ -2297,10 +2295,7 @@ fn serve(
                         None => Reply::ReloadStatus(None),
                     }
                 }
-                Ok(files)
-                    if checks.anew
-                        || files.needs_restart(&catalog.sources) && !checks.covers(&files) =>
-                {
+                Ok(files) if checks.needs_restart(&files, &catalog.sources) => {
                     let restart = Restart {
                         owner: clock.owner,
                         catalog: catalog.clone(),
@@ -2745,7 +2740,7 @@ pub struct Worker {
     pub later: Vec<String>,
     pub pace: Pace,
     dirty: Option<Checks>,
-    reload_after_drag: Option<bool>,
+    reload_after_drag: Option<Checks>,
     installing: bool,
     moved: VecDeque<(PathBuf, PathBuf, bool)>,
     fell: Option<(Instant, String)>,
@@ -3690,8 +3685,9 @@ impl Worker {
     }
 
     fn resume_reload(&mut self) {
-        if let Some(anew) = self.reload_after_drag.take() {
-            self.dirty.get_or_insert_with(Checks::new).anew |= anew;
+        if let Some(checks) = self.reload_after_drag.take() {
+            let anew = checks.anew;
+            self.dirty.get_or_insert(checks).anew |= anew;
         }
     }
 
@@ -4143,7 +4139,8 @@ impl Worker {
         } else if let Some(mut checks) = self.dirty.take() {
             checks.held = self.unfinished.keys().cloned().collect();
             if !checks.held.is_empty() {
-                *self.reload_after_drag.get_or_insert(false) |= checks.anew;
+                checks.anew |= self.reload_after_drag.as_ref().is_some_and(|old| old.anew);
+                self.reload_after_drag = Some(checks.clone());
             }
             self.state = State::Reloading;
             crate::touch::begin(crate::touch::CODE);
@@ -4730,7 +4727,10 @@ impl Worker {
                         }
                     }
                 }
+                let toolkit =
+                    reloading && !Arc::ptr_eq(&self.snapshot.port_cap, &snapshot.port_cap);
                 let same_scene = reloading
+                    && !toolkit
                     && !replaced
                     && self
                         .snapshot
@@ -4742,7 +4742,7 @@ impl Worker {
                 let focused = setting
                     && !checked.is_empty()
                     && self.snapshot.graph.connections == snapshot.graph.connections;
-                let changed = if reloading || replaced || restored {
+                let changed = if toolkit || replaced || restored {
                     self.deferred.clear();
                     None
                 } else if focused {
@@ -4754,7 +4754,7 @@ impl Worker {
                 let touched = changed.map(|changed| {
                     let (mut cards, later) = self.reached(&changed);
                     self.deferred.extend(later);
-                    if !focused {
+                    if !focused && !reloading {
                         cards.extend(self.refresh.visible.iter().cloned());
                     }
                     self.deferred
@@ -6573,6 +6573,39 @@ mod tests {
             }
         }
         drain(worker, events, ids).await;
+    }
+
+    #[tokio::test]
+    async fn a_computed_import_picks_up_a_saved_module() {
+        use std::fs;
+        let (_folder, paths) = Paths::bare();
+        fs::create_dir(paths.root.join("modules")).unwrap();
+        let file = paths.root.join("modules/amount.ts");
+        fs::write(&file, "export const value = 2;").unwrap();
+        fs::write(
+            paths.root.join("nodes/reader.ts"),
+            "import { gp } from '@gemma/core';
+            const name = 'amount';
+            const value: number = (await import('../modules/' + name + '.ts')).value;
+            export default class Reader {
+                execute() { return { value }; }
+                display(_: unknown, result?: { value: number }) { return gp.text(String(result?.value)); }
+            }",
+        )
+        .unwrap();
+        fs::write(
+            paths.root.join("workspace.json"),
+            r#"{"nodes":{"n":{"kind":"reader"}}}"#,
+        )
+        .unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        let ids = ["n".to_owned()];
+        drain(&mut worker, &mut events, &ids).await;
+        assert_eq!(readout(&worker, "n"), "2");
+        fs::write(file, "export const value = 5;").unwrap();
+        reload(&mut worker, &mut events, &ids).await;
+        assert_eq!(readout(&worker, "n"), "5");
     }
 
     #[tokio::test]

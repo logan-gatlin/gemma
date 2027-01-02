@@ -15,7 +15,7 @@ use std::{
 };
 
 pub const NAME: &str = "Claude";
-pub const STARTS: bool = cfg!(test);
+pub const STARTS: bool = true;
 pub const HOLD: &str = "hold";
 pub const SEAT: &str = "GEMMA_SEAT";
 const OWN: &str = "mcp__gemma__";

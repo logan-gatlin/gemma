@@ -20,7 +20,7 @@ use gemma::{
     signatures::{Declaration, Execution, NodeSignature, Several},
 };
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
     thread::sleep,
@@ -129,9 +129,11 @@ fn could_not_save(error: std::io::Error) -> String {
 
 const NO_ICON: &str = r#"<svg viewBox="0 0 1 1"></svg>"#;
 pub(super) const BUDGET: Duration = Duration::from_secs(2);
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Checks {
-    files: Option<Arc<Sources>>,
+    pub files: Option<Arc<Sources>>,
+    base: Option<Arc<Project>>,
+    invalidated: BTreeSet<PathBuf>,
     entries: Library,
     error: Option<String>,
     looks: usize,
@@ -162,22 +164,14 @@ impl Checks {
         }
     }
 
-    pub fn staged(catalog: Catalog) -> Self {
-        Self {
-            files: Some(Arc::new(catalog.sources)),
-            entries: catalog.entries,
-            ..Self::default()
-        }
+    fn prepared_for(&self, sources: &Sources) -> bool {
+        self.base
+            .as_ref()
+            .is_some_and(|base| Arc::ptr_eq(base, &sources.project))
     }
 
-    fn matches(&self, files: &Sources) -> bool {
-        self.files
-            .as_deref()
-            .is_some_and(|old| old.runs_like(files))
-    }
-
-    pub fn covers(&self, files: &Sources) -> bool {
-        self.entries.len() == files.nodes.len() && self.matches(files)
+    pub fn needs_restart(&self, files: &Sources, previous: &Sources) -> bool {
+        self.anew || !self.prepared_for(previous) && files.needs_restart(previous)
     }
 
     fn get(&self, stem: &str, source: &str) -> Option<&NodeKind> {
@@ -606,7 +600,6 @@ impl Catalog {
             .save(id, None, Some(&own.source))
             .map_err(|e| format!("Could not copy {name} into the project. {e}"))?;
         let checks = Checks {
-            files: Some(Arc::new(sources.clone())),
             entries: [(id.to_owned(), own.clone())].into(),
             ..Checks::new()
         };
@@ -659,42 +652,43 @@ impl Catalog {
     }
 
     pub fn check_changes(old: Option<&Sources>, new: &Sources) -> Checks {
-        let mut checks = Checks::new();
-        let Some(old) = old.filter(|s| !new.needs_restart(s)) else {
-            return checks;
+        let mut checks = Checks {
+            files: Some(Arc::new(new.clone())),
+            ..Checks::new()
         };
-        checks.files = Some(Arc::new(new.clone()));
+        if old.is_some_and(|old| new.needs_restart(old)) {
+            return checks;
+        }
+        if let Some(old) = old {
+            checks.base = Some(old.project.clone());
+            checks.invalidated = new.invalidated(old);
+        }
         let mut stage = None;
-        for (stem, source) in &new.nodes {
-            if old.ui == new.ui && new.same_node(old, stem) {
-                continue;
+        let prepared = new.nodes.iter().try_for_each(|(stem, source)| {
+            if old.is_some_and(|old| {
+                old.ui == new.ui && new.same_node(old, stem, &checks.invalidated)
+            }) {
+                return Ok(());
             }
             if stage.is_none() {
-                match new.engine() {
-                    Ok(engine) => stage = Some(engine),
-                    Err(error) => {
-                        checks.error = Some(error);
-                        break;
-                    }
-                }
+                stage = Some(new.engine()?);
             }
-            if let Ok(t) = NodeKind::stage(stage.as_mut().unwrap(), new, stem, source) {
-                checks.entries.insert(stem.clone(), Arc::new(t));
-            }
-        }
+            let node = NodeKind::stage(stage.as_mut().unwrap(), new, stem, source)?;
+            checks.entries.insert(stem.clone(), Arc::new(node));
+            Ok(())
+        });
+        checks.error = prepared.err();
         checks
     }
 
     pub fn ui_only(&self, files: &Sources, checks: &Checks) -> bool {
         files.ui != self.sources.ui
-            && files.nodes == self.sources.nodes
+            && files.same_code(&self.sources)
             && files.checked() == self.sources.checked()
             && files.project == self.sources.project
-            && files.shared == self.sources.shared
             && files.read_errors == self.sources.read_errors
             && !self.entries.values().any(|old| {
                 old.rejected.is_some()
-                    && checks.matches(files)
                     && checks
                         .get(&old.stem, &old.source)
                         .is_some_and(|next| next.rejected.is_none())
@@ -716,6 +710,7 @@ impl Catalog {
             checks.looks += 1;
             if shown.late && checks.looks < LOOKS {
                 sleep(PAUSE);
+                checks.files = Some(Arc::new(files));
                 return Ok(Err(checks));
             }
             shown.lost.map_or(Ok(()), Err)?;
@@ -751,8 +746,7 @@ impl Catalog {
         checks: &Checks,
         entries: &mut Library,
     ) -> Result<(), String> {
-        let checked = checks.matches(files);
-        if checked && let Some(error) = &checks.error {
+        if let Some(error) = &checks.error {
             return Err(error.clone());
         }
         let mut stage = None;
@@ -761,7 +755,7 @@ impl Catalog {
                 continue;
             }
             let candidate;
-            let t = if checked && let Some(t) = checks.get(&old.stem, old.runnable()) {
+            let t = if let Some(t) = checks.get(&old.stem, old.runnable()) {
                 t
             } else {
                 if stage.is_none() {
@@ -833,8 +827,14 @@ impl Catalog {
         files: Sources,
         checks: &Checks,
     ) -> Result<(), String> {
-        let fresh = files.needs_restart(&self.sources);
-        let checked = checks.matches(&files);
+        let invalidated = if checks.prepared_for(&self.sources) {
+            checks.invalidated.clone()
+        } else {
+            files.invalidated(&self.sources)
+        };
+        if let Some(error) = &checks.error {
+            return Err(error.clone());
+        }
         let mixed = files.ui != self.sources.ui;
         let mut stage = None;
         let mut entries = Library::new();
@@ -867,16 +867,15 @@ impl Catalog {
                 .map(String::as_str)
                 .unwrap_or_else(|| &self.entries[old.as_ref().unwrap()].source);
             let read_error = files.read_errors.get(stem);
-            let (key, mut definition) = if (!fresh || files.ships(stem))
-                && read_error == self.sources.read_errors.get(stem)
-                && (!listed || files.same_node(&self.sources, stem))
+            let (key, mut definition) = if read_error == self.sources.read_errors.get(stem)
+                && (!listed || files.same_node(&self.sources, stem, &invalidated))
                 && let Some(key) = &old
                 && self.entries[key].source.as_ref() == source
                 && !(mixed && self.entries[key].rejected.is_some())
             {
                 (key.clone(), self.entries[key].clone())
             } else {
-                let mut t = if checked && let Some(t) = checks.get(stem, source) {
+                let mut t = if let Some(t) = checks.get(stem, source) {
                     t.clone()
                 } else {
                     if stage.is_none() {
@@ -909,15 +908,29 @@ impl Catalog {
             entries.insert(key, definition);
         }
 
-        if checks.files.is_some() && !files.current() {
-            return Ok(());
+        if !invalidated.is_empty()
+            && !entries
+                .values()
+                .any(|entry| entry.rejected.is_none() && !files.ships(&entry.stem))
+        {
+            for (key, entry) in &entries {
+                if let Some(error) = &entry.rejected
+                    && self
+                        .entries
+                        .get(key)
+                        .is_some_and(|old| !old.rejected.as_ref().is_some_and(|r| r.placeholder))
+                    && files.checked().signature(&files.path(&entry.stem)).is_ok()
+                {
+                    return Err(error.trace.to_string());
+                }
+            }
         }
         if mixed {
             self.install_ui(doc, &files, checks, &mut entries)?;
         }
-        if fresh {
+        if !invalidated.is_empty() {
             doc.live
-                .reload_imports(self.sources.imports())
+                .reload_imports(invalidated.iter().collect())
                 .map_err(|e| e.to_string())?;
         }
         if let Err(error) = self.switch_kinds(doc, &mut entries, changes, &files, &checks.held) {
@@ -928,7 +941,9 @@ impl Catalog {
             }
             return Err(error);
         }
-        self.port_cap = port_cap(&mut doc.live)?;
+        if mixed {
+            self.port_cap = port_cap(&mut doc.live)?;
+        }
         self.sources = files;
         self.entries = entries;
         self.prune(doc);
@@ -943,10 +958,9 @@ impl Catalog {
         files: &Sources,
         held: &HashSet<String>,
     ) -> Result<(), String> {
-        let fresh = files.needs_restart(&self.sources);
         loop {
             let mut graph = doc.graph.clone();
-            let mut changed = fresh;
+            let mut changed = false;
             for node in &mut graph.nodes {
                 if let Some(new) = changes.get(&node.kind) {
                     if held.contains(&node.id) {
@@ -976,7 +990,7 @@ impl Catalog {
             match doc.recode(&graph) {
                 Ok(()) => break,
                 Err(gemma::Error::Resolve { id, kind, message }) => {
-                    let shared = !fresh && self.sources.ui != files.ui || files.doubtful();
+                    let shared = self.sources.ui != files.ui || files.doubtful();
                     let mut nodes = doc.graph.nodes.iter();
                     let node =
                         nodes.find(|node| node.id == id && changes.get(&node.kind) == Some(&kind));
@@ -1453,6 +1467,51 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_edit_reaches_indirect_importers_and_leaves_other_instances_running() {
+        let (_folder, paths) = Paths::bare();
+        fs::write(
+            paths.root.join("tsconfig.json"),
+            r#"{"compilerOptions":{"paths":{"amount":["./amount.ts"]},"allowImportingTsExtensions":true}}"#,
+        )
+        .unwrap();
+        let helper = paths.root.join("amount.ts");
+        fs::write(&helper, "export const amount: number = 2;").unwrap();
+        fs::write(
+            paths.root.join("indirect.ts"),
+            "export { amount } from 'amount';",
+        )
+        .unwrap();
+        fs::write(
+            paths.root.join("nodes/reader.ts"),
+            "import { amount } from '../indirect.ts';
+            export default class Reader { execute() { return { amount }; } }",
+        )
+        .unwrap();
+        fs::write(
+            paths.root.join("nodes/other.ts"),
+            "let calls = 0;
+            export default class Other { execute() { return { calls: ++calls }; } }",
+        )
+        .unwrap();
+        let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
+        let ids = ["reader", "other"].map(|kind| {
+            catalog.ensure(&mut doc, kind).unwrap();
+            doc.add(kind).unwrap()
+        });
+        doc.live.refresh(&ids).unwrap();
+        assert_eq!(doc.live.results()[&ids[0]]["amount"], 2);
+        let original = node_kind(&doc, &ids[1]).to_owned();
+        fs::write(&helper, "export const amount: number = 5;").unwrap();
+        let files = paths.read_again(&catalog.sources).unwrap();
+        let checks = Catalog::check_changes(Some(&catalog.sources), &files);
+        catalog.reload_checked(&mut doc, files, &checks).unwrap();
+        doc.live.refresh(&ids).unwrap();
+        assert_eq!(doc.live.results()[&ids[0]]["amount"], 5);
+        assert_eq!(node_kind(&doc, &ids[1]), original);
+        assert_eq!(doc.live.results()[&ids[1]]["calls"], 1);
+    }
+
+    #[test]
     fn a_type_error_keeps_the_last_working_ports_until_the_import_is_fixed() {
         let (_folder, paths) = Paths::bare();
         let file = paths.root.join("nodes/own.ts");
@@ -1499,7 +1558,7 @@ mod tests {
         fs::write(&dependency, "export type Row = { value: Missing };").unwrap();
         fs::write(&helper, "export const n: number = 2;").unwrap();
         let broken = paths.read_again(&catalog.sources).unwrap();
-        assert!(broken.needs_restart(&catalog.sources));
+        assert!(broken.invalidated(&catalog.sources).contains(&helper));
         catalog.reload(&mut doc, broken).unwrap();
         assert_eq!(reading(&mut doc), serde_json::json!(2));
         let rejected = &catalog.entries["own"];

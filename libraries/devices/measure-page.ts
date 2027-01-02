@@ -1,5 +1,5 @@
 import { read, type Vector2 } from "@gemma/core";
-import { densityOfPage, clamp } from "@gemma/core/internal.ts";
+import { internal, densityOfPage, clamp } from "@gemma/core/internal.ts";
 import { canvas, field, plate, readout } from "@gemma/ui";
 import { bar, browser } from "./spoken.ts";
 
@@ -25,6 +25,7 @@ type Result = {
 };
 
 export default class MeasurePage {
+  static [internal] = { access: "network" };
   static meta = {
     icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
       <rect x="1.8" y="2.8" width="14.4" height="12.4" rx="1.6"/><path d="M1.8 6h14.4"/><rect x="5" y="8.4" width="6.4" height="4.2" fill="currentColor"/>

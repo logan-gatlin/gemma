@@ -11,9 +11,9 @@ use semver::Version;
 use std::sync::mpsc::Sender;
 
 const ALONE: &str = if cfg!(target_os = "linux") {
-    "This copy does not update itself. The one from gemma.logan.md does."
+    "This copy does not update itself. The one from logan.md/gemma does."
 } else {
-    "This copy does not update itself. gemma.logan.md has the newest one."
+    "This copy does not update itself. logan.md/gemma has the newest one."
 };
 const AFTER: &str =
     "What is open now comes back, but a new version cannot always read older projects.";

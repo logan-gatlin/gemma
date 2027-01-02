@@ -8,7 +8,7 @@ interface NodeClass {
   new (): object;
   readonly meta?: { readonly name?: string; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string; readonly accent?: string };
 }
-interface Inner { readonly files?: FileGroup | "Saved"; portWords?(config: Config): { inputs: Table<string>; outputs: Table<string> }; readonly rows?: Def["rows"]; readonly beside?: Table<string>; defaultValue?(name: string, node: object): unknown; readonly compileWGSL?: Def["compileWGSL"]; readonly plays?: Def["plays"]; readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"] }
+interface Inner { readonly access?: "network" | "camera" | "microphone"; readonly files?: FileGroup | "Saved"; portWords?(config: Config): { inputs: Table<string>; outputs: Table<string> }; readonly rows?: Def["rows"]; readonly beside?: Table<string>; defaultValue?(name: string, node: object): unknown; readonly compileWGSL?: Def["compileWGSL"]; readonly plays?: Def["plays"]; readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"] }
 
 export default (api: Shared & Values & { onAir(name: string): Kind | undefined }) => {
   "use strict";
@@ -320,7 +320,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
     const meta = Node.meta ?? {};
     if (typeof meta !== "object") fail("meta", "expected an object");
     const { name, description = "", tags = [], icon = defaultIcon, accent = "#85bfff" } = meta;
-    const { compileWGSL, rows, plays = false, saves = false, downloads = () => [], ahead, starts, instead = {} }: Inner = Reflect.get(Node, inner) ?? {};
+    const { access, compileWGSL, rows, plays = false, saves = false, downloads = () => [], ahead, starts, instead = {} }: Inner = Reflect.get(Node, inner) ?? {};
     if (name !== undefined && (typeof name !== "string" || !name.trim())) fail("meta.name", "expected a nonempty string");
     if (typeof description !== "string") fail("description", "expected a string");
     if (
@@ -362,6 +362,7 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
       ahead,
       instead,
       starts,
+      access,
       downloads: downloaded.length > 0,
       config: savable(config),
       choices: choicesOf(Object.keys(config).map(key => [key, defaults[key].kind])),

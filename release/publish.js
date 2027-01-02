@@ -1,7 +1,7 @@
 import { $ } from "bun";
 import { archive, name, place, source, system, version } from "./version.js";
 
-const site = "https://gemma.logan.md", made = "target/shipped", bucket = "gemma-releases";
+const site = "https://logan.md/gemma", made = "target/shipped", bucket = "gemma-releases";
 const put = (from, to) => $`wrangler r2 object put ${`${bucket}/${to}`} --file ${`${made}/${from}`} --remote`;
 const next = await Bun.file(`${made}/latest.json`).json(), commit = (await Bun.file(`${made}/commit`).text()).trim();
 if (next.version !== version) throw new Error(`${made} holds ${next.version}. Run just release first.`);

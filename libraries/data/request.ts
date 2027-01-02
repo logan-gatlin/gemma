@@ -103,7 +103,7 @@ export default class Request {
       <path d="M2 5h14l-3-3m3 3-3 3M16 13H2l3-3m-3 3 3 3"/>
     </svg>`,
   };
-  static [internal] = { plays: ["address", "method", "body", "headers"] };
+  static [internal] = { access: "network", plays: ["address", "method", "body", "headers"] };
   method: "POST" | "GET" | "PUT" | "PATCH" | "DELETE" = "POST";
   address = "";
   body = "";

@@ -1,11 +1,11 @@
-use crate::{SHIPPED, bun_command, libraries, signatures::NodeSignature};
+use crate::{SHIPPED, bun_command, libraries, project::SCRIPTS, signatures::NodeSignature};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use gemma_shared::Real as _;
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, BufRead, BufReader, Write},
     path::{Path, PathBuf},
@@ -118,6 +118,9 @@ impl Helper {
         Ok(Analysis {
             results: entries.iter().cloned().zip(reply.results).collect(),
             dependencies: reply.dependencies,
+            folders: reply.folders,
+            users: reply.users,
+            uncertain: reply.uncertain,
         })
     }
 }
@@ -127,17 +130,41 @@ type Answer = Result<Arc<NodeSignature>, String>;
 #[derive(Deserialize)]
 struct Reply {
     revision: u64,
+    uncertain: bool,
+    folders: BTreeMap<PathBuf, BTreeSet<String>>,
     results: Vec<Answer>,
     dependencies: BTreeMap<PathBuf, String>,
+    users: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
 }
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Analysis {
+    pub uncertain: bool,
+    folders: BTreeMap<PathBuf, BTreeSet<String>>,
     results: BTreeMap<PathBuf, Answer>,
     dependencies: BTreeMap<PathBuf, String>,
+    users: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
 }
 
 impl Eq for Analysis {}
+
+fn importable(name: &str) -> bool {
+    let kind = Path::new(name).extension().and_then(|kind| kind.to_str());
+    kind.is_some_and(|kind| kind == "json" || SCRIPTS.contains(&kind))
+}
+
+fn other_modules(folder: &Path, names: &BTreeSet<String>) -> bool {
+    let mut lost: BTreeSet<_> = names.iter().filter(|name| importable(name)).collect();
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let file = || entry.file_type().is_ok_and(|kind| kind.is_file());
+        if !names.contains(&name) && (importable(&name) || !file()) {
+            return true;
+        }
+        lost.remove(&name);
+    }
+    !lost.is_empty()
+}
 
 pub fn source_path(path: &Path) -> PathBuf {
     if cfg!(windows) {
@@ -187,20 +214,50 @@ impl Analysis {
     }
 
     pub fn paths(&self) -> impl Iterator<Item = &PathBuf> {
-        self.dependencies.keys()
+        self.dependencies.keys().chain(self.folders.keys())
+    }
+
+    pub fn importers(&self, file: &Path) -> impl Iterator<Item = &PathBuf> {
+        self.users.get(file).into_iter().flatten()
+    }
+
+    pub fn changed_imports<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = &'a PathBuf> {
+        self.users
+            .keys()
+            .filter(|path| self.dependencies.get(*path) != other.dependencies.get(*path))
     }
 
     pub fn current(&self) -> bool {
-        self.dependencies
+        self.edits().is_some_and(|files| files.is_empty())
+    }
+
+    fn edits(&self) -> Option<Vec<&PathBuf>> {
+        if self
+            .folders
             .iter()
-            .all(|(file, state)| match state.as_str() {
-                "directory" => file.is_dir(),
-                "file" => file.is_file(),
-                "missing" => !file.exists(),
+            .any(|(folder, names)| other_modules(folder, names))
+        {
+            return None;
+        }
+        let mut edits = Vec::new();
+        for (file, state) in &self.dependencies {
+            match state.as_str() {
+                "directory" if file.is_dir() => {}
+                "file" if file.is_file() => {}
+                "missing" if !file.exists() => {}
+                "directory" | "file" | "missing" => return None,
                 hash => {
-                    fs::read(file).is_ok_and(|bytes| STANDARD.encode(Sha256::digest(bytes)) == hash)
+                    let bytes = fs::read(file).ok()?;
+                    if STANDARD.encode(Sha256::digest(bytes)) != hash {
+                        if !crate::project::module_file(file) {
+                            return None;
+                        }
+                        edits.push(file);
+                    }
                 }
-            })
+            }
+        }
+        Some(edits)
     }
 }
 
@@ -258,17 +315,18 @@ impl Checker {
         }
         let digest: [u8; 32] =
             Sha256::digest(serde_json::to_vec(&(&entries, &files)).unwrap()).into();
-        let reset = !state.previous.current();
-        if !reset && state.digest == digest {
+        let edits = state.previous.edits();
+        if edits.as_ref().is_some_and(Vec::is_empty) && state.digest == digest {
             return state.previous.clone();
         }
-        state.revision += 1;
-        let revision = state.revision;
+        let edits = edits.filter(|_| !state.previous.uncertain);
+        let revision = state.revision + 1;
         let mut request = serde_json::to_vec(
-            &json!({ "entries": entries, "files": files, "revision": revision, "reset": reset }),
+            &json!({ "entries": entries, "files": files, "revision": revision, "edits": edits }),
         )
         .unwrap();
         request.push(b'\n');
+        state.revision = revision;
         for _ in 0..2 {
             let mut attempt = || -> io::Result<Analysis> {
                 if state.helper.is_none() {
@@ -289,6 +347,7 @@ impl Checker {
         }
         let message = "Gemma could not read this node’s types.".to_owned();
         Arc::new(Analysis {
+            uncertain: true,
             results: entries
                 .into_iter()
                 .map(|path| (path, Err(message.clone())))
@@ -358,4 +417,46 @@ fn after_a_checker_exit_the_new_process_gets_the_latest_edit() {
     }
     read("after");
     fs::rename(&root, root.with_file_name("renamed")).unwrap();
+}
+
+#[test]
+fn only_files_that_code_can_import_make_the_types_outdated() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let root = folder.path().real().unwrap();
+    fs::create_dir(root.join("nodes")).unwrap();
+    fs::write(root.join("tsconfig.json"), "{}").unwrap();
+    fs::write(root.join("byte.ts"), "export const byte = 2;").unwrap();
+    let path = root.join("nodes/own.ts");
+    let text = "import { byte } from '../byte';
+        export default class { execute() { return { byte }; } }";
+    fs::write(&path, text).unwrap();
+    let nodes = [(path.as_path(), text)];
+    let types = Checker::default().check(&root, nodes.into_iter(), None);
+    assert!(types.signature(&path).unwrap().is_some());
+    assert!(types.current());
+    fs::write(root.join(".gemma-draft"), "").unwrap();
+    fs::write(root.join("proof.txt"), "1").unwrap();
+    assert!(types.current());
+    fs::write(root.join("byte.tsx"), "").unwrap();
+    assert!(!types.current());
+}
+
+#[test]
+fn a_link_to_the_installed_types_does_not_hide_static_imports() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let current = folder.path().real().unwrap().join("current");
+    gemma_shared::system::link(declarations().unwrap(), &current).unwrap();
+    let root = folder.path().real().unwrap().join("project");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("tsconfig.json"),
+        json!({ "extends": current.join("tsconfig.json") }).to_string(),
+    )
+    .unwrap();
+    let file = root.join("own.ts");
+    let code = "import { plate } from '@gemma/ui';
+        export default class { display() { return plate(); } }";
+    let analysis = Checker::default().check(&root, [(file.as_path(), code)].into_iter(), None);
+    assert!(analysis.signature(&file).unwrap().is_some());
+    assert!(!analysis.uncertain);
 }

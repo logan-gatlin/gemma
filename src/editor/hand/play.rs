@@ -901,14 +901,16 @@ impl Player {
     fn key(&mut self, stroke: Keystroke) -> Does<()> {
         self.stands()?;
         let typed = self.cx.update(|window, cx| {
-            crate::touch::by_guest(|| window.dispatch_keystroke(stroke.clone(), cx));
-            window.dispatch_event(
-                PlatformInput::KeyUp(KeyUpEvent {
-                    keystroke: stroke,
-                    code: None,
-                }),
-                cx,
-            );
+            crate::touch::by_guest(|| {
+                window.dispatch_keystroke(stroke.clone(), cx);
+                window.dispatch_event(
+                    PlatformInput::KeyUp(KeyUpEvent {
+                        keystroke: stroke,
+                        code: None,
+                    }),
+                    cx,
+                );
+            })
         });
         typed.map_err(|_| Stop::Halt)
     }

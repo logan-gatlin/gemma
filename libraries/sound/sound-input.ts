@@ -1,3 +1,4 @@
+import { internal } from "@gemma/core/internal.ts";
 import { delta, gp, read, type Sound, type Address } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
 import { measure, meter, peaks, width, type Peaks } from "./meter.ts";
@@ -27,6 +28,7 @@ type Result = {
 };
 
 export default class SoundInput {
+  static [internal] = { access: "microphone" };
   static meta = {
     name: "Sound Input", accent: "#f0a35e",
     description: "Sound from a microphone or another input, live",

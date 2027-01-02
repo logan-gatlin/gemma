@@ -56,7 +56,7 @@ function lettered(named, wanted) {
 
 const BREAK = "<!--break-->";
 const REST = BREAK + embedded("rest");
-const ahead = to => `<template id="next"><script type="speculationrules">${JSON.stringify({ prefetch: [{ urls: [to], eagerness: "immediate" }], prerender: [{ where: { href_matches: { pathname: to } }, eagerness: "eager" }] })}</script></template>` + embedded("ahead", { destination: to });
+const ahead = to => `<template id="next"><script type="speculationrules">${JSON.stringify({ prefetch: [{ urls: [to], eagerness: "immediate" }], prerender: [{ where: { selector_matches: `a[href^="${to}"]` }, eagerness: "eager" }] })}</script></template>` + embedded("ahead", { destination: to });
 const strange = (...bodies) => [...new Set(bodies.join(""))].filter(sign => sign > "~").join("");
 const styled = (files, ...paths) => paths.map(path => small(text(site(path))).replace(/url\("(art\/\w+\.svg)"\)/g, (_, file) => `url("${drawn(files.get("docs/" + file).text ?? text(site("docs/" + file)))}")`)).join("");
 const versioned = (code, versions) => Object.entries(versions).reduce((code, [name, version]) => code.replaceAll(name, `${name}?v=${version}`), code);
@@ -89,7 +89,7 @@ async function docs(files) {
     ['<script src="fold.js"></script>', `<script>${inline(fold)}</script>`],
     ['<script type="module" src="reader.js"></script>', ""],
     ['<svg class="hidden"', `${REST}${rest}<svg class="hidden"`],
-    ["</body>", `<script type="module">${inline(code)}</script>${ahead("/")}</body>`],
+    ["</body>", `<script type="module">${inline(code)}</script>${ahead("../")}</body>`],
   );
   return { "/docs/": printed(page, files, "docs/").split(BREAK), "/docs/painter.js": [painter], "/docs/search.json": [search] };
 }
@@ -101,7 +101,7 @@ async function front(files) {
     ["Besley", 400, told(html, ".free p")], ["Besley", 750, told(html, "h1")], ["Besley", 800, told(html, ".free h2")], ["Noto Sans", 700, told(html, ".bar")],
   ]);
   const more = ALL + strange(plain(html), nodes);
-  const rest = lettered(family => family, [["Besley", "400 800", ALL], ["Noto Sans", 700, more], ["Adwaita Sans", 400, "0123456789.,+−°%×…" + told(html, ".node")], ["Cascadia Mono", 400, "gemma.logan.md" + told(html, ".install code")]]), last = lettered(family => family, [["Noto Sans", 400, more], ["Noto Sans", 500, more]]);
+  const rest = lettered(family => family, [["Besley", "400 800", ALL], ["Noto Sans", 700, more], ["Adwaita Sans", 400, "0123456789.,+−°%×…" + told(html, ".node")], ["Cascadia Mono", 400, "logan.md/gemma" + told(html, ".install code")]]), last = lettered(family => family, [["Noto Sans", 400, more], ["Noto Sans", 500, more]]);
   const own = `.title,.free{font-family:Besley0,Besley,Georgia,serif}.bar{font-family:NotoSans0,"Noto Sans",sans-serif}`;
   const made = swap(html.replace(/<link rel="preload"[^>]*>\s*/g, "").replace(/<link rel="stylesheet"[^>]*>\s*/g, ""),
     ['<link rel="icon" href="icon.svg">', `${ICON}<style>${styled(files, "style.css")}${own}</style>${first}`],
@@ -109,7 +109,7 @@ async function front(files) {
     ['src="art/title.avif"', `src="data:image/avif;base64,${title.toString("base64")}"`],
     ['<script type="module" async src="scenes.js"></script>', ""],
     ['<div class="hidden" data-fill="defs"', `<script type="module" async>${inline(versioned(scenes, { "player.js": print(player), "art/fall.bin": print(fall) }))}</script>${REST}<style>${styled(files, "docs/card.css", "docs/plate.css", "docs/floor.css", "library.css", "style.css")}</style>${rest}<div class="hidden" data-fill="defs"`],
-    ['<script type="module" src="page.js"></script>', `${last}<script type="module">${inline(versioned(page, { "docs/world.js": print(world), "nodes.json": print(nodes) }))}</script>${ahead("/docs/")}`],
+    ['<script type="module" src="page.js"></script>', `${last}<script type="module">${inline(versioned(page, { "docs/world.js": print(world), "nodes.json": print(nodes) }))}</script>${ahead("docs/")}`],
   );
   return { "/": printed(made, files).split(BREAK), "/player.js": [player], "/art/fall.bin": [fall], "/docs/world.js": [world], "/nodes.json": [nodes] };
 }
