@@ -793,7 +793,7 @@ export default (given: Given) => {
 
   let owed = 0;
   function flush(progress: Progress, steps: readonly Step[]) {
-    if (graph.live.state.edited) progress.look = 0;
+    if (!workedOut()) progress.look = 0;
     for (const reels of [film, eyes, sound]) reels.flush(ranAt(graph.live));
     addresses.flush(ranAt(graph.live));
     const look = addresses.poll(), opening = sound.opening() + film.waiting() + addresses.busy() + (graph.live.portrait ? 0 : savers.busy());
@@ -806,7 +806,11 @@ export default (given: Given) => {
       progress.next ??= clocks.position(graph.live.state.clock, 1);
     }
     if (look !== undefined) progress.look = Math.max(0, Math.min(progress.look ?? Infinity, look / 1000));
-    if (presses.length || addresses.stirs()) progress.next ??= clocks.position(graph.live.state.clock, 1);
+    if (presses.length || addresses.stirs()) {
+      progress.tick_input = true;
+      progress.next ??= clocks.position(graph.live.state.clock, 1);
+    }
+    if (devices.listens) progress.tick_input = true;
     const before = owed;
     owed = graph.live.owes(steps);
     if (owed) progress.look = 0.016;

@@ -14,7 +14,7 @@ interface Viewport {
   readonly rate?: number; readonly peer?: number; readonly touch?: number;
   readonly motion?: boolean; readonly windows?: Windows; readonly held?: string; readonly popup?: { readonly node: string; readonly key: string } | null; readonly faces?: Table<FaceRequest>;
 }
-interface Request { readonly view: Viewport; readonly checks?: readonly string[] | null; readonly channels: readonly string[]; readonly released: readonly number[]; readonly visible: readonly string[] | null; readonly later: readonly string[]; readonly again: readonly string[] | null; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly fresh?: boolean; readonly whole?: boolean }
+interface Request { readonly view: Viewport; readonly members?: readonly string[] | null; readonly checks?: readonly string[] | null; readonly channels: readonly string[]; readonly released: readonly number[]; readonly visible: readonly string[] | null; readonly later: readonly string[]; readonly again: readonly string[] | null; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly fresh?: boolean; readonly whole?: boolean }
 interface Hand { readonly begin?: boolean; readonly gesture?: string; readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number; readonly binding?: string; path?: unknown; readonly data?: unknown; readonly rules?: { readonly words?: boolean }; [name: string]: unknown }
 interface Grab { readonly id: string; readonly config: Config; readonly start: Config; readonly from: object; readonly dx: number; readonly dy: number; readonly touched: Set<string> }
 interface Pulled { readonly id: string; readonly start: Config; readonly clock: Clock; readonly cache?: Seen; readonly sets: Gesture; readonly from: object; readonly grown: Record<string, string>; readonly base?: number; number?: number }
@@ -214,7 +214,7 @@ export default (api: Surroundings) => {
     }
     watch(id: string) { super.add(id); }
   }
-  let audience: readonly string[] = [], sight = new Set<string>(), following: Following | undefined;
+  let audience: readonly string[] = [], watched: readonly string[] = [], sight = new Set<string>(), following: Following | undefined;
 
   function drawPictures(visible: readonly string[], whole: boolean | undefined) {
     const { samples, previews = samples, observed = previews } = graph.live.state;
@@ -240,10 +240,14 @@ export default (api: Surroundings) => {
 
   const offered = new Map<number, Offered>(), pressed = new Map<string, number>();
   let latest = 0;
-  function previewSnapshot({view, checks, visible, again, later, inspect, channels, layout, fresh, whole, released}: Request) {
+  function previewSnapshot({view, checks, members, visible, again, later, inspect, channels, layout, fresh, whole, released}: Request) {
     const { state, plan } = graph.live, source = state.observed ?? state.previews, samples = source ?? state.samples;
     for (const key of released) offered.delete(key);
-    if (visible) audience = visible;
+    if (visible) {
+      audience = visible;
+      watched = members ? [...visible, ...members] : visible;
+    }
+    const previous = sight;
     if (visible && !layout) sight = new Set(visible);
     if (!layout && (visible || viewport?.held && viewport.held !== view.held)) hideOutside(new Set(audience), view.held);
     if (fresh) lastFlow = null;
@@ -267,7 +271,7 @@ export default (api: Surroundings) => {
       steps = visits;
       now = ids;
     } else {
-      const ids = inspect ? [...audience, inspect.from.node] : audience;
+      const ids = inspect ? [...watched, inspect.from.node] : watched;
       steps = layout ? [] : checks ? [...new Set([...ids, ...checks])].map(id => plan.get(id)).filter(step => step !== undefined) : graph.live.visible(ids);
       now = skipped.size ? audience.filter(id => !skipped.has(id)) : audience;
       drawPictures(now, whole);
@@ -299,7 +303,7 @@ export default (api: Surroundings) => {
     const flowing: string[] = [];
     if (flow) for (const [id, ports] of active) for (const port of ports) flowing.push(id, port);
     const prior = lastFlow, steady = !flow || prior?.length === flowing.length && flowing.every((name, i) => name === prior[i]);
-    const painted = drawLive(now.filter(id => !api.groups.away(plan.get(id)?.entry.owner ?? "")), view, !!fresh, !!whole, !!layout, sent);
+    const painted = drawLive(now.filter(id => !api.groups.away(plan.get(id)?.entry.owner ?? "")), view, !!fresh, !!whole, !!layout, sent, previous);
     if (!view.rate) for (const id of queue.keys()) pending.watch(id);
     const failuresOf = (id: string) => {
       const step = shown.displays.get(id)?.step;
@@ -421,10 +425,11 @@ export default (api: Surroundings) => {
   }
 
   function hideOutside(visible: Set<string>, held?: string) {
-    for (const [id, { step, live, used }] of shown.displays) {
+    for (const [id, { step, used }] of shown.displays) {
       if (visible.has(id) || id === held || step.layout?.facts.density === undefined) continue;
       shown.displays.delete(id);
       shown.hidden.push(id);
+      const live = graph.live.plan.get(id);
       if (live && live.layout === step.layout) live.layout = undefined;
       step.layout = undefined;
       pictures.leave(id);
@@ -829,7 +834,7 @@ export default (api: Surroundings) => {
   type DrawingJob = ReturnType<typeof startDrawing>;
   type Complete = DrawingJob & { result: Described; old: boolean };
   const queue = new Map<string, number>(), costs = new Map<string, number>();
-  const jobs = new Map<string, DrawingJob>(), completed = new Map<string, Complete>(), hurried = new Map<string, number>(), PIECE = 8;
+  const jobs = new Map<string, DrawingJob>(), completed = new Map<string, Complete>(), hurried = new Map<string, { round: number; layout: boolean }>(), PIECE = 8;
   let paging = false, spent = 0;
   const drew = () => {
     const time = spent;
@@ -842,16 +847,21 @@ export default (api: Surroundings) => {
 
   const wantedOf = ({ held, popup, faces }: Viewport, id: string) => ({ pulled: id === held, opened: popup?.node === id ? popup.key : null, asked: faces?.[id] });
 
-  function startDrawing(live: Step, view: Viewport) {
-    const { state } = graph.live, { id } = live, old = shown.displays.get(id);
-    const root = (state.observed ?? state.previews ?? state.samples).get(id);
-    const sample = seen(live, root), views = pictures.shownIn(id);
-    const clock = api.groups.clock(live.entry.owner), memory = sample && memoryOf(live, sample);
-    const cache: Seen | undefined = sample && {
-      ...sample, memory, busy: works(live, sample), counts: countsOf(live, root),
+  const windowsOf = (windows: Windows | undefined, id: string) => ({ monitors: windows?.monitors ?? [], open: windows?.open[id] ?? null });
+
+  function forDisplay(live: Step, root?: Seen): Seen | undefined {
+    const sample = seen(live, root), views = pictures.shownIn(live.id);
+    return sample && {
+      ...sample, memory: memoryOf(live, sample), busy: works(live, sample), counts: countsOf(live, root),
       error: complaintOf(live, sample, views) ?? views.fault ?? undefined,
       waits: !!sample.late,
     };
+  }
+
+  function startDrawing(live: Step, view: Viewport) {
+    const { state } = graph.live, { id } = live, old = shown.displays.get(id);
+    const root = (state.observed ?? state.previews ?? state.samples).get(id);
+    const cache = forDisplay(live, root), clock = api.groups.clock(live.entry.owner);
     const { windows } = view, { pulled, opened, asked } = wantedOf(view, id), step = { ...live };
     const frame: Motion = { density: densityOf(view, id), pixels: view.pixels, touch: view.touch, now: clocks.wall(), moving: false, still: !view.motion, tracks: old?.tracks, views: old?.views && [...old.views], lines: old?.lines };
     const draw = () => drawing(step, cache, clock, frame, windows, pulled, opened, asked, (view.peer || 2 ** 40) + ++serial, old?.looks);
@@ -864,10 +874,10 @@ export default (api: Surroundings) => {
       job.revision !== job.live.def.local?.revision;
   }
 
-  const isNew = (id: string, job: Complete) => job.round >= (hurried.get(id) ?? 0) || !job.old && !changed(job);
+  const isNew = (id: string, job: Complete) => job.round >= (hurried.get(id)?.round ?? 0) || !job.old && !changed(job);
 
-  const keeps = ({ pulled, live }: DrawingJob, { id, def, structure }: Step) =>
-    pulled === (viewport!.held === id) && live.def.local === def.local && live.structure === structure;
+  const keeps = ({ pulled, live }: DrawingJob, { id, def, structure, cabled }: Step) =>
+    pulled === (viewport!.held === id) && live.def.local === def.local && live.structure === structure && (!live.media.tells || sameValue(live.cabled, cabled));
 
   function drawOne(id: string, deadline?: number) {
     const live = graph.live.plan.get(id);
@@ -951,6 +961,7 @@ export default (api: Surroundings) => {
     if (!viewport?.rate) return;
     const due = last.start + last.room / viewport.rate - .5, waiting = [...queue], ahead = waiting.filter(([id]) => hurries(id));
     if (!ticked && !ahead.length) return;
+    ahead.sort(([a], [b]) => Number(sight.has(b)) - Number(sight.has(a)));
     const late = ticked ? Math.max(due, clocks.wall() + PIECE) : due;
     let started = false;
     for (const [id, asked] of [...ahead, ...waiting.filter(([id]) => !hurries(id))]) {
@@ -980,15 +991,22 @@ export default (api: Surroundings) => {
 
   function isStale(id: string, view: Viewport) {
     const { plan, state } = graph.live, old = shown.displays.get(id), live = plan.get(id);
-    if (jobs.has(id) || !old || !live || old.live !== live || pictures.failures.has(old.step) || old.moving || old.until !== undefined || old.timeout || old.toolkit !== toolkit) return true;
-    if (old.step.layout?.facts.density !== undefined && old.step.layout.facts.density !== densityOf(view, id)) return true;
-    const root = (state.observed ?? state.previews ?? state.samples).get(id);
-    return old.root !== root || old.revision !== live.def.local?.revision || !!root?.files || !!old.cache?.busy || pictures.rows.has(id) ||
-      old.pulled !== (view.held === id) || old.opened !== (view.popup?.node === id ? view.popup.key : null) ||
-      !sameValue(old.asked, view.faces?.[id]) || !sameValue(view.windows, old.windows);
+    if (jobs.has(id) || !old || !live || pictures.failures.has(old.step) || old.moving || old.until !== undefined || old.timeout || old.toolkit !== toolkit) return true;
+    const layout = old.step.layout;
+    if (old.live !== live && (!layout || layout !== live.layout) || old.revision !== live.def.local?.revision) return true;
+    if (layout?.facts.density !== undefined && (layout.facts.density !== densityOf(view, id) || layout.facts.pixels !== view.pixels)) return true;
+    if (layout?.facts.pulled !== undefined && old.pulled !== (view.held === id) || old.opened !== (view.popup?.node === id ? view.popup.key : null) ||
+      !sameValue(old.asked, view.faces?.[id]) || layout?.facts.windows && !sameValue(windowsOf(view.windows, id), layout.facts.windows)) return true;
+    const root = (state.observed ?? state.previews ?? state.samples).get(id), last = old.cache;
+    if (pictures.rows.has(id)) return true;
+    if (old.root === root && !root?.files && !last?.busy && !works(live, root)) return false;
+    const cache = forDisplay(live, root);
+    return cache?.busy !== last?.busy || cache?.error !== last?.error || cache?.waits !== last?.waits || cache?.answered !== last?.answered ||
+      !sameValue(cache?.place, last?.place) || !sameValue(cache?.diagram, last?.diagram) || !sameValue(cache?.memory, last?.memory) ||
+      !sameValue(cache?.inputs, last?.inputs) || !sameValue(cache?.value, last?.value) || !sameValue(cache?.counts, last?.counts);
   }
 
-  function drawLive(now: readonly string[], view: Viewport, fresh: boolean, whole: boolean, layout: boolean, delivered: string[]) {
+  function drawLive(now: readonly string[], view: Viewport, fresh: boolean, whole: boolean, layout: boolean, delivered: string[], previous: ReadonlySet<string>) {
     pictures.heard();
     let pieces = false;
     fresh ||= !viewport || full !== whole || view.peer !== viewport.peer;
@@ -1000,9 +1018,10 @@ export default (api: Surroundings) => {
     full = whole;
     viewport = view;
     if (!fresh) now = now.filter(id => isStale(id, view));
-    if (layout) {
+    if (previous !== sight) for (const [id, work] of hurried) if (!work.layout && !sight.has(id)) hurried.delete(id);
+    if (layout || view.rate && previous !== sight) {
       round++;
-      for (const id of now) hurried.set(id, round);
+      for (const id of now) if (layout || !previous.has(id) && !hurried.has(id)) hurried.set(id, { round, layout });
     }
     if (view.rate) {
       if (!layout) {
@@ -1154,12 +1173,27 @@ export default (api: Surroundings) => {
       get keys() { return Object.keys(cache?.memory ?? {}); },
       density: frame?.density ?? 2, pixels: frame?.pixels, lengths: local?.lengths,
       busy, answered: cache?.answered, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.late, diagram: cache?.diagram,
-      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened,
+      windows: windowsOf(windows, step.id), pulled, opened,
     };
     const popup: Described["popup"] = opened === null ? undefined : { name: opened };
     const input = (name: string) => cache?.inputs?.[name];
     const result = (name: string) => cache?.value?.[name];
     const recall = (name: string) => api.atKey(cache?.memory, name);
+    const described = (layout: Drawing): Described => {
+      const driven: Record<string, unknown> = Object.create(null);
+      for (const key of step.fields) {
+        if (step.wired.has(key) && Object.hasOwn(config, key)) {
+          const current = input(key);
+          driven[key] = typeof current === "object" ? null : current;
+        }
+      }
+      const counts = cache?.counts;
+      if (popup) popup.surface = layout.surface;
+      const { card, lines } = layout;
+      const code_error = cache?.error && (cache.place || step.entry.interface.wgsl)
+        ? { message: cache.error, place: cache.place } : undefined;
+      return { card, popup, lines, driven, code_error, limits: layout.limits, counts, media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };
+    };
     const { displayTimeout } = step;
     if (displayTimeout) {
       displayTimeout.cache ??= cache;
@@ -1187,7 +1221,10 @@ export default (api: Surroundings) => {
         const changes: { values?: string[] } = { values: [] };
         const face = last.refresh(last.card.face, (key, output) => (output ? result(key) : input(key)) as number, changes);
         const update = face === last.card.face ? last.update : changes.values && { base: last.update?.base ?? last.card.face, values: changes.values };
-        step.layout = { ...last, card: { ...last.card, face }, update, until: frame.until };
+        step.layout = {
+          ...last, card: { ...last.card, face }, update, until: frame.until,
+          reads: last.reads.map(([key]) => [key, input(key)]), results: last.results.map(([key]) => [key, result(key)]),
+        };
       } else if (!step.layout || step.layout.refresh || reset || step.layout.until !== undefined && frame && step.layout.until <= frame.now ||
           step.layout.reads.some(([key, value]) => !sameValue(cache?.inputs?.[key], value)) ||
           step.layout.results.some(([key, value]) => !sameValue(result(key), value)) ||
@@ -1504,24 +1541,12 @@ export default (api: Surroundings) => {
           const current = Array.isArray(value) && gap(value, config[key]) < 1e-12 ? config[key] : value;
           limits[key] = { type: kind.type, length: kind.length, optional: !!slot.kind.optional || startsEmpty(step, key) || undefined, min, max, unit, step: increment, color: color || undefined, current, channels, driven: channels?.some(wired) || undefined };
         }
-        const refresh = controls && !ports.shifted && !lines && !hands.size && !surface && !recalls.size && !frame?.moving
+        const refresh = controls && !ports.shifted && !lines && !hands.size && !surface && !recalls.size && !frame?.moving && frame?.until === undefined
           ? cardNow.refresh : undefined;
         step.layout = { serial: stamp, revision, limits, hands, card, surface, asked, lines, refresh, mediaErrors: faults, facts: told, moving: frame?.moving, until: frame?.until, reads: [...reads], results: [...results], recalls: [...recalls] };
         if (step.past?.displayTimeout) step.past.displayTimeout.over = true;
       } else if (frame) frame.until = step.layout.until;
-      const driven: Record<string, unknown> = Object.create(null);
-      for (const key of step.fields) {
-        if (step.wired.has(key) && Object.hasOwn(config, key)) {
-          const current = input(key);
-          driven[key] = typeof current === "object" ? null : current;
-        }
-      }
-      const counts = cache?.counts;
-      if (popup) popup.surface = step.layout.surface;
-      const { card, lines } = step.layout;
-      const code_error = cache?.error && (cache.place || step.entry.interface.wgsl)
-        ? { message: cache.error, place: cache.place } : undefined;
-      return { card, popup, lines, driven, code_error, limits: step.layout.limits, counts, media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };
+      return described(step.layout);
     } catch (error) {
       const late = troubleOf(error).passing === "late";
       if (frame) frame.late = late;

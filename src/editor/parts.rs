@@ -224,6 +224,59 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_only_delivers_changed_cards_until_a_frame_is_missed() {
+        let mut engine = gemma::Engine::for_editor(
+            include_str!("../prelude.ts"),
+            std::time::Duration::from_secs(2),
+        )
+        .unwrap();
+        engine
+            .fixture(
+                "meter",
+                r#"export default class {
+                    level = 1;
+                    static test = 'fields level:number; in level; out value:number';
+                    execute({ level }) { return { value: level }; }
+                    display(_, answer) { return gp.text(String(answer?.value)); }
+                }"#,
+            )
+            .unwrap();
+        let mut graph: gemma::Graph = serde_json::from_value(json!({"nodes":{
+            "a":{"kind":"meter"}, "b":{"kind":"meter"}
+        }}))
+        .unwrap();
+        let mut live = engine.live(&graph).unwrap();
+        let mut presenter = gemma::Presenter::default();
+        let ids = Arc::<[String]>::from(["a".into(), "b".into()]);
+        let mut draw = |live: &mut gemma::LiveGraph, layout, basis: &gemma::Basis| {
+            live.advance_to(std::time::Duration::ZERO, 1).unwrap();
+            live.prepare_changes(
+                ids.clone(),
+                None,
+                layout,
+                Default::default(),
+                basis.ticket(),
+            )(&mut presenter)
+            .unwrap()
+        };
+        let mut basis = draw(&mut live, false, &Default::default()).basis;
+        graph.nodes[0].name = Some("New name".into());
+        live.update(&graph).unwrap();
+        let same = draw(&mut live, true, &basis);
+        assert!(same.displays.is_empty());
+        assert!(basis.update(same.basis));
+        graph.nodes[0].config.insert("level".into(), json!(7));
+        live.update(&graph).unwrap();
+        let lost = draw(&mut live, true, &basis);
+        assert_eq!(
+            lost.displays.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["a"]
+        );
+        let next = draw(&mut live, false, &basis);
+        assert_eq!(next.displays["a"].get(), lost.displays["a"].get());
+    }
+
+    #[test]
     fn an_unseen_change_is_sent_again_before_skipping_still_cards() {
         use std::time::Duration;
         let mut engine =

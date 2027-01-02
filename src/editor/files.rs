@@ -444,7 +444,7 @@ mod tests {
         worker::{Edit, Edited},
         workspace::{EMPTY, Event},
     };
-    use crate::patience::{arrives, pause, poll, soon};
+    use crate::patience::{arrives, pause, poll, soon, until};
     use futures::{FutureExt as _, StreamExt as _};
     use gemma::{Endpoint, Graph};
     use gemma_shared::Real as _;
@@ -930,6 +930,27 @@ mod tests {
         desk.set(7);
         desk.settle().await;
         assert_eq!(value(&active), 7);
+    }
+
+    #[tokio::test]
+    async fn a_file_opens_after_the_start_page_had_nobody_left_to_answer() {
+        let (_folder, root) = project("One");
+        let mut desk = Desk::on(Worker::start_scene(EMPTY.into())).await;
+        desk.begin_open(&root.join("workspace.json"));
+        let opened = loop {
+            let reply = desk.next().await;
+            match reply {
+                Reply::Opened(..) => break reply,
+                reply => desk.take(reply),
+            }
+        };
+        desk.events = futures::channel::mpsc::unbounded().1;
+        desk.worker.play_or_pause();
+        desk.worker.request_view(vec![], None, None);
+        until(|| desk.worker.cards().recv().is_err());
+        desk.take(opened);
+        desk.until(|desk| !desk.worker.starting()).await;
+        assert_eq!(desk.value(), 1);
     }
 
     #[tokio::test]

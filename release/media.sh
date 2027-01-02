@@ -54,6 +54,10 @@ if [[ $system != linux ]]; then
   sed 's/snappy_compress -lsnappy -lstdc++/snappy_compress -lsnappy -lc++/' ffmpeg-*/configure > configure.new
   cat configure.new > "$(echo ffmpeg-*/configure)"
 fi
+if [[ $system == macos ]]; then
+  sed 's/-force_cpusubtype_ALL//' libvorbis-*/configure > configure.new
+  cat configure.new > "$(echo libvorbis-*/configure)"
+fi
 
 library() {
   local source=$1

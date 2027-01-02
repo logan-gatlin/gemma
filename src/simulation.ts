@@ -9,7 +9,7 @@ export interface Options {
 }
 export interface Progress {
   readonly reached: boolean; readonly held: string | null; readonly tick: number | null; readonly time: number; next: number | null; readonly steps: number;
-  io_changed?: boolean; running?: number; look?: number;
+  io_changed?: boolean; tick_input?: boolean; running?: number; look?: number;
 }
 interface Surroundings extends Pick<Pictures, "failedIn" | "isPicture">, Pick<Steps, "evaluate" | "stuckAt" | "resolveValues" | "each">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Given, "troubleOf" | "clocks" | "Retold" | "watch"> {
   away(step: Step): boolean; arrange(steps: readonly Step[], tick: number): readonly Step[]; before(step: Step): readonly string[] | undefined; stale(files?: Sample["files"]): boolean; behind(step: Step, files?: Sample["files"]): boolean;
@@ -50,13 +50,13 @@ export default (api: Surroundings) => {
   const beside = ({ def }: Step, compiled = false) => def.background && !compiled;
   const keeps = ({ media }: Step) => media.remembers !== false;
 
-  function changed(step: Step, samples: Samples, past: Past, tick: number, old: Sample | undefined, exact: boolean, edited: boolean) {
+  function changed(step: Step, samples: Samples, past: Past, tick: number, old: Sample, exact: boolean, edited: boolean, source: Samples) {
     if (step.inside?.some(child => {
-      const prior = samples.get(child.id);
+      const prior = source.get(child.id);
       return child.def.local?.edited || !prior?.raw || child.timeout !== prior.timeout || prior.timed && prior.tick !== tick || prior.late || (exact ? outdated(prior.files) : api.stale(prior.files))
         || child.wires.some(([, from], i) => !sameValue(valueOf(from, samples, past), prior.raw![i]));
     })) return true;
-    const raw = old?.raw, { reads } = step.media, all = old?.refused || !!old?.error || !!old?.timeout;
+    const raw = old.raw, { reads } = step.media, all = old.refused || !!old.error || !!old.timeout;
     if (step.def.local?.edited || !raw || old.late || step.timeout !== old.timeout || old.passing && old.passing.until <= tick) return true;
     if (old.timed && old.tick !== tick || (exact ? outdated(old.files) : old.tick !== tick ? api.stale(old.files) : edited && api.behind(step, old.files))) return true;
     for (let i = 0; i < raw.length; i++) {
@@ -178,7 +178,17 @@ export default (api: Surroundings) => {
     state.held = undefined;
     let skipped: Set<string> | undefined = held && state.retry ? new Set(state.retry) : undefined;
     const skip = (id: string) => { (skipped ??= new Set()).add(id); };
-    const still = (step: Step, sample?: Sample) => sample && !admitted?.has(step.id) && !state.retry?.has(step.id) && !changed(step, samples, late, clock.tick, sample, exact, !!preview && !!edited) ? seen(step, samples, late, sample) : undefined;
+    const still = (step: Step, sample: Sample | undefined, source = samples) => {
+      if (!sample || admitted?.has(step.id) || state.retry?.has(step.id) || changed(step, samples, late, clock.tick, sample, exact, !!preview && !!edited, source)) return;
+      if (source !== samples && step.inside) for (const { id } of step.inside) {
+        const child = source.get(id)!;
+        if (child !== samples.get(id)) {
+          samples.set(id, child);
+          state.changed?.add(id);
+        }
+      }
+      return seen(step, samples, late, sample);
+    };
     const how: Parameters<typeof evaluate>[5] = { edited, ticking: !preview, plan, exact, scope, play };
     for (const group of groups) {
       let later: Map<Step, () => Sample | undefined> | undefined;
@@ -192,7 +202,7 @@ export default (api: Surroundings) => {
           if (!current || current.entry.owner !== step.entry.owner || current.def.request !== step.def.request || current.def.local !== step.def.local || !sameValue(current.outputs, step.outputs)) return skip(step.id);
         }
         const { id } = step, committed = samples.get(id);
-        const old = preview ? previews?.get(id) ?? committed : committed;
+        const observed = preview && previews?.get(id), old = observed ?? committed;
         if (preview && stays(step) && !(step.def.background && !step.def.local?.memory && !step.def.generator && preview === "edit")) {
           if (!strict) {
             const inputs = resolveValues(step, read(step, samples, late));
@@ -203,7 +213,7 @@ export default (api: Surroundings) => {
         }
         const reason = attempt(step, samples, late, old, exact && !plan, () => {
           const ahead = !preview && previews && (!step.def.background || !keeps(step)) && (!keeps(step) || old === from.get(id)) ? previews.get(id) : undefined;
-          const value = finish ? finish() : still(step, old) ?? still(step, ahead) ?? evaluate(step, read(step, samples, late), preview ? committed : old, clock, strict,
+          const value = finish ? finish() : still(step, old, observed ? previews : samples) ?? still(step, ahead, previews) ?? evaluate(step, read(step, samples, late), preview ? committed : old, clock, strict,
             step.inside ? { ...how, calls: { clock, edited, read: child => read(child, samples, late), samples, changed: state.changed, finish: new Map() } } : how);
           if (typeof value === "function") {
             (later ??= new Map()).set(step, value);
@@ -267,11 +277,20 @@ export default (api: Surroundings) => {
       state.retry = prior.state.retry;
       state.edited = true;
       const previews: Samples = state.previews = new Map();
+      const retained = new Set<Step>();
+      const unchanged = (step: Step) => {
+        const old = prior.plan.get(step.id);
+        return old && old.signature === step.signature && old.def.local === step.def.local && old.host?.id === step.host?.id &&
+          sameValue(old.values, step.values) && sameValue(old.config, step.config) && sameValue(old.entry.enclosed, step.entry.enclosed);
+      };
+      for (const root of this.steps) if (root.inside && root !== prior.plan.get(root.id) && unchanged(root) &&
+          root.inside.length === prior.plan.get(root.id)?.inside?.length && root.inside.every(unchanged)) retained.add(root);
       for (const step of this.plan.values()) {
         const old = prior.plan.get(step.id), cache = prior.state.samples.get(step.id), preview = shown.get(step.id);
         if (!old || step.def.local !== old.def.local || step.entry.owner !== old.entry.owner) continue;
-        if (!step.inside && !step.host && old.signature === step.signature && (old === step || old.media.reads.fits(old.values, step.values))) {
-          const kept = (sample: Sample) => old === step ? sample : refreshed(step, sample);
+        const same = old === step || retained.has(step.host ?? step);
+        if (same || !step.inside && !step.host && !old.inside && !old.host && old.signature === step.signature && old.media.reads.fits(old.values, step.values)) {
+          const kept = (sample: Sample) => same ? sample : refreshed(step, sample);
           if (preview) previews.set(step.id, kept(preview));
           if (cache) state.samples.set(step.id, kept(cache));
           continue;

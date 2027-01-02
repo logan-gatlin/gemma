@@ -97,12 +97,14 @@ async function finish() {
 async function prepareMac() {
   await bring(apple);
   const bin = `${fresh}/bin`, shelf = `${place}/tools`;
-  for (const folder of [bin, `${fresh}/rust`, `${shelf}/pkgconf`]) mkdirSync(folder, { recursive: true });
+  for (const folder of [bin, `${fresh}/rust`, `${shelf}/pkgconf`, `${shelf}/cmake`]) mkdirSync(folder, { recursive: true });
   for (const [name, { url }] of Object.entries(apple)) {
     const to = name === "pkgconf" ? `${shelf}/pkgconf` : `${fresh}/rust`;
     if (url.endsWith(".xz")) run(["tar", "xf", `${shelf}/${basename(url)}`, "-C", to, `--strip-components=${name === "pkgconf" ? 1 : 2}`]);
   }
   run(["unzip", "-q", `${shelf}/ninja-mac.zip`, "-d", bin]);
+  run(["tar", "xf", `${shelf}/${basename(apple.cmake.url)}`, "-C", `${shelf}/cmake`, "--strip-components=3"]);
+  symlinkSync(`${shelf}/cmake/bin/cmake`, `${bin}/cmake`);
   cpSync(`${shelf}/meson.pyz`, `${bin}/meson`);
   chmodSync(`${bin}/meson`, 0o755);
   symlinkSync(process.execPath, `${bin}/bun`);

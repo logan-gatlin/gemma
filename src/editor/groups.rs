@@ -276,7 +276,6 @@ impl Camera {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Inside {
     pub nodes: Vec<usize>,
-    pub ends: Vec<String>,
     pub wires: Vec<usize>,
 }
 
@@ -288,33 +287,20 @@ impl Inside {
             return HashMap::new();
         }
         let around = |id| std::iter::successors(routes.home(id), |group| routes.home(group));
-        let nodes: HashSet<_> = graph.nodes.iter().map(|node| node.id.as_str()).collect();
-        let (mut feeding, mut leaving) = (HashSet::new(), HashSet::new());
         for (i, wire) in graph.connections.iter().enumerate() {
-            let to = wire.to.node.as_str();
-            let home = routes.home(to);
-            if let Some(inside) = home.and_then(|home| all.get_mut(home)) {
+            if let Some(inside) = routes
+                .home(&wire.to.node)
+                .and_then(|home| all.get_mut(home))
+            {
                 inside.wires.push(i);
-            }
-            let Some(source) = routes.source(&wire.from) else {
-                continue;
-            };
-            let from = source.node.as_str();
-            if nodes.contains(to) {
-                let both = around(to).filter(|group| around(from).any(|other| other == *group));
-                feeding.extend(both.map(|group| (group, from)));
-            } else if let Some(home) = home.filter(|_| !all.contains_key(to)) {
-                leaving.insert((home, from));
             }
         }
         for (i, node) in graph.nodes.iter().enumerate() {
             for group in around(&node.id) {
-                let end = (group, node.id.as_str());
-                let inside = all.get_mut(group).expect("a group around a node");
-                inside.nodes.push(i);
-                if leaving.contains(&end) || !feeding.contains(&end) {
-                    inside.ends.push(node.id.clone());
-                }
+                all.get_mut(group)
+                    .expect("a group around a node")
+                    .nodes
+                    .push(i);
             }
         }
         all.into_iter()
@@ -1858,22 +1844,15 @@ mod tests {
     }
 
     #[test]
-    fn a_group_knows_its_last_nodes_and_its_own_cables() {
+    fn a_group_knows_its_members_and_its_own_cables() {
         let inside = |wires: &[[&str; 2]], group: &str| {
             let (graph, routes) = nested(wires);
             let inside = Inside::of_all(&graph, &routes).remove(group).unwrap();
             let nodes = inside.nodes.iter().map(|&i| graph.nodes[i].id.as_str());
-            (
-                nodes.collect::<String>(),
-                inside.ends.concat(),
-                inside.wires,
-            )
+            (nodes.collect::<String>(), inside.wires)
         };
-        let found = |nodes: &str, ends: &str, wires: &[usize]| {
-            (nodes.to_owned(), ends.to_owned(), wires.to_vec())
-        };
-        assert_eq!(inside(&[], "g"), found("bc", "bc", &[]));
-        let mut wires = vec![
+        assert_eq!(inside(&[], "g"), ("bc".into(), vec![]));
+        let wires = [
             ["a.v", "g.x"],
             ["g/in.x", "b.v"],
             ["b.v", "h.x"],
@@ -1881,17 +1860,8 @@ mod tests {
             ["c.v", "h/out.y"],
             ["h.y", "g/out.y"],
         ];
-        assert_eq!(inside(&wires, "g"), found("bc", "c", &[1, 2, 5]));
-        assert_eq!(inside(&wires, "h"), found("c", "c", &[3, 4]));
-        wires[5] = ["b.v", "g/out.y"];
-        assert_eq!(inside(&wires, "g").1, "bc");
-        wires[1] = ["h.y", "b.v"];
-        assert_eq!(inside(&wires, "g").1, "b");
-        wires[1] = ["g/in.x", "b.v"];
-        wires[2] = ["g/in.x", "h.x"];
-        wires.push(["g.y", "a.v"]);
-        wires.remove(0);
-        assert_eq!(inside(&wires, "g").1, "bc");
+        assert_eq!(inside(&wires, "g"), ("bc".into(), vec![1, 2, 5]));
+        assert_eq!(inside(&wires, "h"), ("c".into(), vec![3, 4]));
         let flat = serde_json::from_value(json!({"nodes":{"n":{"kind":"hold"}}}));
         assert!(Inside::of_all(&flat.unwrap(), &Routes::default()).is_empty());
     }

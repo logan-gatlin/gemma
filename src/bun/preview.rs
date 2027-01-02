@@ -24,6 +24,8 @@ pub struct PreviewView {
     pub held: Option<String>,
     pub popup: Value,
     pub faces: Arc<Value>,
+    #[serde(skip)]
+    pub groups: crate::SharedList<crate::NodeGroup>,
 }
 
 #[derive(Clone, Default)]
@@ -33,6 +35,7 @@ pub struct PreviewTicket {
 }
 
 struct Watching {
+    layout: bool,
     starts: u64,
     resets: usize,
     visible: Arc<[String]>,
@@ -93,7 +96,6 @@ impl Samples {
     }
 
     pub fn forget(&mut self, plan: &Plan, before: Option<&Plan>) {
-        self.watching = None;
         let mut actions = self.actions.lock().unwrap();
         if !actions.screens.is_empty() {
             let current = plan.kinds();
@@ -175,7 +177,7 @@ impl Bun {
         let Some(shown) = &mut self.samples.live else {
             return Ok(None);
         };
-        let direct = shown.finish(painted, blocks, &self.samples.actions, &ids)?;
+        let direct = shown.finish(painted, blocks, &self.samples.actions, &ids, false)?;
         self.samples.lost = false;
         Ok((!ids.is_empty()).then(|| Snapshot {
             direct,
@@ -210,7 +212,7 @@ impl Bun {
         for id in &painted.hidden {
             self.samples.sent.rows.remove(id);
         }
-        let direct = shown.finish(painted, blocks, &self.samples.actions, &drawn)?;
+        let direct = shown.finish(painted, blocks, &self.samples.actions, &drawn, false)?;
         self.samples.lost = false;
         let remote = self.samples.remote.as_ref();
         let page = Snapshot {
@@ -252,21 +254,29 @@ impl Bun {
                     .is_some_and(|shown| shown.displays.contains_key(id))
         });
         let watching = self.samples.watching.take();
-        let follow = (!layout && !whole).then_some(request);
-        let prior = follow
-            .zip(watching.as_ref())
-            .filter(|((view, ticket), old)| {
-                !fresh
-                    && old.revision == ticket.revision
-                    && old.starts == self.starts
-                    && old.resets == self.resets
-                    && old.view.density == view.density
-                    && old.view.rate == view.rate
-                    && old.view.motion == view.motion
-                    && old.view.windows == view.windows
-                    && old.visible == visible
-                    && old.inspect.as_ref() == inspect
+        let follow = (!whole).then_some(request);
+        let prior = follow.zip(watching.as_ref()).filter(|((_, ticket), old)| {
+            !fresh
+                && old.revision == ticket.revision
+                && old.starts == self.starts
+                && old.resets == self.resets
+        });
+        let local = !whole && self.samples.remote.is_none();
+        let delta = local
+            && prior.is_some_and(|((view, _), old)| {
+                old.remote.is_none() && old.view.motion == view.motion
             });
+        let prior = prior.filter(|((view, _), old)| {
+            !layout
+                && !old.layout
+                && old.view.density == view.density
+                && old.view.rate == view.rate
+                && old.view.motion == view.motion
+                && old.view.windows == view.windows
+                && old.view.groups == view.groups
+                && old.visible == visible
+                && old.inspect.as_ref() == inspect
+        });
         let again = prior.map(|((view, ticket), old)| {
             let mut ids: Vec<_> = ticket.again.iter().map(String::as_str).collect();
             let remote = self.samples.remote.as_ref();
@@ -309,8 +319,14 @@ impl Bun {
         let starts = self.starts;
         let released = self.samples.released();
         let channels = std::mem::take(&mut self.channels);
+        let members = (!layout && prior.is_none() && !view.groups.is_empty()).then(|| {
+            view.groups
+                .iter()
+                .flat_map(|group| &group.members)
+                .collect::<Vec<_>>()
+        });
         let response = self.request(&json!(["snapshot", {
-            "view": direct, "checks":self.samples.checks,
+            "view": direct, "checks":self.samples.checks, "members":members,
             "channels": channels,
             "released": released,
             "visible": prior.is_none().then_some(&visible), "later": later, "again": again, "inspect": inspect, "layout": layout,
@@ -325,11 +341,8 @@ impl Bun {
             self.samples.live = None;
             self.samples.sent = RemoteCards::default();
         }
-        let parent = report
-            .selected
-            .as_ref()
-            .and(prior)
-            .map(|((_, ticket), _)| ticket.revision);
+        let parent =
+            (delta || prior.is_some() && report.selected.is_some()).then_some(request.1.revision);
         let selected = report.selected.take();
         let ids = selected.as_deref().unwrap_or(&visible);
         let more = std::mem::take(&mut report.more);
@@ -340,7 +353,19 @@ impl Bun {
         for id in &painted.hidden {
             self.samples.sent.rows.remove(id);
         }
-        let direct = shown.finish(painted, blocks, &self.samples.actions, &ids)?;
+        if !delta {
+            shown.delivered.clear();
+        } else if !layout
+            && let Some(old) = &watching
+            && !old.layout
+            && old.visible != visible
+        {
+            let kept: HashSet<_> = visible.iter().collect();
+            for id in old.visible.iter().filter(|id| !kept.contains(*id)) {
+                shown.delivered.remove(id);
+            }
+        }
+        let direct = shown.finish(painted, blocks, &self.samples.actions, &ids, local)?;
         let remote = self.samples.remote.as_deref();
         let mut flowing = self.samples.flowing.clone();
         if let Some(remote) = remote {
@@ -361,6 +386,7 @@ impl Bun {
         self.samples.lost = false;
         if let Some((view, _)) = follow {
             self.samples.watching = Some(Watching {
+                layout,
                 starts: self.starts,
                 resets: self.resets,
                 visible,
@@ -587,6 +613,7 @@ impl Basis {
 
 #[derive(Default)]
 struct Shown {
+    delivered: HashSet<String>,
     displays: HashMap<String, Arc<RawValue>>,
     parts: Arc<HashMap<u64, Arc<RawValue>>>,
     prints: Arc<HashMap<u64, Arc<Vec<u8>>>>,
@@ -637,6 +664,9 @@ struct Sheet {
 
 impl Shown {
     fn update(&mut self, painted: &mut Painted, blocks: Vec<Vec<u8>>) -> Result<(), String> {
+        for id in painted.hidden.iter().chain(painted.displays.keys()) {
+            self.delivered.remove(id);
+        }
         for id in &painted.hidden {
             self.displays.remove(id);
         }
@@ -670,6 +700,7 @@ impl Shown {
         blocks: Vec<Vec<u8>>,
         actions: &Mutex<Actions>,
         ids: &[String],
+        track: bool,
     ) -> Result<Sheet, String> {
         if !painted.hands.is_empty() || !painted.hidden.is_empty() {
             let mut actions = actions.lock().unwrap();
@@ -689,14 +720,19 @@ impl Shown {
             .map(|id| (id.clone(), painted.displays.contains_key(id)))
             .collect();
         self.update(&mut painted, blocks)?;
+        let displays: BTreeMap<_, _> = ids
+            .iter()
+            .filter(|id| !track || !self.delivered.contains(*id))
+            .filter_map(|id| Some((id.clone(), self.displays.get(id)?.clone())))
+            .collect();
+        if track {
+            self.delivered.extend(displays.keys().cloned());
+        }
         Ok(Sheet {
             hidden: painted.hidden,
             used: painted.used,
             again: painted.again,
-            displays: ids
-                .iter()
-                .filter_map(|id| Some((id.clone(), self.displays.get(id)?.clone())))
-                .collect(),
+            displays,
             parts: self.parts.clone(),
             prints: self.prints.clone(),
             looked,

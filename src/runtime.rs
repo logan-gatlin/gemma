@@ -1238,6 +1238,8 @@ pub struct Progress {
     #[serde(default)]
     pub io_changed: bool,
     #[serde(default)]
+    pub tick_input: bool,
+    #[serde(default)]
     pub running: usize,
     #[serde(default)]
     pub pending: bool,

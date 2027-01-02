@@ -66,6 +66,35 @@ fn a_page_of_cards_drawn_one_by_one_leaves_the_next_frame_as_it_was() {
 }
 
 #[test]
+fn a_project_picture_includes_the_latest_time_on_a_hidden_card() {
+    let mut engine = editor();
+    engine
+        .fixture(
+            "timer",
+            r#"export default class {
+                static test = 'out t:number';
+                execute() { return { t: performance.now() }; }
+                display(_, result) { return gp.text(result?.t ?? 0); }
+            }"#,
+        )
+        .unwrap();
+    let mut live = engine.live(&single("timer")).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    let ids = ["n".to_owned()];
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    live.step().unwrap();
+    let first = arrived(&mut live, &mut presenter, &ids);
+    arrived(&mut live, &mut presenter, &[]);
+    live.step().unwrap();
+    let (page, _) = live.page(&ids, None, true).unwrap();
+    let current = arrived(&mut live, &mut presenter, &ids);
+    let time =
+        |frame: &gemma::PreviewFrame| common::face(frame, "n")["card"]["root"]["text"].clone();
+    assert_ne!(time(&first), time(&current));
+    assert_eq!(time(&page), time(&current));
+}
+
+#[test]
 fn a_card_in_view_is_drawn_though_the_pieces_of_a_page_stop() {
     let mut engine = editor();
     engine
@@ -2796,4 +2825,42 @@ fn a_picture_on_a_group_output_waits_for_its_pixels() {
         "{:?}",
         frame.displays
     );
+}
+
+#[test]
+fn a_picture_added_to_a_group_output_follows_the_zoom() {
+    let mut engine = editor();
+    engine.fixture("photo", r#"export default class {
+        static test = 'out image:texture';
+        execute() { return {image:{width:600,height:400,data:new Uint8Array(600*400*4).fill(255)}}; }
+        display() { return gp.div(); }
+    }"#).unwrap();
+    let mut live = engine.live(&single("photo")).unwrap();
+    live.step().unwrap();
+    let mut painter = gemma::Presenter::default();
+    let mut basis = gemma::Basis::default();
+    let mut draw = |live: &mut gemma::LiveGraph, density| {
+        let view = gemma::PreviewView {
+            density: Some(density),
+            ..Default::default()
+        };
+        let frame = live.prepare_changes(["n".into()].into(), None, false, view, basis.ticket())(
+            &mut painter,
+        )
+        .unwrap();
+        assert!(basis.update(frame.basis));
+        frame
+            .prints
+            .iter()
+            .next()
+            .map(|(_, pixels)| pixels.len() / 4)
+    };
+    assert_eq!(draw(&mut live, 1.), None);
+    let group =
+        common::graph(json!({"g":{"nodes":{"n":{"kind":"photo"}},"outputs":{"image":"n.image"}}}));
+    live.update(&group).unwrap();
+    live.play_to(Duration::ZERO).unwrap();
+    let small = draw(&mut live, 1.).unwrap();
+    assert_eq!(draw(&mut live, 2.), Some(4 * small));
+    assert_eq!(draw(&mut live, 3.), Some(600 * 400));
 }

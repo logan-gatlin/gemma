@@ -193,8 +193,8 @@ mod tests {
     }
 
     #[test]
-    fn high_rates_fit_the_encoder() {
-        check_recordings(&["mp3 high", "wma high", "ac3 high"]);
+    fn high_and_low_rates_fit_the_encoder() {
+        check_recordings(&["mp3 high", "wma high", "ac3 high", "ac3 low"]);
     }
 
     fn check_recordings(choices: &[&str]) {
@@ -205,6 +205,8 @@ mod tests {
             let mut file = File::create_new(&path).unwrap();
             let rate = if codec == "high" {
                 96000
+            } else if codec == "low" {
+                22050
             } else if choice.ends_with("opus") {
                 48000
             } else {
@@ -224,7 +226,12 @@ mod tests {
             let mut sound = Recording::open(&path)
                 .or_else(|_| desk.convert(&path))
                 .unwrap_or_else(|e| panic!("{choice}: {e}"));
-            assert_eq!(sound.rate, rate.min(48000), "{choice}");
+            let kept = if codec == "low" {
+                32000
+            } else {
+                rate.min(48000)
+            };
+            assert_eq!(sound.rate, kept, "{choice}");
             assert_eq!(sound.mono, mono, "{choice}");
             assert!(
                 (sound.seconds - 0.5).abs() < 0.12,

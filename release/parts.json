@@ -48,6 +48,7 @@
     "std": { "url": "https://static.rust-lang.org/dist/rust-std-1.101.0-aarch64-apple-darwin.tar.xz", "sha256": "7122678529507c84881fe191fa2be6d28014b9cbf73723853d161680bffe2b0d" },
     "std for WebAssembly": { "url": "https://static.rust-lang.org/dist/rust-std-1.101.0-wasm32-unknown-unknown.tar.xz", "sha256": "1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a" },
     "meson": { "url": "https://github.com/mesonbuild/meson/releases/download/1.9.1/meson.pyz", "sha256": "a56d7a215af0c94ac4466e16b69a6a910bf9177ed350323ce5b6a394c4704030" },
+    "cmake": { "url": "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-macos-universal.tar.gz", "sha256": "55d0cc30ab949dfa074a84cce5b90b45554ed035e032cd6470bc8dae09e86778" },
     "ninja": { "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip", "sha256": "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b" },
     "pkgconf": { "url": "https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz", "sha256": "d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4" },
     "bun": { "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip", "sha256": "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67" }

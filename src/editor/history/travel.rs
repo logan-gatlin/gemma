@@ -126,6 +126,8 @@ impl Editor {
             self.end_drag();
         }
         self.worker.queue(Edit::Travel(way, None));
+        self.depart(cx);
+        self.worker.dispatch_controls();
     }
 
     pub(in crate::editor) fn depart(&mut self, cx: &mut Context<Self>) {

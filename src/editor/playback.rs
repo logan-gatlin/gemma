@@ -229,16 +229,17 @@ impl Playback {
             && self.status.fault.is_none()
     }
 
-    fn touch(&mut self, live: &mut LiveGraph) -> Result<(), String> {
+    fn touch(&mut self, live: &mut LiveGraph) -> Result<bool, String> {
         self.follow(live)?;
         self.ferry.pass(live).map_err(|e| e.to_string())?;
         live.perform(self.performs()).map_err(|e| e.to_string())?;
         let mut news = self.devices.as_ref().map(Devices::news).unwrap_or_default();
         news.extend(self.windows.news());
         if news.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
-        live.touch(&news).map_err(|e| e.to_string())
+        live.touch(&news).map_err(|e| e.to_string())?;
+        Ok(true)
     }
 
     fn tell(&self) {
@@ -657,6 +658,26 @@ impl Playback {
             return self.again(live, now).map(|()| true);
         }
         self.touch(live)?;
+        self.tick(live, target)
+    }
+
+    pub fn before_edit(&mut self, live: &mut LiveGraph, at: Instant) -> Result<bool, String> {
+        if self.held || self.status.fault.is_some() {
+            return Ok(false);
+        }
+        if !self.touch(live)?
+            && !self.progress.tick_input
+            && !self.progress.pending
+            && self.progress.running == 0
+            && self.queued == 0
+            && !self.ferry.busy()
+        {
+            return Ok(false);
+        }
+        self.tick(live, self.target(at))
+    }
+
+    fn tick(&mut self, live: &mut LiveGraph, target: Duration) -> Result<bool, String> {
         let target = match self.run {
             Some(_) => self.target(Instant::now()),
             None if self.ferry.follows() => return Ok(false),
@@ -714,8 +735,13 @@ impl Playback {
             self.status.running = false;
             self.anchor(Instant::now(), progress.time);
         }
+        let refresh = !self.status.running
+            && progress.steps > 0
+            && !progress.pending
+            && progress.look == Some(0.);
         if (opened || progress.restarted)
             && live.perform(self.performs()).map_err(|e| e.to_string())?
+            || refresh
         {
             let again = live.play_to(Duration::from_secs_f64(progress.time));
             self.observe(dispatch, live.ticks(), again.map_err(|e| e.to_string())?);
@@ -957,6 +983,40 @@ mod tests {
             clock.sleep_until_next(start + Duration::from_secs(60)),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn stepping_through_a_tap_shows_the_released_button_immediately() {
+        let mut engine = gemma::Engine::new().unwrap();
+        engine
+            .fixture(
+                "button",
+                r#"export default class {
+                    pressed = false;
+                    static test = 'fields pressed:boolean; in pressed; out on:boolean';
+                    execute({ pressed }) { return { on: pressed }; }
+                    display(_, result) { return gp.text(Number(result?.on)); }
+                }"#,
+            )
+            .unwrap();
+        let mut graph: gemma::Graph =
+            serde_json::from_str(r#"{"nodes":{"b":{"kind":"button"}}}"#).unwrap();
+        let mut live = engine.live(&graph).unwrap();
+        let start = Instant::now();
+        let mut clock = Playback::new(start);
+        clock.command(&mut live, Command::Pause, start).unwrap();
+        for pressed in [true, false] {
+            graph.nodes[0]
+                .config
+                .insert("pressed".into(), pressed.into());
+            live.update(&graph).unwrap();
+            clock.advance(&mut live, Duration::ZERO).unwrap();
+        }
+        clock.command(&mut live, Command::Step, start).unwrap();
+        assert_eq!(clock.progress.tick, Some(1));
+        assert_eq!(clock.sleep_until_look(Instant::now()), None);
+        let shown = look(&mut live, &["b".into()], None);
+        assert_eq!(shown.displays["b"]["card"]["root"]["text"], "0");
     }
 
     #[tokio::test]

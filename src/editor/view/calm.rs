@@ -582,7 +582,7 @@ impl Editor {
                 .iter()
                 .filter(|cable| cable.reach.intersects(&world));
             let wires: Vec<_> = cables.map(|cable| cable.wire).collect();
-            editor.nodes_shown(&cards, &wires, &[])
+            editor.nodes_shown(&cards, &wires, &editor.moving_doors(&cards))
         });
         self.canvas.laid.seen = None;
         let known: HashSet<_> = seen.iter().cloned().collect();
@@ -593,10 +593,8 @@ impl Editor {
     fn nodes_shown(&self, shown: &[&Placed], wires: &[usize], doors: &[String]) -> Vec<String> {
         let snapshot = &self.worker.snapshot;
         let named = shown.iter().map(|card| &self.order[card.card]);
-        let nodes = named.clone().filter(|id| snapshot.node(id).is_some());
-        let groups = named.filter_map(|id| snapshot.insides.get(id));
-        let ends = groups.flat_map(|inside| &inside.ends);
-        let mut visible: Vec<_> = nodes.chain(ends).chain(doors).cloned().collect();
+        let nodes = named.filter(|id| snapshot.node(id).is_some());
+        let mut visible: Vec<_> = nodes.chain(doors).cloned().collect();
         visible.sort_unstable();
         visible.dedup();
         let mut requested: HashSet<_> = visible.iter().cloned().collect();

@@ -293,10 +293,10 @@ export default (api: Shared & Values & Kinds & Media) => {
     },
     sourceTitle(input: string) {
       const step = watch.node?.step, source = step?.entry.sources[input];
-      const group = step?.entry.sourceGroups?.[input];
-      if (group) return group;
-      if (!step || !source) return;
+      if (!step) return;
       step.media.names = true;
+      const group = step.entry.sourceGroups?.[input];
+      if (group || !source) return group;
       const from = graph.live.plan.get(source.node);
       return from?.entry.title ?? from?.entry.interface.labels.title ?? from?.def.title;
     },
@@ -1271,22 +1271,41 @@ export default (api: Shared & Values & Kinds & Media) => {
   let serial = 0;
   function buildPlan(order: readonly string[], changed: readonly Entry[], previous?: { readonly plan: Plan }, heard?: (name: string) => void) {
     const entries = new Map(changed.map(entry => [entry.id, entry]));
-    const slotted = order.some(id => (entries.get(id) ?? previous?.plan.get(id)?.entry)?.interface.slots);
-    if (slotted || previous?.plan.values().some(step => step.host)) {
-      for (const id of order) if (!entries.has(id)) {
-        const prior = previous?.plan.get(id);
-        if (prior) entries.set(id, { ...prior.entry, signature: undefined });
+    const before = previous?.plan, plan: Plan = new Map();
+    const cables = Map.groupBy(order.flatMap(id => Object.values((entries.get(id) ?? before?.get(id)?.entry)?.sources ?? {})), ({ node }) => node);
+    const linked = new Map([...cables].map(([id, ends]) => [id, [...new Set(ends.map(({ port }) => port))].sort()]));
+    const renamed = new Set<string>(), present = new Set(order);
+    const rebuild = (id: string) => {
+      const old = before?.get(id);
+      if (old && present.has(id) && !entries.has(id)) entries.set(id, { ...old.entry, signature: undefined });
+    };
+    for (const id of order) {
+      const old = before?.get(id);
+      if (!old) continue;
+      const entry = entries.get(id) ?? old.entry;
+      if (old.media.names && (!sameValue(old.entry.sourceGroups, entry.sourceGroups) || old.wires.some(([name, { node }]) => {
+        if (entry.sourceGroups?.[name]) return false;
+        const next = entries.get(node), last = before?.get(node)?.entry;
+        return next && (next.title !== last?.title || next.kind !== last?.kind || next.interface.labels.title !== last.interface.labels.title);
+      }))) renamed.add(id);
+      if (renamed.has(id) || old.host && !present.has(old.host.id) || !sameValue(old.cabled, linked.get(id) ?? [])) rebuild(id);
+    }
+    for (const [id, entry] of entries) {
+      const old = before?.get(id);
+      if (old?.host) rebuild(old.host.id);
+      for (const child of old?.inside ?? []) rebuild(child.id);
+      for (const { items } of Object.values(entry.interface.slots ?? {})) for (const { node } of items) {
+        rebuild(node);
+        for (const member of entry.enclosed?.[node]?.members ?? []) rebuild(member);
       }
     }
-    const plan: Plan = new Map(), cables = Map.groupBy(order.flatMap(id => Object.values((entries.get(id) ?? previous?.plan.get(id)?.entry)?.sources ?? {})), ({ node }) => node);
     for (const id of order) {
-      const old = previous?.plan.get(id), cabled = [...new Set(cables.get(id)?.map(({ port }) => port))].sort();
-      const renamed = old?.media.names && old.wires.some(([, { node }]) => entries.has(node));
-      const entry = entries.get(id) ?? (renamed || old?.media.tells && !sameValue(old.cabled, cabled) ? { ...old.entry, signature: undefined } : undefined);
+      const old = before?.get(id), entry = entries.get(id);
       if (!entry) {
         plan.set(id, old ?? fail(id, "missing plan entry"));
         continue;
       }
+      const cabled = linked.get(id) ?? [];
       const { kind, sources, actual: shapes, typed, held = [], unsure = [], turns = {}, doors = [], interface: spec } = entry;
       const { config: saved, groups, labels, words, refused, args: overrides, values: edited, locals: preset = {}, ...ports } = spec, connected = Object.freeze([...Object.keys(sources), ...entry.clips ?? []]), inputs = mapRecord(spec.inputs, "inputs", common), outputs = mapRecord(spec.outputs, "outputs", common);
       const known = definitions.get(kind) ?? fail(kind, "unknown node kind");
@@ -1307,8 +1326,8 @@ export default (api: Shared & Values & Kinds & Media) => {
         return [name, common(kind)];
       }));
       const args: Config = Object.freeze(Object.fromEntries(Object.entries(values).filter(([name]) => Object.hasOwn(known.args, name))));
-      const structure = JSON.stringify([kind, entry.clips, entry.owner, entry.portError, sources, held, ports, Object.keys(args), Object.keys(groups), Object.values(slots).map(({ kind }) => kind), shapes, typed, turns, old?.media.tells && cabled]);
-      const alike = old?.structure === structure && old.def.create === def.create && old.def.local === local ? old : undefined, reusable = alike && (alike.timeout ? sameValue(alike.values, values) : alike.media.reads.fits(alike.values, values)) ? alike : undefined;
+      const structure = JSON.stringify([kind, entry.clips, entry.owner, entry.portError, sources, held, ports, Object.keys(args), Object.keys(groups), Object.values(slots).map(({ kind }) => kind), shapes, typed, turns]);
+      const alike = old?.structure === structure && (!old.media.tells || sameValue(old.cabled, cabled)) && old.def.create === def.create && old.def.local === local ? old : undefined, reusable = alike && (alike.timeout ? sameValue(alike.values, values) : alike.media.reads.fits(alike.values, values)) ? alike : undefined;
       const members = new Set(Object.values(names).flat());
       const media: Step["media"] = reusable?.media ?? {
         reads: alike?.media.reads ?? new Reading([...Object.keys(args), ...Object.keys(inputs).filter(name => !members.has(name)), ...Object.keys(names)], heard),
@@ -1397,7 +1416,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         structure,
         signature,
         sink: Object.keys(outputs).length === 0 || def.saves,
-        layout: same && !renamed && sameValue(reusable.entry.sourceGroups, entry.sourceGroups) && sameValue(reusable.doors, doors) ? reusable.layout : undefined,
+        layout: same && !renamed.has(id) && sameValue(reusable.doors, doors) && sameValue(reusable.entry.interface.labels, labels) && sameValue(reusable.entry.interface.refused, refused) ? reusable.layout : undefined,
         clockTick: reusable?.clockTick,
         timeout: reusable?.timeout,
         displayTimeout: reusable?.displayTimeout,
@@ -1419,7 +1438,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     }
     let index = 0;
     for (const step of plan.values()) step.index = index++;
-    if (slotted) {
+    if (entries.values().some(entry => entry.interface.slots)) {
       const installed = new Set<Step>();
       function bind(host: Step) {
         if (installed.has(host)) return;
@@ -1431,8 +1450,9 @@ export default (api: Shared & Values & Kinds & Media) => {
         }
         installSlots(host, plan, previous?.plan);
       }
-      for (const host of plan.values()) bind(host);
+      for (const host of plan.values()) if (entries.has(host.id)) bind(host);
       for (const step of plan.values()) {
+        if (!entries.has(step.id)) continue;
         let root = step;
         while (root.host) root = root.host;
         if (root !== step) {

@@ -1634,12 +1634,12 @@ impl SoundWriter {
             return Ok(Self::Wave(Wave::new(file, rate, channels, codec)?));
         }
         let target = match options.split_whitespace().next() {
-            Some("libmp3lame" | "wmav2" | "ac3") => rate.min(48_000),
-            Some("libopus") => 48_000,
-            _ => rate,
+            Some("wmav2") => format!("-ar {}", rate.min(48_000)),
+            Some("libopus") => "-ar 48000".into(),
+            _ => String::new(),
         };
         let settings = format!(
-            "-v error -y -f f32le -ar {rate} -ac {channels} -i - -ar {target} -c:a {options} fd:"
+            "-v error -y -f f32le -ar {rate} -ac {channels} -i - {target} -c:a {options} fd:"
         );
         let maker = Maker::start(
             gemma::helper("ffmpeg")

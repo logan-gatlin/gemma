@@ -15,7 +15,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicU64, Ordering},
         mpsc,
     },
@@ -359,6 +359,21 @@ impl Edit {
         }
     }
 
+    fn setting(&self) -> bool {
+        matches!(
+            self,
+            Self::Set { .. } | Self::Action { .. } | Self::Revert(_)
+        )
+    }
+
+    fn changes_graph(&self) -> bool {
+        !self.setting()
+            && !matches!(
+                self,
+                Self::Transport(_) | Self::Publish(..) | Self::Package(_) | Self::Trash(_)
+            )
+    }
+
     fn lasts(&self) -> bool {
         match self {
             Self::Transport(_) | Self::Trash(_) => false,
@@ -577,11 +592,12 @@ enum Job {
         Edit,
         Option<Starting>,
         Option<Vec<String>>,
+        gemma::PreviewTicket,
         u64,
         u64,
     ),
-    Layout(Option<Vec<String>>, u64),
-    Frame(FrameRequest, gemma::PreviewTicket),
+    Layout(Option<Vec<String>>, gemma::PreviewTicket, u64, Weak<()>),
+    Frame(FrameRequest, gemma::PreviewTicket, Weak<()>),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
     Photo(Endpoint, mpsc::Sender<Still>),
     Cards(mpsc::Sender<gemma::PreviewFrame>),
@@ -655,6 +671,7 @@ pub struct Edited {
     pub switched: Option<Box<Layout>>,
     pub rewrite: Option<Box<Rewrite>>,
     pub faces: BTreeMap<String, Arc<Display>>,
+    pub basis: gemma::Basis,
     pub port: Option<Box<Endpoint>>,
     pub shut: Option<Box<super::Socket>>,
     pub seated: Option<Box<(WireSource, Option<Connection>)>>,
@@ -772,6 +789,7 @@ fn screen(doc: &Document, rate: Option<f64>) -> gemma::PreviewView {
         held: doc.held.clone(),
         popup: serde_json::json!(doc.popup),
         faces: doc.faces.clone(),
+        groups: doc.graph.groups.clone(),
     }
 }
 
@@ -846,6 +864,7 @@ fn changed_ports(before: &Interfaces, after: &Interfaces, again: &[String]) -> V
 fn layouts(
     doc: &mut Document,
     ids: Option<Vec<String>>,
+    ticket: gemma::PreviewTicket,
     rate: Option<f64>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
     let nodes = doc.live.interfaces();
@@ -856,7 +875,7 @@ fn layouts(
         }
         None => nodes.keys().cloned().collect(),
     };
-    preview(doc, ids.into(), None, true, Default::default(), rate)
+    preview(doc, ids.into(), None, true, ticket, rate)
 }
 
 fn evaluate(
@@ -1303,12 +1322,16 @@ fn live(mut next: Next, jobs: &mpsc::Receiver<Job>) {
         let replies = turn.replies.clone();
         next = run(turn, stage, jobs).unwrap_or_else(|error| {
             let _ = replies.unbounded_send(Reply::Failed(error.to_string()));
-            jobs.try_iter().find_map(|job| match job {
-                Job::Take(turn) => Some((None, *turn)),
-                _ => None,
-            })
+            next_turn(jobs.iter()).map(|turn| (None, *turn))
         });
     }
+}
+
+fn next_turn(mut jobs: impl Iterator<Item = Job>) -> Option<Box<Turn>> {
+    jobs.find_map(|job| match job {
+        Job::Take(turn) => Some(turn),
+        _ => None,
+    })
 }
 
 fn live_on(turn: Turn, requests: mpsc::Receiver<Job>) {
@@ -1354,7 +1377,7 @@ fn run(
     let mut painter = painter.unwrap_or_default();
     replies.unbounded_send(Reply::Ready {
         first_run,
-        controls: layouts(&mut doc, None, kept.then_some(1.))(&mut painter)
+        controls: layouts(&mut doc, None, Default::default(), kept.then_some(1.))(&mut painter)
             .ok()
             .map(Box::new),
         workspace,
@@ -1495,7 +1518,7 @@ impl Restart {
         if doubtful {
             doc.live.reset()?;
             doc.live.play_to(Duration::ZERO)?;
-            layouts(&mut doc, None, None)(&mut Painter::default())?;
+            layouts(&mut doc, None, Default::default(), None)(&mut Painter::default())?;
         }
         if !catalog.sources.current()
             || !paths
@@ -1644,8 +1667,8 @@ fn serve(
     }
     type Paint = Box<dyn FnOnce(&mut Painter) -> Option<Reply> + Send>;
     let (paint, frames) = mpsc::channel::<Paint>();
-    let draw_layout = |doc: &mut Document, ids, sampled, rate| {
-        let pending = layouts(doc, ids, rate);
+    let draw_layout = |doc: &mut Document, ids, ticket, sampled, rate| {
+        let pending = layouts(doc, ids, ticket, rate);
         touch::leave_round(true);
         paint.send(Box::new(move |painter| {
             Some(Reply::Layout {
@@ -1679,6 +1702,7 @@ fn serve(
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
     let mut poses: Vec<(u32, bool, mpsc::Sender<_>)> = vec![];
     let mut albums: VecDeque<Album> = VecDeque::new();
+    let mut taken = None;
     let (mut tired, mut later) = (false, VecDeque::new());
     doc.tend_windows();
     let (mut windows, mut starts) = (Value::Null, 0);
@@ -1954,6 +1978,10 @@ fn serve(
             break;
         };
         let frame = matches!(job, Job::Frame(..));
+        let superseded = || match &job {
+            Job::Frame(.., current) | Job::Layout(.., current) => current.strong_count() == 0,
+            _ => false,
+        };
         match &job {
             Job::Edit(_, Edit::Transport(_), ..) => {}
             Job::Edit(..) | Job::Restore(..) | Job::CommitUi(..) | Job::Move(..) => albums.clear(),
@@ -1988,8 +2016,14 @@ fn serve(
             Job::Edit(at, ..) => Some(*at),
             _ => Some(Instant::now()),
         };
-        if at.is_some_and(|at| clock.due(at)) {
-            let changed = clock.play(&mut doc.live, at.unwrap()).unwrap_or_else(|e| {
+        if let Some(at) = at.filter(|&at| clock.due(at) && !superseded()) {
+            let result = match &job {
+                Job::Edit(_, edit, ..) if edit.changes_graph() => {
+                    clock.before_edit(&mut doc.live, at)
+                }
+                _ => clock.play(&mut doc.live, at),
+            };
+            let changed = result.unwrap_or_else(|e| {
                 clock.fault(e);
                 true
             });
@@ -2000,13 +2034,22 @@ fn serve(
                 notified = true;
             }
         }
-        let reply = if let Job::Take(turn) = job {
-            albums
-                .iter_mut()
-                .for_each(|album| album.fill(&mut doc.live));
-            drop(paint);
-            let stage = easel.join().ok().map(|painter| ((doc, catalog), painter));
-            return Some((stage, *turn));
+        if let Job::Frame(FrameRequest { round, .. }, ..) | Job::Layout(_, _, round, _) = &job {
+            touch::take_round(*round, "engine thread: cards");
+        }
+        let reply = if superseded() {
+            let message = "A graph edit replaced this preview.".into();
+            if frame {
+                Reply::Frame(Err(message))
+            } else {
+                Reply::Layout {
+                    result: Err(message),
+                    sampled: false,
+                }
+            }
+        } else if let Job::Take(turn) = job {
+            taken = Some(turn);
+            break;
         } else if let Job::Picture(nodes, picture) = job {
             portraits.push_back((nodes, picture));
             continue;
@@ -2128,8 +2171,7 @@ fn serve(
             });
             evaluate_plan = false;
             Reply::Transport(clock.status.clone(), late.map(Note::from))
-        } else if let Job::Frame(request, ticket) = job {
-            touch::take_round(request.round, "engine thread: cards");
+        } else if let Job::Frame(request, ticket, _) = job {
             notified = false;
             structural_layout = false;
             doc.faces = request.faces;
@@ -2199,7 +2241,7 @@ fn serve(
                     doc.tend_windows();
                     clock.held = file.is_none();
                     evaluate_plan = true;
-                    let pending = layouts(&mut doc, None, None);
+                    let pending = layouts(&mut doc, None, Default::default(), None);
                     let library = catalog.entries.clone();
                     let snapshot = Snapshot::new(&doc, &catalog);
                     let note = doc.note.take().map(Box::new);
@@ -2358,22 +2400,19 @@ fn serve(
                 }
                 Err(e) => refused(&files, e.to_string()),
             }
-        } else if let Job::Layout(ids, round) = job {
-            touch::take_round(round, "engine thread: cards");
-            if draw_layout(&mut doc, ids, !structural_layout, clock.pace()).is_err() {
+        } else if let Job::Layout(ids, ticket, ..) = job {
+            if draw_layout(&mut doc, ids, ticket, !structural_layout, clock.pace()).is_err() {
                 break;
             }
             continue;
         } else {
-            let Job::Edit(at, edit, start, draw, _, round) = job else {
+            let Job::Edit(at, edit, start, draw, ticket, _, round) = job else {
                 unreachable!()
             };
             touch::take_round(round, "engine thread: change");
             let travel = matches!(edit, Edit::Travel(..));
-            let mut setting = matches!(
-                edit,
-                Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_)
-            );
+            let immediate = edit.changes_graph() && clock.pace().is_some();
+            let mut setting = edit.setting();
             let known = doc.live.interfaces().clone();
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
@@ -2385,19 +2424,30 @@ fn serve(
             if matches!(reply, Reply::Edited(Edited { error: None, .. })) {
                 evaluate_plan = true;
             }
-            if setting && !clock.ferry.busy() {
-                structural_layout = false;
+            let again = match &reply {
+                Reply::Edited(Edited { checked, .. }) if refits => checked.as_slice(),
+                _ => &[],
+            };
+            let other = if immediate && !setting {
+                vec![]
+            } else {
+                changed_ports(&known, doc.live.interfaces(), again)
+            };
+            let early = evaluate_plan && !other.is_empty() && ticks == doc.live.ticks();
+            if early && let Some(fleet) = &clock.fleet {
+                fleet.reconcile(&doc.graph);
+            }
+            if (setting || early) && !clock.ferry.busy() {
+                structural_layout = !setting;
+                if early {
+                    report_due = Instant::now();
+                }
                 let target = clock.target(at);
                 if let Err(error) = clock.advance(&mut doc.live, target) {
                     clock.fault(error);
                 }
                 evaluate_plan = false;
             }
-            let again = match &reply {
-                Reply::Edited(Edited { checked, .. }) if refits => checked.as_slice(),
-                _ => &[],
-            };
-            let other = changed_ports(&known, doc.live.interfaces(), again);
             if other.is_empty()
                 && let Some(ids) = draw
                 && let Reply::Edited(edited) = &mut reply
@@ -2406,24 +2456,32 @@ fn serve(
             {
                 edited.drawing = true;
                 if replies.unbounded_send(reply).is_err()
-                    || draw_layout(&mut doc, Some(ids), !structural_layout, clock.pace()).is_err()
+                    || draw_layout(
+                        &mut doc,
+                        Some(ids),
+                        ticket,
+                        !structural_layout,
+                        clock.pace(),
+                    )
+                    .is_err()
                 {
                     break;
                 }
                 continue;
             }
             if !other.is_empty() {
-                let pending = layouts(&mut doc, Some(other), None);
+                let pending = layouts(&mut doc, Some(other), ticket, None);
                 let reply = Arc::new(Mutex::new(Some(reply)));
                 let (late, sender) = (reply.clone(), replies.clone());
                 let finish = move |painter: &mut Painter| {
                     let waits = reply.lock().unwrap().is_some();
                     let shown = waits.then(|| pending(painter));
                     let mut reply = reply.lock().unwrap().take()?;
-                    if let (Reply::Edited(Edited { faces, .. }), Some(Ok(previews))) =
+                    if let (Reply::Edited(Edited { faces, basis, .. }), Some(Ok(previews))) =
                         (&mut reply, shown)
                     {
                         *faces = previews.displays;
+                        *basis = previews.basis;
                     }
                     Some(reply)
                 };
@@ -2449,7 +2507,13 @@ fn serve(
     albums
         .iter_mut()
         .for_each(|album| album.fill(&mut doc.live));
-    None
+    drop((paint, clock));
+    if taken.is_none() && replies.is_closed() {
+        taken = next_turn(later.into_iter().chain(jobs.iter()));
+    }
+    let turn = taken?;
+    let stage = easel.join().ok().map(|painter| ((doc, catalog), painter));
+    Some((stage, *turn))
 }
 
 #[derive(PartialEq)]
@@ -2474,6 +2538,7 @@ enum State {
 }
 
 struct Refresh {
+    changes: u32,
     visible: Arc<[String]>,
     asked: Instant,
     whole: bool,
@@ -2487,7 +2552,12 @@ impl Refresh {
         self.whole = whole;
     }
 
+    fn owed(&self) -> bool {
+        self.changes >= 4
+    }
+
     fn arrive(&mut self) {
+        self.changes = 0;
         if std::mem::take(&mut self.whole) {
             self.done = Instant::now();
             self.cost = self.done - self.asked;
@@ -2601,7 +2671,7 @@ pub type Compiler =
 
 pub(crate) struct Reader {
     queue: Arc<futures::lock::Mutex<()>>,
-    jobs: std::sync::Weak<mpsc::Sender<Job>>,
+    jobs: Weak<mpsc::Sender<Job>>,
     question: Value,
     executor: gpui::BackgroundExecutor,
 }
@@ -2649,6 +2719,7 @@ pub struct Worker {
     state: State,
     editing: bool,
     interrupt: Option<gemma::Interrupt>,
+    preview: Arc<()>,
     stale_preview: bool,
     passing: bool,
     hand: Option<String>,
@@ -2658,6 +2729,7 @@ pub struct Worker {
     needs_layout: bool,
     commanded: Option<bool>,
     touched: Option<HashSet<String>>,
+    deferred: HashSet<String>,
     painting: Option<HashSet<String>>,
     refresh: Refresh,
     retry: Retry,
@@ -2848,6 +2920,7 @@ impl Worker {
                 state: State::Starting,
                 editing: false,
                 interrupt: None,
+                preview: Arc::default(),
                 stale_preview: false,
                 passing: false,
                 hand: None,
@@ -2857,8 +2930,10 @@ impl Worker {
                 needs_layout: true,
                 commanded: None,
                 touched: None,
+                deferred: HashSet::new(),
                 painting: None,
                 refresh: Refresh {
+                    changes: 0,
                     visible: Arc::default(),
                     asked: now,
                     whole: false,
@@ -3080,10 +3155,15 @@ impl Worker {
         self.state == State::Mounting || self.pending.iter().any(|(_, edit)| edit.changes_slots())
     }
 
+    fn deferred_faces(&self) -> bool {
+        self.hand.is_none() && !self.deferred.is_empty()
+    }
+
     pub fn shows_every_edit(&self) -> bool {
         let painted = self.painting.as_ref().is_some_and(HashSet::is_empty);
         self.pending.is_empty()
             && !self.needs_layout
+            && !self.deferred_faces()
             && self.previews.left.is_empty()
             && match self.state {
                 State::Idle => !self.stale_preview || painted,
@@ -3108,6 +3188,7 @@ impl Worker {
         };
         let painting = self.state == State::Rendering || self.stale_preview;
         without(&self.touched)
+            && !self.deferred.contains(id)
             && (!painting || without(&self.painting))
             && !self.previews.left.contains(id)
             && self.applied(id)
@@ -3338,7 +3419,8 @@ impl Worker {
                 && (self.dirty.is_some()
                     || self.gives_way()
                     || !self.moved.is_empty()
-                    || self.needs_layout)
+                    || self.needs_layout
+                    || self.deferred_faces())
     }
 
     pub fn will_travel(&self) -> bool {
@@ -3354,7 +3436,9 @@ impl Worker {
     pub fn departs(&self) -> Option<Way> {
         match self.pending.front() {
             Some((_, Edit::Travel(way, None)))
-                if self.state == State::Idle && !self.holds && self.moved.is_empty() =>
+                if matches!(self.state, State::Idle | State::Rendering)
+                    && !self.holds
+                    && self.moved.is_empty() =>
             {
                 Some(*way)
             }
@@ -3403,24 +3487,31 @@ impl Worker {
             self.request(vec![], None);
             return self.state != State::Stopped;
         }
-        if matches!(self.state, State::Idle | State::Rendering)
-            && matches!(
-                self.pending.front(),
-                Some((
-                    _,
-                    Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_) | Edit::Transport(_)
-                ))
-            )
+        let Some((_, next)) = self.pending.front() else {
+            return false;
+        };
+        let control = next.setting() || matches!(next, Edit::Transport(_));
+        if !matches!(self.state, State::Idle | State::Rendering)
+            || !control
+                && (!next.changes_graph()
+                    || matches!(next, Edit::Travel(_, None))
+                    || !self.moved.is_empty())
         {
-            if self.state == State::Rendering {
-                self.passing = self.hand.is_some() && (self.passing || !self.stale_preview);
-                self.stale_preview = true;
-                self.state = State::Idle;
-            }
-            self.request(vec![], None);
-            return self.state != State::Stopped;
+            return false;
         }
-        false
+        if self.state == State::Rendering {
+            if !control {
+                if self.refresh.owed() {
+                    return false;
+                }
+                self.preview = Arc::default();
+            }
+            self.passing = control && self.hand.is_some() && (self.passing || !self.stale_preview);
+            self.stale_preview = true;
+            self.state = State::Idle;
+        }
+        self.request(vec![], None);
+        self.state != State::Stopped
     }
 
     pub fn play_or_pause(&mut self) {
@@ -3736,10 +3827,10 @@ impl Worker {
         self.needs_layout = false;
         self.paint_due = false;
         self.painting = self.touched.replace(HashSet::new());
-        let ids = self.painting.as_ref().map(|touched| self.reached(touched));
+        let ids = self.painting.as_ref();
         let whole = self.hand.is_some() && self.refresh.due();
         self.refresh.ask(whole || ids.is_none());
-        let mut ids: Option<Vec<_>> = ids.map(|ids| ids.into_iter().collect());
+        let mut ids: Option<Vec<_>> = ids.map(|ids| ids.iter().cloned().collect());
         self.moving = ids.clone().unwrap_or_default();
         if whole && let Some(ids) = &mut ids {
             let left: HashSet<_> = self.pace.left_out(Instant::now()).collect();
@@ -3748,7 +3839,12 @@ impl Worker {
             ids.sort();
             ids.dedup();
         }
-        Job::Layout(ids, touch::send_round(self.owner, "cards"))
+        Job::Layout(
+            ids,
+            self.previews.basis.ticket(),
+            touch::send_round(self.owner, "cards"),
+            Arc::downgrade(&self.preview),
+        )
     }
 
     fn repaint(&mut self, ids: Vec<String>) -> Job {
@@ -3756,15 +3852,52 @@ impl Worker {
         self.painting = Some(HashSet::new());
         self.refresh.ask(false);
         self.moving.clone_from(&ids);
-        Job::Layout(Some(ids), touch::send_round(self.owner, "cards"))
+        Job::Layout(
+            Some(ids),
+            self.previews.basis.ticket(),
+            touch::send_round(self.owner, "cards"),
+            Arc::downgrade(&self.preview),
+        )
     }
 
-    fn reached(&self, from: &HashSet<String>) -> HashSet<String> {
+    fn changed_faces(&self, next: &Snapshot) -> HashSet<String> {
+        let changed = next.graph.nodes.iter().filter(|node| {
+            self.snapshot.node(&node.id) != Some(node)
+                || self.snapshot.interfaces.get(&node.id) != next.interfaces.get(&node.id)
+        });
+        let mut cards: HashSet<_> = changed.map(|node| node.id.clone()).collect();
+        if self.snapshot.graph.connections != next.graph.connections
+            || self.snapshot.routes != next.routes
+        {
+            fn connections(
+                snapshot: &Snapshot,
+            ) -> impl Iterator<Item = (&Endpoint, (Option<&Endpoint>, bool))> {
+                snapshot.graph.connections.iter().map(|wire| {
+                    let source = snapshot.routes.source(&wire.from);
+                    let late = snapshot.routes.late(&wire.from, &wire.to);
+                    (&wire.to, (source, late))
+                })
+            }
+            let mut old: HashMap<_, _> = connections(&self.snapshot).collect();
+            for (to, source) in connections(next) {
+                if old.remove(to) != Some(source) {
+                    cards.insert(to.node.clone());
+                }
+            }
+            cards.extend(old.keys().map(|to| to.node.clone()));
+            cards.retain(|id| next.node(id).is_some());
+        }
+        cards
+    }
+
+    fn reached(&self, from: &HashSet<String>) -> (HashSet<String>, HashSet<String>) {
         let wires = &self.snapshot.graph.connections;
         let feeds = self.feeds.get_or_init(|| {
             let mut feeds = HashMap::<String, Vec<usize>>::new();
             for (i, wire) in wires.iter().enumerate() {
-                if let Some(source) = self.snapshot.routes.source(&wire.from) {
+                if self.snapshot.node(&wire.to.node).is_some()
+                    && let Some(source) = self.snapshot.routes.source(&wire.from)
+                {
                     feeds.entry(source.node.clone()).or_default().push(i);
                 }
             }
@@ -3780,11 +3913,13 @@ impl Worker {
                 }
             }
         }
-        if self.hand.is_some() && reached.len() > from.len() {
-            let visible: HashSet<_> = self.refresh.visible.iter().collect();
-            reached.retain(|id| from.contains(id) || visible.contains(id));
+        if reached.len() == from.len() {
+            return (reached, HashSet::new());
         }
+        let visible: HashSet<_> = self.refresh.visible.iter().collect();
         reached
+            .into_iter()
+            .partition(|id| from.contains(id) || visible.contains(id))
     }
 
     pub fn look_at_feeders(&mut self, id: &str) {
@@ -3793,7 +3928,8 @@ impl Worker {
         let sources = wires.filter_map(|wire| self.snapshot.routes.source(&wire.from));
         let feeders = sources.map(|source| source.node.clone()).collect();
         self.needs_layout = true;
-        self.owe_faces(Some(feeders));
+        let (cards, _) = self.reached(&feeders);
+        self.owe_faces(Some(cards));
     }
 
     fn owe_faces(&mut self, nodes: Option<HashSet<String>>) {
@@ -3923,12 +4059,10 @@ impl Worker {
         }
         let mut trace = Trace::None;
         let job = if !self.stale_preview
-            && self.paint_due
             && self.needs_layout
-            && matches!(
-                self.pending.front(),
-                Some((_, Edit::Set { .. } | Edit::Action { .. } | Edit::Revert(_)))
-            ) {
+            && (self.refresh.owed()
+                || self.paint_due && self.pending.front().is_some_and(|(_, edit)| edit.setting()))
+        {
             self.layout_job()
         } else if let Some((from, to, copied)) = self.moved.pop_front() {
             self.state = State::Reloading;
@@ -3950,6 +4084,9 @@ impl Worker {
                 _ => None,
             };
             self.commanded = edit.runs();
+            if edit.changes_graph() {
+                self.refresh.changes += 1;
+            }
             trace = match (&edit, edit.name()) {
                 (Edit::Travel(..), _) => Trace::Travel,
                 (_, Some(name)) => Trace::Step(step, name),
@@ -3989,11 +4126,20 @@ impl Worker {
             });
             let draw = draw.map(|id| {
                 self.reached(&HashSet::from([id.clone()]))
+                    .0
                     .into_iter()
                     .collect()
             });
             let round = touch::send_round(self.owner, "change");
-            Job::Edit(at, edit, start.cloned(), draw, self.owed.sent, round)
+            Job::Edit(
+                at,
+                edit,
+                start.cloned(),
+                draw,
+                self.previews.basis.ticket(),
+                self.owed.sent,
+                round,
+            )
         } else if let Some(mut checks) = self.dirty.take() {
             checks.held = self.unfinished.keys().cloned().collect();
             if !checks.held.is_empty() {
@@ -4008,18 +4154,26 @@ impl Worker {
             Job::Restore(self.revision.clone(), self.file().map(Path::to_owned), None)
         } else if self.needs_layout {
             self.layout_job()
+        } else if self.deferred_faces() && self.previews.left.is_empty() {
+            let deferred = std::mem::take(&mut self.deferred);
+            self.owe_faces(Some(deferred));
+            let job = self.layout_job();
+            self.moving.clear();
+            job
         } else if !self.moving.is_empty() && !self.refresh.due() {
             let moving = std::mem::take(&mut self.moving);
             self.repaint(moving)
         } else if self.idle_frame.as_ref() != Some(&request) {
             self.state = State::Rendering;
             self.refresh.ask(true);
+            self.refresh.visible = request.visible.clone();
             self.idle_frame = Some(request.clone());
             self.painting = Some(HashSet::new());
             let round = touch::send_round(self.owner, "cards");
             Job::Frame(
                 FrameRequest { round, ..request },
                 self.previews.basis.ticket(),
+                Arc::downgrade(&self.preview),
             )
         } else {
             self.settle();
@@ -4169,6 +4323,7 @@ impl Worker {
                 Some(id) => {
                     let mut reach: Vec<_> = self
                         .reached(&HashSet::from([id.to_owned()]))
+                        .0
                         .into_iter()
                         .collect();
                     reach.sort_by_key(|node| node != id);
@@ -4503,6 +4658,7 @@ impl Worker {
                 snapshot,
                 error,
                 faces,
+                basis,
                 library,
                 ..
             }) => {
@@ -4563,6 +4719,7 @@ impl Worker {
                         .displays
                         .retain(|id, _| snapshot.interfaces.contains_key(id));
                 }
+                self.previews.basis.update(basis);
                 self.early.shows(faces.keys());
                 self.previews.displays.extend(faces);
                 if !same {
@@ -4582,20 +4739,40 @@ impl Worker {
                         .iter()
                         .map(|n| &n.kind)
                         .eq(snapshot.graph.nodes.iter().map(|n| &n.kind));
+                let focused = setting
+                    && !checked.is_empty()
+                    && self.snapshot.graph.connections == snapshot.graph.connections;
+                let changed = if reloading || replaced || restored {
+                    self.deferred.clear();
+                    None
+                } else if focused {
+                    Some(checked.into_iter().collect())
+                } else {
+                    Some(self.changed_faces(&snapshot))
+                };
                 let rewired = self.replace_snapshot(snapshot);
+                let touched = changed.map(|changed| {
+                    let (mut cards, later) = self.reached(&changed);
+                    self.deferred.extend(later);
+                    if !focused {
+                        cards.extend(self.refresh.visible.iter().cloned());
+                    }
+                    self.deferred
+                        .retain(|id| !cards.contains(id) && self.snapshot.node(id).is_some());
+                    cards
+                });
                 let one = self.making.clone().filter(|_| setting);
                 self.owe(one.as_deref(), error.is_some());
-                let touched = (setting && !checked.is_empty() && !rewired)
-                    .then(|| checked.into_iter().collect());
                 self.reconcile_config();
                 self.idle_frame = None;
                 if drawing {
                     self.state = State::Rendering;
                     self.paint_due = false;
-                    self.painting = touched;
                     if rewired {
                         self.needs_layout = true;
-                        self.owe_faces(None);
+                        self.owe_faces(touched);
+                    } else {
+                        self.painting = touched;
                     }
                     self.refresh.ask(false);
                     self.moving = self.making.iter().cloned().collect();
@@ -4611,7 +4788,7 @@ impl Worker {
                 }
             }
             Reply::Layout { result, sampled } => {
-                if (sampled || self.pending.is_empty()) && !interrupted {
+                if (sampled || self.pending.is_empty() || self.refresh.owed()) && !interrupted {
                     let Some(mut layout) = self.unless_fallen(result) else {
                         let lost = self.painting.take();
                         self.owe_faces(lost);
@@ -5274,6 +5451,115 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_graph_change_draws_only_the_cards_in_view() {
+        let (folder, paths) = Paths::fixture();
+        std::fs::write(
+            folder.path().join("nodes/timer.js"),
+            r#"export default class {
+                static test = 'out t:number';
+                execute() { return { t: performance.now() }; }
+                display(_, result) { return gp.text(result?.t ?? 0); }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            folder.path().join("workspace.json"),
+            r#"{"ticks":1000,"nodes":{
+                "outside":{"kind":"timer"},
+                "group":{"name":"Timers","nodes":{
+                    "inside":{"kind":"timer"},
+                    "second":{"kind":"timer"},
+                    "third":{"kind":"timer"}
+                }}
+            }}"#,
+        )
+        .unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        worker.queue(Edit::Transport(Command::Play));
+        let visible = ["outside".to_owned()];
+        worker.request_view(visible.to_vec(), None, None);
+        drain(&mut worker, &mut events, &visible).await;
+        let last = reading(&worker, "inside");
+        worker.queue(Edit::Rename("outside".into(), "Now".into()));
+        loop {
+            worker.request_view(visible.to_vec(), None, None);
+            let reply = next(&mut events).await;
+            if let Reply::Layout {
+                result: Ok(layout), ..
+            } = &reply
+            {
+                let drawn: Vec<_> = layout.displays.keys().map(String::as_str).collect();
+                assert_eq!(drawn, ["outside"]);
+                worker.receive(reply).unwrap();
+                break;
+            }
+            worker.receive(reply).unwrap();
+        }
+        assert_eq!(reading(&worker, "inside"), last);
+        let open = ["inside".to_owned()];
+        for _ in 0..30 {
+            worker.request_view(open.to_vec(), None, None);
+            worker.receive(next(&mut events).await).unwrap();
+            if reading(&worker, "inside") > last {
+                return;
+            }
+        }
+        panic!("The clock did not advance when the group opened");
+    }
+
+    #[tokio::test]
+    async fn a_graph_change_passes_a_waiting_frame_without_extra_ticks() {
+        let (folder, paths) = Paths::fixture();
+        std::fs::write(
+            folder.path().join("nodes/slow.js"),
+            r#"const cell = new Int32Array(new SharedArrayBuffer(4));
+            export default class {
+                static test = 'out t:number';
+                execute() {
+                    Atomics.wait(cell, 0, 0, 25);
+                    return { t: performance.now() };
+                }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            folder.path().join("workspace.json"),
+            r#"{"ticks":1000,"nodes":{"slow":{"kind":"slow"},"gone":{"kind":"number"}}}"#,
+        )
+        .unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        worker.queue(Edit::Transport(Command::Play));
+        drain(&mut worker, &mut events, &[]).await;
+        let (start, wait) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        worker.ask(move |_| {
+            start.send(()).unwrap();
+            patience::arrives(&blocked);
+        });
+        patience::arrives(&wait);
+        let before = worker.walked();
+        let walked = worker.walked.clone();
+        worker.request_view(vec!["slow".into()], None, None);
+        worker.queue(Edit::Delete(HashSet::from(["gone".into()])));
+        let taken = worker.ask(move |live| {
+            (
+                walked.load(Ordering::Relaxed),
+                !live.interfaces().contains_key("gone"),
+            )
+        });
+        release.send(()).unwrap();
+        let (after, gone) = patience::arrives(&taken);
+        assert!(
+            gone && after - before <= 1,
+            "gone {gone}, {before} to {after}"
+        );
+        until_edited(&mut worker, &mut events).await;
+        assert!(worker.snapshot.node("gone").is_none());
+    }
+
+    #[tokio::test]
     async fn new_nodes_come_with_the_faces_of_their_own_values() {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
@@ -5316,13 +5602,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cards_with_other_ports_come_with_their_new_faces() {
+    async fn opening_an_empty_input_keeps_the_same_swatch() {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &["mix-3".into()]).await;
         let shown = mixed(&worker);
         assert!(shown.is_some());
+        let inputs = worker.snapshot.interfaces["mix-3"].inputs.len();
         let mut change = async |edit: Edit| {
             worker.queue(edit);
             worker.request(vec![], None);
@@ -5333,7 +5620,7 @@ mod tests {
                     let ids: Vec<_> = faces.keys().cloned().collect();
                     worker.receive(reply).unwrap();
                     assert_eq!(mixed(&worker), shown);
-                    return ids;
+                    return (ids, worker.snapshot.interfaces["mix-3"].inputs.len());
                 }
                 worker.receive(reply).unwrap();
             }
@@ -5342,14 +5629,16 @@ mod tests {
             node: "mix-3".into(),
             port: "color".into(),
         };
-        assert_eq!(change(Edit::OpenInput(more.clone())).await, ["mix-3"]);
+        let (drawn, now) = change(Edit::OpenInput(more)).await;
+        assert_eq!(now, inputs + 1);
+        assert!(drawn.is_empty());
         let red = Values::from([("hue".into(), serde_json::json!(0))]);
         let set = Edit::Set {
             id: "color-1".into(),
             values: red,
             scrub: None,
         };
-        assert!(change(set).await.is_empty());
+        assert!(change(set).await.0.is_empty());
     }
 
     #[tokio::test]
@@ -7023,7 +7312,7 @@ mod tests {
         worker.hand = Some("a".into());
         worker.pace.whole = true;
         worker.refresh.cost = Duration::ZERO;
-        assert_eq!(faces(&mut worker, ("c", "k"), 4).await, ids);
+        assert_eq!(faces(&mut worker, ("c", "k"), 4).await, ["c"]);
         worker.refresh.cost = Duration::from_secs(600);
         assert_eq!(faces(&mut worker, ("c", "k"), 3).await, ["c"]);
         worker.refresh.visible = ["a", "c"].map(str::to_owned).into();
@@ -7208,16 +7497,16 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(Paths { root });
         worker.receive(next(&mut events).await).unwrap();
         assert_eq!(worker.workspace_error, None);
-        let near: Vec<_> = ["s".to_owned()]
+        let visible: Vec<_> = ["s".to_owned()]
             .into_iter()
-            .chain(cards[..4].to_vec())
+            .chain(cards.iter().cloned())
             .collect();
         worker.queue(Edit::Transport(Command::Play));
         let mut pieces = false;
         for value in 1..=6 {
             worker.set_field("s", "value", value.into());
             while !worker.shows_every_edit() {
-                worker.request(near.clone(), None);
+                worker.request_view(visible.clone(), None, None);
                 let reply = next(&mut events).await;
                 let drops = value % 3 == 0 && matches!(reply, Reply::Frame(Ok(_)));
                 if drops && !worker.previews.left.is_empty() {
